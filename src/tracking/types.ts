@@ -41,6 +41,10 @@ export interface SourceInfo {
   mirrored: boolean;
   /** The frame rate the camera reported, if known. */
   frameRate?: number;
+  /** MediaPipe delegate that ran detection when this was recorded. */
+  delegate?: 'GPU' | 'CPU';
+  /** Where detection ran when this was recorded: a Web Worker or the main thread. */
+  thread?: 'worker' | 'main';
 }
 
 /** Number of landmarks MediaPipe returns per hand. */

@@ -47,6 +47,25 @@ describe('parseRecording', () => {
     delete bad.source.mirrored;
     expect(() => parseRecording(bad)).toThrow(/mirrored/);
   });
+
+  it('keeps the detection delegate and thread, and drops unknown values', () => {
+    const withInfo = structuredClone(fixture) as { source: Record<string, unknown> };
+    withInfo.source.delegate = 'GPU';
+    withInfo.source.thread = 'worker';
+    expect(parseRecording(withInfo).source).toEqual({
+      width: 1280,
+      height: 720,
+      mirrored: true,
+      frameRate: 30,
+      delegate: 'GPU',
+      thread: 'worker',
+    });
+    withInfo.source.delegate = 'TPU';
+    withInfo.source.thread = 42;
+    const src = parseRecording(withInfo).source;
+    expect(src.delegate).toBeUndefined();
+    expect(src.thread).toBeUndefined();
+  });
 });
 
 describe('recordingFileName', () => {

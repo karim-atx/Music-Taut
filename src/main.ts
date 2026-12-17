@@ -10,7 +10,7 @@ import { CameraError, onEachVideoFrame, startCamera, type CameraSession } from '
 import { FrameStats, formatDebug } from './dev/debugOverlay';
 import { LandmarkRecorder, downloadRecording } from './dev/recorder';
 import { Replayer, loadRecordingFile } from './dev/replayer';
-import { drawHandOverlay, drawVideoLayer, onThemeChange, readTheme } from './render';
+import { VideoLayer, drawHandOverlay, onThemeChange, readTheme } from './render';
 import { coverTransform, type HandFrame, type SourceInfo } from './tracking';
 import type { Tracker } from './tracking/handLandmarker';
 
@@ -51,6 +51,7 @@ const state = {
 
 const stats = new FrameStats();
 const recorder = new LandmarkRecorder();
+const videoLayer = new VideoLayer();
 let theme = readTheme();
 onThemeChange((t) => (theme = t));
 
@@ -82,8 +83,10 @@ function draw(now: number): void {
   }
   const source = state.source ?? { width: 1280, height: 720, mirrored: true };
   const view = coverTransform(source, canvas.width, canvas.height);
-  drawVideoLayer(ctx, state.mode === 'live' ? video : null, view, theme);
+  const t0 = performance.now();
+  videoLayer.draw(ctx, state.mode === 'live' ? video : null, view, theme);
   drawHandOverlay(ctx, state.hands, view, theme, Math.min(window.devicePixelRatio || 1, 2));
+  stats.addDraw(performance.now() - t0);
   updateDebug(now);
   requestAnimationFrame(draw);
 }
@@ -98,10 +101,22 @@ function updateDebug(now: number): void {
     mode: state.mode,
     fps: stats.fps,
     detectionMs: stats.detectionMs,
+    drawMs: stats.drawMs,
     hands: state.hands.length,
   };
   if (s) info.source = `${s.width}×${s.height}${s.frameRate ? ` @${Math.round(s.frameRate)}` : ''}${s.mirrored ? ' mirrored' : ''}`;
-  if (state.mode === 'live' && state.tracker) info.delegate = state.tracker.delegate;
+  if (state.mode === 'live') {
+    info.cameraFps = stats.cameraFps;
+    info.lagMs = stats.lagMs;
+  }
+  if (state.mode === 'live' && state.tracker) {
+    info.delegate = state.tracker.delegate;
+    info.thread = state.tracker.thread;
+  } else if (state.mode === 'replay' && s) {
+    // What the recording was made with, if it says.
+    if (s.delegate) info.delegate = s.delegate;
+    if (s.thread) info.thread = s.thread;
+  }
   debugReadout.textContent = formatDebug(info);
   if (recorder.isRecording) {
     devStatus.textContent = `Recording… ${(recorder.elapsed(performance.now()) / 1000).toFixed(1)} s, ${recorder.frameCount} frames`;
@@ -110,9 +125,11 @@ function updateDebug(now: number): void {
 
 // ---------- live camera ----------
 
-function cameraSource(cam: CameraSession): SourceInfo {
+function cameraSource(cam: CameraSession, tracker: Tracker): SourceInfo {
   const s: SourceInfo = { width: cam.width, height: cam.height, mirrored: true };
   if (cam.frameRate !== undefined) s.frameRate = cam.frameRate;
+  s.delegate = tracker.delegate;
+  s.thread = tracker.thread;
   return s;
 }
 
@@ -145,7 +162,7 @@ function enterLive(): void {
   const tracker = state.tracker;
   if (!cam || !tracker) return;
   state.mode = 'live';
-  state.source = cameraSource(cam);
+  state.source = cameraSource(cam, tracker);
   state.hands = [];
   stats.reset();
   startCard.hidden = true;
@@ -153,11 +170,23 @@ function enterLive(): void {
   state.stopFrameLoop?.();
   state.stopFrameLoop = onEachVideoFrame(video, (now) => {
     if (state.mode !== 'live') return;
-    const t0 = performance.now();
-    state.hands = tracker.detect(video, now);
-    const detectionMs = performance.now() - t0;
-    stats.add(now, detectionMs);
-    recorder.add(state.hands, now, detectionMs);
+    stats.addCameraFrame(now);
+    videoLayer.markDirty();
+    // One frame at a time: while the tracker is busy, newer camera frames are
+    // skipped rather than queued, so the hands shown are never stale.
+    if (tracker.busy) return;
+    const sent = performance.now();
+    tracker.detect(video, now).then(
+      ({ hands, detectionMs }) => {
+        if (state.mode !== 'live' || state.tracker !== tracker) return;
+        const done = performance.now();
+        state.hands = hands;
+        stats.add(done, detectionMs);
+        stats.addLag(done - sent);
+        recorder.add(hands, now, detectionMs);
+      },
+      (err: unknown) => console.warn('Hand detection failed for one frame.', err),
+    );
   });
 }
 
@@ -236,6 +265,9 @@ if (devMode) {
       hands: state.hands.length,
       source: state.source,
       fps: stats.fps,
+      cameraFps: stats.cameraFps,
+      delegate: state.tracker?.delegate ?? null,
+      thread: state.tracker?.thread ?? null,
       replayFrameIndex: state.replayFrameIndex,
     }),
   };

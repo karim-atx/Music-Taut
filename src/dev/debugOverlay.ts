@@ -1,54 +1,144 @@
-/** Debug readout: tracking frame rate and detection time (PLAN.md, Latency). */
+/**
+ * Debug readout: frame rates and time per stage (PLAN.md, Latency).
+ * Pure logic (no DOM), so it is unit-tested.
+ */
 
-export class FrameStats {
+/** Counts events in the last second. */
+export class RateCounter {
   private times: number[] = [];
-  private detections: number[] = [];
 
-  /** Call once per processed camera frame. */
-  add(nowMs: number, detectionMs?: number): void {
+  add(nowMs: number): void {
     this.times.push(nowMs);
     while (this.times.length > 0 && nowMs - this.times[0]! > 1000) this.times.shift();
-    if (detectionMs !== undefined) {
-      this.detections.push(detectionMs);
-      if (this.detections.length > 30) this.detections.shift();
-    }
   }
 
   reset(): void {
     this.times = [];
-    this.detections = [];
   }
 
-  /** Frames processed in the last second. */
-  get fps(): number {
+  /** Events in the last second (up to the latest one added). */
+  get rate(): number {
     return this.times.length;
+  }
+}
+
+/** Mean of the last `size` values. */
+export class RollingMean {
+  private values: number[] = [];
+
+  constructor(private readonly size = 30) {}
+
+  add(value: number): void {
+    this.values.push(value);
+    if (this.values.length > this.size) this.values.shift();
+  }
+
+  reset(): void {
+    this.values = [];
+  }
+
+  get mean(): number | null {
+    if (this.values.length === 0) return null;
+    return this.values.reduce((a, b) => a + b, 0) / this.values.length;
+  }
+}
+
+export class FrameStats {
+  private readonly tracked = new RateCounter();
+  private readonly camera = new RateCounter();
+  private readonly detection = new RollingMean();
+  private readonly lag = new RollingMean();
+  private readonly drawing = new RollingMean(60);
+
+  /** Call once per hand tracking result (or replayed frame). */
+  add(nowMs: number, detectionMs?: number): void {
+    this.tracked.add(nowMs);
+    if (detectionMs !== undefined) this.detection.add(detectionMs);
+  }
+
+  /** Call once per new camera frame, whether or not it gets detected. */
+  addCameraFrame(nowMs: number): void {
+    this.camera.add(nowMs);
+  }
+
+  /** Time from a camera frame arriving to its hands being ready, in ms. */
+  addLag(ms: number): void {
+    this.lag.add(ms);
+  }
+
+  /** Time spent drawing one screen frame, in ms. */
+  addDraw(ms: number): void {
+    this.drawing.add(ms);
+  }
+
+  reset(): void {
+    this.tracked.reset();
+    this.camera.reset();
+    this.detection.reset();
+    this.lag.reset();
+    this.drawing.reset();
+  }
+
+  /** Hand tracking results in the last second. */
+  get fps(): number {
+    return this.tracked.rate;
+  }
+
+  /** Camera frames in the last second. */
+  get cameraFps(): number {
+    return this.camera.rate;
   }
 
   /** Mean detection time over the last 30 frames, in ms. */
   get detectionMs(): number | null {
-    if (this.detections.length === 0) return null;
-    return this.detections.reduce((a, b) => a + b, 0) / this.detections.length;
+    return this.detection.mean;
+  }
+
+  /** Mean camera-frame-to-hands time over the last 30 frames, in ms. */
+  get lagMs(): number | null {
+    return this.lag.mean;
+  }
+
+  /** Mean draw time over the last 60 screen frames, in ms. */
+  get drawMs(): number | null {
+    return this.drawing.mean;
   }
 }
 
 export interface DebugInfo {
   mode: string;
+  /** Hand tracking results per second. */
   fps: number;
+  /** Camera frames per second (live only). */
+  cameraFps?: number;
   detectionMs: number | null;
+  lagMs?: number | null;
+  drawMs?: number | null;
   hands: number;
   source?: string;
   delegate?: string;
+  /** Where detection runs: 'worker' or 'main'. */
+  thread?: string;
 }
 
+const ms = (v: number | null) => (v === null ? '–' : `${v.toFixed(1)} ms`);
+
+/**
+ * One line, e.g.
+ * `LIVE · 30 fps · cam 30 fps · detect 21.4 ms · lag 26.0 ms · draw 3.2 ms · hands 2 · 1280×720 @30 mirrored · GPU worker`
+ */
 export function formatDebug(info: DebugInfo): string {
-  const det = info.detectionMs === null ? '–' : `${info.detectionMs.toFixed(1)} ms`;
+  const where = [info.delegate, info.thread].filter(Boolean).join(' ');
   return [
     `${info.mode.toUpperCase()}`,
     `${info.fps} fps`,
-    `detect ${det}`,
+    info.cameraFps !== undefined ? `cam ${info.cameraFps} fps` : '',
+    `detect ${ms(info.detectionMs)}`,
+    info.lagMs !== undefined ? `lag ${ms(info.lagMs)}` : '',
+    info.drawMs !== undefined ? `draw ${ms(info.drawMs)}` : '',
     `hands ${info.hands}`,
     info.source,
-    info.delegate,
+    where,
   ]
     .filter(Boolean)
     .join(' · ');

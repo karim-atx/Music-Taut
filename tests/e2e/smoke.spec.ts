@@ -8,6 +8,9 @@ interface TautState {
   hands: number;
   source: { width: number; height: number; mirrored: boolean } | null;
   fps: number;
+  cameraFps: number;
+  delegate: string | null;
+  thread: string | null;
   replayFrameIndex: number;
 }
 
@@ -55,26 +58,41 @@ test('replays a landmark recording and draws both hands', async ({ page, baseURL
   expect(foreign).toEqual([]);
 });
 
-test('starts the (fake) camera and runs hand tracking on it', async ({ page, baseURL }) => {
-  const foreign = watchForeignRequests(page, baseURL!);
+async function startLive(page: Page, url: string): Promise<string[]> {
   const cspViolations: string[] = [];
   page.on('console', (msg) => {
     if (/Content Security Policy/i.test(msg.text())) cspViolations.push(msg.text());
   });
-
-  await page.goto('./?dev');
+  await page.goto(url);
   await page.getByRole('button', { name: 'Start camera' }).click();
-
-  // Model + wasm load from this site, then detection runs once per camera frame.
+  // Model + wasm load from this site, then detection runs on camera frames.
   await expect.poll(async () => (await tautState(page)).mode, { timeout: 45_000 }).toBe('live');
   await expect.poll(async () => (await tautState(page)).fps, { timeout: 15_000 }).toBeGreaterThan(0);
+  return cspViolations;
+}
+
+test('starts the (fake) camera and runs hand tracking on it', async ({ page, baseURL }) => {
+  const foreign = watchForeignRequests(page, baseURL!);
+  const cspViolations = await startLive(page, './?dev');
   const s = await tautState(page);
+  // Detection runs in the Web Worker, not on the main thread.
+  expect(s.thread).toBe('worker');
+  expect(['GPU', 'CPU']).toContain(s.delegate);
   expect(s.source?.mirrored).toBe(true);
   expect(s.source?.width).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: 'Record landmarks' })).toBeEnabled();
-  await expect(page.locator('#debug-readout')).toContainText(/LIVE · \d+ fps · detect \d+\.\d ms/);
+  await expect(page.locator('#debug-readout')).toContainText(
+    /LIVE · \d+ fps · cam \d+ fps · detect \d+\.\d ms · lag \d+\.\d ms · draw \d+\.\d ms · hands \d/,
+  );
+  await expect(page.locator('#debug-readout')).toContainText(/(GPU|CPU) worker$/);
 
   expect(foreign).toEqual([]);
   // Only the blocked MediaPipe usage logger may show up as a CSP report.
   expect(cspViolations.filter((v) => !v.includes('odml.pa.googleapis.com'))).toEqual([]);
+});
+
+test('?detect=main runs hand tracking on the main thread instead', async ({ page }) => {
+  await startLive(page, './?dev&detect=main');
+  expect((await tautState(page)).thread).toBe('main');
+  await expect(page.locator('#debug-readout')).toContainText(/(GPU|CPU) main$/);
 });
