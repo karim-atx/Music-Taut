@@ -18,7 +18,14 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const WASM_SRC = join(root, 'node_modules/@mediapipe/tasks-vision/wasm');
 const WASM_DEST = join(root, 'public/wasm');
-const WASM_FILES = ['vision_wasm_internal.js', 'vision_wasm_internal.wasm'];
+// The plain build is for the main thread (loaded with a <script> tag); the ES
+// module build is for the detection worker (loaded with import()).
+const WASM_FILES = [
+  'vision_wasm_internal.js',
+  'vision_wasm_internal.wasm',
+  'vision_wasm_module_internal.js',
+  'vision_wasm_module_internal.wasm',
+];
 
 const MODEL_PATH = join(root, 'public/models/hand_landmarker.task');
 const MODEL_URL =

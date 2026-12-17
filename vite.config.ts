@@ -55,4 +55,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
   },
+  // The hand detection worker is an ES module worker (src/tracking/handLandmarker.ts).
+  worker: {
+    format: 'es',
+  },
 });

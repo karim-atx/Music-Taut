@@ -12,7 +12,7 @@ export interface LandmarkRecording {
   version: typeof RECORDING_VERSION;
   /** When the recording started (ISO 8601, local time with offset). */
   recordedAt: string;
-  /** Camera resolution, mirroring and frame rate at recording time. */
+  /** Camera resolution, mirroring, frame rate, and detection delegate and thread at recording time. */
   source: SourceInfo;
   /** Frames in order; `t` is ms since the first frame of the recording. */
   frames: LandmarkFrame[];
@@ -103,6 +103,8 @@ export function parseRecording(json: unknown): LandmarkRecording {
 
   const source: SourceInfo = { width: s.width, height: s.height, mirrored: s.mirrored };
   if (isNum(s.frameRate)) source.frameRate = s.frameRate;
+  if (s.delegate === 'GPU' || s.delegate === 'CPU') source.delegate = s.delegate;
+  if (s.thread === 'worker' || s.thread === 'main') source.thread = s.thread;
   return { format: RECORDING_FORMAT, version: RECORDING_VERSION, recordedAt: r.recordedAt, source, frames };
 }
 

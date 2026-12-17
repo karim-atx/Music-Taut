@@ -6,7 +6,9 @@ following third-party parts.
 ## MediaPipe Tasks Vision (`@mediapipe/tasks-vision` 1.4.0)
 
 - What: the JavaScript library and WebAssembly runtime for hand tracking.
-  The wasm files (`vision_wasm_internal.js`, `vision_wasm_internal.wasm`) are
+  The wasm files (`vision_wasm_internal.js`, `vision_wasm_internal.wasm`, and
+  the ES-module build `vision_wasm_module_internal.js`,
+  `vision_wasm_module_internal.wasm` used by the detection worker) are
   copied from the npm package into `public/wasm/` by
   `scripts/fetch-mediapipe.mjs` at build time, and served from this site.
 - Source: https://www.npmjs.com/package/@mediapipe/tasks-vision ,
@@ -16,6 +18,9 @@ following third-party parts.
   statistics to `https://odml.pa.googleapis.com/v1/log` every 60 seconds.
   Taut's Content-Security-Policy (`connect-src 'self'`, set in
   `vite.config.ts`) makes the browser block that request, so nothing is sent.
+  Hand detection runs in a Web Worker, which does not inherit that policy, so
+  the worker also replaces `fetch` with a version that refuses other servers
+  (`src/tracking/networkGuard.ts`).
 
 ## MediaPipe Hand Landmarker model (`public/models/hand_landmarker.task`)
 
