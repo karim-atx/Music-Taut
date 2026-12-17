@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#07070b" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#15132b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fff4e2" media="(prefers-color-scheme: light)" />
     <meta name="description" content="Taut: pull music out of thin air. A webcam string instrument that runs entirely in your browser." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Taut — Pull music out of thin air</title>
@@ -14,8 +14,20 @@
     <canvas id="stage" aria-label="Camera view with hand tracking"></canvas>
     <video id="camera" playsinline muted hidden></video>
 
+    <!-- Memphis confetti: decorative, kept to the edges of the camera view. -->
+    <div class="confetti" aria-hidden="true">
+      <svg class="c1 top-row" width="44" height="16" viewBox="0 0 44 16"><path d="M2 10 Q 8 2 14 8 T 26 8 T 38 6 L 42 4" fill="none" stroke="#22C3A6" stroke-width="3.5" stroke-linecap="round"/></svg>
+      <svg class="c2 top-row" width="24" height="14" viewBox="0 0 24 14"><path d="M1 1 H23 A11 11 0 0 1 1 1 Z" fill="#FFC93C"/></svg>
+      <svg class="c3 top-row" width="26" height="16" viewBox="0 0 26 16"><rect x="2" y="4" width="22" height="8" rx="4" transform="rotate(-24 13 8)" fill="#FF8FB8"/></svg>
+      <svg class="c4 top-row" width="32" height="14" viewBox="0 0 32 14"><path d="M2 11 L8 3 L14 11 L20 3 L26 11 L30 5" fill="none" stroke="#9B7BFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg class="c5 top-row" width="22" height="22" viewBox="0 0 22 22"><path d="M20 2 L18 20 L2 14 Z" fill="#FF6B5B"/></svg>
+      <svg class="c6" width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8" fill="none" stroke="#FF8FB8" stroke-width="3.5"/></svg>
+      <svg class="c7" width="20" height="20" viewBox="0 0 20 20"><path d="M10 2 V18 M2 10 H18" stroke="#FFC93C" stroke-width="4" stroke-linecap="round" transform="rotate(20 10 10)"/></svg>
+      <svg class="c8" width="26" height="18" viewBox="0 0 26 18"><g fill="#3D5AFE"><circle cx="3" cy="3" r="2"/><circle cx="10" cy="3" r="2"/><circle cx="17" cy="3" r="2"/><circle cx="24" cy="3" r="2"/><circle cx="3" cy="9" r="2"/><circle cx="10" cy="9" r="2"/><circle cx="17" cy="9" r="2"/><circle cx="24" cy="9" r="2"/><circle cx="3" cy="15" r="2"/><circle cx="10" cy="15" r="2"/><circle cx="17" cy="15" r="2"/><circle cx="24" cy="15" r="2"/></g></svg>
+    </div>
+
     <header class="topbar">
-      <img class="logo" src="/logo.svg" alt="" />
+      <img class="logo" src="/favicon.svg" alt="" />
       <picture>
         <source srcset="/wordmark-light.svg" media="(prefers-color-scheme: light)" />
         <img class="wordmark" src="/wordmark.svg" alt="Taut" />
