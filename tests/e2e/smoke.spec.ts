@@ -87,7 +87,7 @@ test('starts the (fake) camera and runs hand tracking on it', async ({ page, bas
   expect(s.source?.width).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: 'Record landmarks' })).toBeEnabled();
   await expect(page.locator('#debug-readout')).toContainText(
-    /LIVE · cam \d+ fps · processed \d+ fps · detect \d+\.\d ms · lag \d+\.\d ms · render \d+\.\d ms · hands \d.* · rejected \d+ · \d+×\d+/,
+    /LIVE · cam \d+ fps · processed \d+ fps · detect \d+\.\d ms · lag \d+\.\d ms · render \d+\.\d ms · hands \d.* · rejected \d+ · lost fast \d+ · \d+×\d+/,
   );
   await expect(page.locator('#debug-readout')).toContainText(/(GPU|CPU) worker$/);
 
@@ -117,7 +117,7 @@ test('?dev=1 shows the readout, and it fills in fps, detect time, GPU/CPU and wo
   await startLive(page, './?dev=1');
   await expect(page.locator('#debug-readout')).toBeVisible();
   await expect(page.locator('#debug-readout')).toContainText(
-    /LIVE · cam \d+ fps · processed \d+ fps · detect \d+\.\d ms.*render .*rejected \d+ · \d+×\d+.*(GPU|CPU) (worker|main)$/,
+    /LIVE · cam \d+ fps · processed \d+ fps · detect \d+\.\d ms.*render .*rejected \d+ · lost fast \d+ · \d+×\d+.*(GPU|CPU) (worker|main)$/,
   );
 });
 

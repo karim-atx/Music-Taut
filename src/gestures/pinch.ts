@@ -19,6 +19,12 @@
  * - It is released when that finger's score stays below `off` for
  *   `releaseMs`. `on` and `off` are apart (hysteresis); a personal
  *   calibration (calibration.ts) can shift them a little.
+ * - Hold through rotation (`rotationHold`): a pinch started palm-on or
+ *   back-on is kept when the hand turns side-on, where the fingers often
+ *   hide the contact and the score drops though the fingers still touch. It
+ *   is released side-on only when the fingers clearly open (the gap grows in
+ *   the image and in 3D, or the classifier is sure of "no pinch" and the gap
+ *   grows somewhat).
  * - Fast motion: no new pinch starts while the hand moves faster than
  *   `fastHandSizesPerS` (a fast swipe or flick blurs the fingers into fake
  *   pinches). A pinch already held stays held.
@@ -43,7 +49,7 @@ import { HandPoseTracker, d2, type Facing } from './handPose';
 import { PointDetector } from './point';
 import { PinchFeatureTracker } from './pinchFeatures';
 import { PINCH_MODEL, fingerScores, predict, type PinchModel } from './pinchModel';
-import { MotionSignal, TIP, combine, gap, staticSignals, thresholds as scoreThresholds, weightsFor, type Signals } from './pinchScore';
+import { MotionSignal, TIP, combine, gap, segDist2, segDist3, staticSignals, thresholds as scoreThresholds, weightsFor, type Signals } from './pinchScore';
 import { applyCalibration, type PinchCalibration } from './calibration';
 
 export { TIP };
@@ -93,6 +99,8 @@ export interface PinchState {
   thresholds: Readonly<Record<Finger, { on: number; off: number }>>;
   /** Hand speed, hand sizes per second (image). */
   speed: number;
+  /** A pinch started palm-on or back-on is being kept through a side-on turn (its score is low, the fingers have not opened). */
+  heldThroughTurn: boolean;
 }
 
 export interface PinchOptions {
@@ -134,6 +142,12 @@ export class HandPinch {
   private finger: Finger | null = null;
   private since: number | null = null;
   private serial = 0;
+  /** Orientation when the held pinch started, and the smallest image and world gaps to its finger since. */
+  private startFacing: Facing | null = null;
+  private holdGap = { image: Infinity, world: Infinity };
+  private throughTurn = false;
+  /** The classifier's "no pinch" probability on the last frame (0 with the 'score' detector, which has none). */
+  private pNone = 0;
   /** Shape of the point pose on the last frame (dev view, tests). */
   get pointShape() {
     return this.point.shape;
@@ -166,7 +180,8 @@ export class HandPinch {
     const pointing = this.point.update(hand, pose, aspect, t, this.finger === null);
     this.updateSpeed(hand, pose.scale * pose.size, aspect, t);
     this.lastFeatures = this.cfg.detector === 'model' ? this.features.update(hand, pose, aspect, t) : null;
-    const learned = this.lastFeatures ? fingerScores(predict(this.model, this.lastFeatures)) : null;
+    const probs = this.lastFeatures ? predict(this.model, this.lastFeatures) : null;
+    const learned = probs ? fingerScores(probs) : null;
     for (const f of FINGERS) {
       const s = { ...staticSignals(hand, f, pose, aspect, this.cfg), motion: this.motion[f].update(gap(hand, f, pose, aspect), t) };
       this.signals[f] = s;
@@ -179,18 +194,30 @@ export class HandPinch {
     const ranked = [...FINGERS].sort((a, b) => this.scores[b] - this.scores[a]);
     const top = ranked[0]!;
     this.best = this.scores[top] > 0 ? top : null;
+    this.pNone = probs ? probs.none : 0;
 
     const fist = isFist(hand);
     if (this.finger) {
-      // Held: release once the score stays below `off` (or the hand is a fist) for releaseMs.
+      // Held: release once the score stays below `off` (or the hand is a fist) for releaseMs; longer while the hand
+      // has turned side-on from palm or back and the fingers have not clearly opened (hold through rotation).
+      const g = pairGaps(hand, this.finger, pose, aspect);
+      this.throughTurn = false;
       if (fist || this.scores[this.finger] < this.th[this.finger].off) {
         this.lowSince ??= t;
-        if (t - this.lowSince >= this.cfg.releaseMs) {
+        this.throughTurn = !fist && this.keepsThroughTurn(pose.orientation, g);
+        if (t - this.lowSince >= (this.throughTurn ? this.cfg.rotationHold.maxMs : this.cfg.releaseMs)) {
           this.finger = null;
           this.since = null;
           this.lowSince = null;
+          this.startFacing = null;
+          this.throughTurn = false;
         }
       } else this.lowSince = null;
+      // The contact gap: the smallest seen while the score says pinched.
+      if (this.finger && !this.throughTurn && this.lowSince === null) {
+        this.holdGap.image = Math.min(this.holdGap.image, g.image);
+        this.holdGap.world = Math.min(this.holdGap.world, g.world);
+      }
       this.pending = null;
       return this.state;
     }
@@ -220,8 +247,23 @@ export class HandPinch {
       this.since = t;
       this.serial++;
       this.pending = null;
+      this.startFacing = pose.orientation;
+      this.holdGap = pairGaps(hand, top, pose, aspect);
     }
     return this.state;
+  }
+
+  /**
+   * Hold through rotation: the pinch started palm-on or back-on, the hand is
+   * side-on now, and the fingers have not clearly opened.
+   */
+  private keepsThroughTurn(now: Facing, g: { image: number; world: number }): boolean {
+    const c = this.cfg.rotationHold;
+    if (!c.enabled || this.startFacing === null || this.startFacing === 'side' || now !== 'side') return false;
+    const dImage = g.image - this.holdGap.image;
+    const dWorld = g.world - this.holdGap.world;
+    const opened = (dImage >= c.openImage && dWorld >= c.openWorld) || (this.pNone >= c.strongNone && (dImage >= c.openImage / 2 || dWorld >= c.openWorld / 2));
+    return !opened;
   }
 
   /** Palm-centre speed in the image, hand sizes per second (from the last tracked frame, at most 250 ms back). */
@@ -249,8 +291,20 @@ export class HandPinch {
       pointing: this.point.active,
       thresholds: this.th,
       speed: this.speed,
+      heldThroughTurn: this.throughTurn,
     };
   }
+}
+
+/** Thumb tip to a finger's end bone, in the image and in 3D, in hand sizes (for the hold through rotation). */
+function pairGaps(hand: HandFrame, f: Finger, pose: { size: number; scale: number }, aspect: number): { image: number; world: number } {
+  const tip = TIP[f];
+  const w = hand.worldLandmarks;
+  const l = hand.landmarks;
+  return {
+    image: segDist2(l[LM.THUMB_TIP]!, l[tip - 1]!, l[tip]!, aspect) / pose.scale / pose.size,
+    world: segDist3(w[LM.THUMB_TIP]!, w[tip - 1]!, w[tip]!) / pose.size,
+  };
 }
 
 /** A hand as the pinch tracker gets it: display landmarks, and (optionally) the lightly smoothed contact landmarks. */

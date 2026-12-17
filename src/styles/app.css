@@ -623,10 +623,124 @@ button[aria-pressed='true'] {
 }
 
 
+/* ---------- Instrument picker (palette at the screen edge) ---------- */
+
+/*
+ * Six Memphis chips in a column at the right edge (laptops) or the left edge
+ * (phones, where the controls take the right or the bottom). Point at a chip
+ * for 0.4 s, or tap it; the chosen one fills with its string colour. A ring
+ * fills while a fingertip dwells on a chip (--dwell, 0..1).
+ */
+.palette {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 2;
+}
+
+.palette button {
+  --dwell: 0;
+  position: relative;
+  min-width: 92px;
+  padding: 0 14px;
+  font-size: 0.9rem;
+  background: var(--ui-button);
+  --shadow: var(--chip);
+}
+
+.palette button::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  border: 3px solid var(--chip);
+  opacity: var(--dwell);
+  transform: scale(calc(0.85 + 0.15 * var(--dwell)));
+  pointer-events: none;
+}
+
+.palette button[aria-pressed='true'] {
+  background: var(--chip);
+  color: var(--memphis-ink);
+  border-color: var(--memphis-ink);
+  --shadow: var(--memphis-ink);
+}
+
+.palette [data-instrument='guitar'] { --chip: #FFC24B; }
+.palette [data-instrument='violin'] { --chip: #FF4F7B; }
+.palette [data-instrument='harp'] { --chip: #5CE1FF; }
+.palette [data-instrument='oud'] { --chip: #A98BFF; }
+.palette [data-instrument='bass'] { --chip: #3DF0A0; }
+.palette [data-instrument='sitar'] { --chip: #FF7A3D; }
+
+@media (prefers-color-scheme: light) {
+  .palette [data-instrument='guitar'] { --chip: #D98A00; }
+  .palette [data-instrument='violin'] { --chip: #E0245E; }
+  .palette [data-instrument='harp'] { --chip: #0094C6; }
+  .palette [data-instrument='oud'] { --chip: #6B47DC; }
+  .palette [data-instrument='bass'] { --chip: #00A36A; }
+  .palette [data-instrument='sitar'] { --chip: #E0561A; }
+  .palette button[aria-pressed='true'] { color: #FFFFFF; }
+}
+
+#palette-button[aria-pressed='true'] {
+  background: var(--memphis-sun);
+  color: var(--memphis-ink);
+  border-color: var(--memphis-ink);
+}
+
+@media (max-width: 640px), (max-height: 500px) {
+  .palette {
+    right: auto;
+    left: max(10px, env(safe-area-inset-left));
+    gap: 6px;
+  }
+  .palette button {
+    min-width: 70px;
+    padding: 0 10px;
+    font-size: 0.8rem;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Six 40 px chips with 5 px gaps fit a 390 px-high phone, clear of the HUD. */
+  .palette {
+    gap: 5px;
+  }
+  .palette button {
+    min-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .palette button::after {
+    transform: none;
+  }
+}
+
+.dev-options {
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.dev-options select {
+  min-height: 36px;
+  font: inherit;
+  border-radius: 10px;
+  border: 2px solid var(--ui-outline);
+  background: var(--ui-button);
+  color: var(--ui-text);
+}
+
 /* ---------- Pinch test (dev tools) ---------- */
 
 .pinch-testing .dev-panel,
 .pinch-testing .hud,
+.calibrating .palette,
 .pinch-testing .looking,
 .calibrating .dev-panel,
 .calibrating .hud,

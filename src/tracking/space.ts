@@ -79,3 +79,36 @@ export function clipSegment(a: Pt, b: Pt, rect: { x0: number; y0: number; x1: nu
     { x: a.x + t1 * dx, y: a.y + t1 * dy },
   ];
 }
+
+/** The screen the camera image is shown on: canvas size in pixels and the margin strings keep from its edges. */
+export interface ScreenInfo {
+  width: number;
+  height: number;
+  /** Margin in canvas pixels (10 CSS px × device pixel ratio). */
+  margin: number;
+}
+
+/**
+ * A string's ends on screen, in canvas pixels. Strings live in camera space;
+ * after a rotation part of one can fall outside the screen. It is then
+ * clipped to the screen edge (never deleted); one that is entirely off-screen
+ * is pulled in to lie along the nearest edge. Null when nothing is left.
+ */
+export function screenSegment(s: { a: Pt; b: Pt }, size: Size, view: ViewTransform, screen: ScreenInfo): [Pt, Pt] | null {
+  const a = spaceToCanvas(s.a, size, view);
+  const b = spaceToCanvas(s.b, size, view);
+  const m = screen.margin;
+  const rect = { x0: m, y0: m, x1: screen.width - m, y1: screen.height - m };
+  const clipped = clipSegment(a, b, rect);
+  if (clipped) return clipped;
+  const clamp = (p: Pt) => ({ x: Math.min(rect.x1, Math.max(rect.x0, p.x)), y: Math.min(rect.y1, Math.max(rect.y0, p.y)) });
+  const ca = clamp(a);
+  const cb = clamp(b);
+  return Math.hypot(ca.x - cb.x, ca.y - cb.y) > 4 ? [ca, cb] : null;
+}
+
+/** The visible part of a string in camera space (what can be plucked), or null. */
+export function visibleInSpace(s: { a: Pt; b: Pt }, size: Size, view: ViewTransform, screen: ScreenInfo): [Pt, Pt] | null {
+  const seg = screenSegment(s, size, view, screen);
+  return seg ? [canvasToSpace(seg[0], size, view), canvasToSpace(seg[1], size, view)] : null;
+}

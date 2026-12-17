@@ -90,6 +90,18 @@ function toCameraError(err: unknown): CameraError {
   }
 }
 
+/**
+ * Dev A/B (`?res=480|720|1080`): the camera size asked for at start
+ * (recognition audit: comparing processed fps and finger accuracy per
+ * device). Default 1280×720.
+ */
+export function startSize(search = typeof location === 'undefined' ? '' : location.search): { width: number; height: number } {
+  const res = new URLSearchParams(search).get('res');
+  if (res === '480') return { ...LOW_RESOLUTION };
+  if (res === '1080') return { width: 1920, height: 1080 };
+  return { width: 1280, height: 720 };
+}
+
 export async function startCamera(video: HTMLVideoElement): Promise<CameraSession> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new CameraError('unsupported', 'This browser cannot use the camera here. Use an up-to-date browser over https.');
@@ -97,14 +109,14 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
   let stream: MediaStream;
   const low = prefersLowFrameRate();
   let portrait = screenIsPortrait();
-  let size: { width: number; height: number } = { width: 1280, height: 720 };
+  let size: { width: number; height: number } = startSize();
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, true, portrait), audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, true, portrait, size), audio: false });
   } catch (err) {
     // A camera that cannot do 30 fps rejects the minimum: try again without it.
     if (!(err instanceof DOMException && err.name === 'OverconstrainedError')) throw toCameraError(err);
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, false, portrait), audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, false, portrait, size), audio: false });
     } catch (err2) {
       throw toCameraError(err2);
     }

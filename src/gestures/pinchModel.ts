@@ -20,7 +20,10 @@
  * - 'softmax': a separate weight for every feature and class (all features
  *   of all fingers). More flexible; it memorised the two recordings (kept
  *   for comparison in the training script).
- * Cost: under 300 multiply-adds per hand per frame.
+ * A shared model may read a subset of the per-finger features (named in its
+ * JSON), and carries a temperature (calibration: logits divided by it, so
+ * the probabilities match how often it is right on held-out data).
+ * Cost: a few hundred multiply-adds per hand per frame, plus the features.
  */
 import { FINGERS, type Finger } from '../model/instruments';
 import { FEATURE_NAMES, FINGER_FEATURES, GLOBAL_COUNT } from './pinchFeatures';
@@ -42,7 +45,7 @@ export interface SoftmaxModel {
 
 export interface SharedModel {
   kind: 'shared';
-  /** Per-finger feature names (FINGER_FEATURES). */
+  /** The per-finger features it reads (all of FINGER_FEATURES, or some of them, in that order). */
   features: readonly string[];
   classes: readonly string[];
   /** Mean and spread of each per-finger feature (over all fingers). */
@@ -54,6 +57,12 @@ export interface SharedModel {
   u: readonly number[];
   /** One bias per finger. */
   bias: readonly number[];
+  /**
+   * Calibration (temperature scaling): every logit is divided by this, so a
+   * probability of 0.6 means right about 60% of the time on held-out data.
+   * 1 (or missing) leaves the probabilities as trained.
+   */
+  temperature?: number;
   about?: string;
 }
 
@@ -62,34 +71,49 @@ export type PinchModel = SoftmaxModel | SharedModel;
 /** Throws if the model does not fit the current features (a stale JSON file). */
 export function checkModel(m: PinchModel): PinchModel {
   if (m.classes.join() !== CLASSES.join()) throw new Error('Pinch model classes do not match.');
-  const names = m.kind === 'shared' ? FINGER_FEATURES : FEATURE_NAMES;
-  if (m.features.length !== names.length || m.features.some((f, i) => f !== names[i]))
-    throw new Error('Pinch model features do not match pinchFeatures.ts: run `npm run train:pinch`.');
+  const stale = new Error('Pinch model features do not match pinchFeatures.ts: run `npm run train:pinch`.');
   if (m.kind === 'shared') {
-    const P = names.length;
-    if (m.w.length !== P || m.v.length !== P || m.u.length !== P || m.bias.length !== FINGERS.length) throw new Error('Pinch model has the wrong shape.');
-  } else if (m.weights.length !== CLASSES.length || m.weights.some((r) => r.length !== names.length + 1))
+    // Some or all of the per-finger features, in their order.
+    const at = m.features.map((f) => FINGER_FEATURES.indexOf(f));
+    if (!m.features.length || at.some((j, i) => j < 0 || (i > 0 && j <= at[i - 1]!))) throw stale;
+    const P = m.features.length;
+    if (m.mean.length !== P || m.std.length !== P || m.w.length !== P || m.v.length !== P || m.u.length !== P || m.bias.length !== FINGERS.length)
+      throw new Error('Pinch model has the wrong shape.');
+    if (m.temperature !== undefined && !(m.temperature > 0)) throw new Error('Pinch model temperature must be positive.');
+  } else if (m.features.length !== FEATURE_NAMES.length || m.features.some((f, i) => f !== FEATURE_NAMES[i])) throw stale;
+  else if (m.weights.length !== CLASSES.length || m.weights.some((r) => r.length !== FEATURE_NAMES.length + 1))
     throw new Error('Pinch model weights have the wrong shape.');
   return m;
 }
 
 export const PINCH_MODEL: PinchModel = checkModel(trained as PinchModel);
 
+const columns = new WeakMap<SharedModel, Int32Array>();
+/** Where each of a shared model's features sits within a finger's block of the vector. */
+function columnsOf(m: SharedModel): Int32Array {
+  let c = columns.get(m);
+  if (!c) columns.set(m, (c = Int32Array.from(m.features, (f) => FINGER_FEATURES.indexOf(f))));
+  return c;
+}
+
 /** The logits (none first) of one feature vector. */
 export function logits(m: PinchModel, x: ArrayLike<number>): number[] {
   const z = new Array<number>(CLASSES.length).fill(0);
   if (m.kind === 'shared') {
-    const P = m.features.length;
+    const cols = columnsOf(m);
+    const P = cols.length;
+    const B = FINGER_FEATURES.length;
     const facing = x[0]!;
     const abs = Math.abs(facing);
+    const T = m.temperature ?? 1;
     for (let k = 0; k < FINGERS.length; k++) {
       let s = m.bias[k]!;
-      const o = GLOBAL_COUNT + k * P;
+      const o = GLOBAL_COUNT + k * B;
       for (let j = 0; j < P; j++) {
-        const v = (x[o + j]! - m.mean[j]!) / m.std[j]!;
+        const v = (x[o + cols[j]!]! - m.mean[j]!) / m.std[j]!;
         s += v * (m.w[j]! + m.v[j]! * facing + m.u[j]! * abs);
       }
-      z[k + 1] = s;
+      z[k + 1] = s / T;
     }
     return z;
   }

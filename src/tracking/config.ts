@@ -75,6 +75,22 @@ export const TRACKING = {
     warmupFrames: 3,
     /** On the this-many-th bad frame in a row, start over and trust the hand again (so at most 2 frames are hidden in a row). */
     maxRejectStreak: 3,
+    /**
+     * While the hand moves fast (TRACKING.coasting.fastSpeed), motion blur
+     * makes MediaPipe misjudge the hand's world size: in the Round 2 swipes
+     * most bones shrank or grew together by 20–40%, with the image landmarks
+     * still in place (no jump). So, while fast, a frame the usual check
+     * rejects is looked at again with the frame's overall scale (the median
+     * bone change) divided out: it stays bad only if `badBones` bones are
+     * still off by more than `fastBoneChange`, any one bone by more than
+     * `fastBoneFactor` (a finger plainly broken), or the overall scale by
+     * more than `fastScaleFactor`. The fast check never rejects a frame the
+     * usual check accepts. Swipe step rejections: laptop 9 → 5, phone 16 → 8;
+     * phone "move back" 12 → 2.
+     */
+    fastBoneChange: 0.4,
+    fastBoneFactor: 2,
+    fastScaleFactor: 1.7,
   },
 
   /**
@@ -91,6 +107,42 @@ export const TRACKING = {
     frames: 5,
     /** But never longer than this, in ms. */
     maxMs: 450,
+    /**
+     * A hand lost while moving at least this fast (palm centre, in hand sizes
+     * per second: the hand's size in the image, so the same at any distance)
+     * coasts longer. The speed is the hand's recent peak (`peakMs`), so a hand
+     * lost at the turn of a wave still counts as fast. Round 2 recordings:
+     * still hands (open, pinch, point steps) read this fast in 0–5% of
+     * frames, hands in the move, flick and swipe steps in about half.
+     */
+    fastSpeed: 1,
+    /** Only a hand accepted in at least this many frames counts as fast (phantom detections last a frame or two). */
+    fastMinFrames: 4,
+    /** Coasting window for a hand lost while moving fast, in ms. */
+    fastMs: 650,
+    /** The recent-peak speed decays with this time constant, in ms. */
+    peakMs: 250,
+    /**
+     * While coasting, the predicted velocity decays with this time constant,
+     * so a lost hand slows to a stop (at most `decayMs` × its speed away)
+     * instead of flying off.
+     */
+    decayMs: 100,
+  },
+
+  /**
+   * Matching a detected hand to a hand already on screen, by the wrist
+   * distance from where that hand is predicted to be, in hand sizes (so
+   * it works the same near and far). A hand that coasts for longer, or was
+   * moving faster, may come back further from its prediction.
+   */
+  matching: {
+    /** Radius for a hand seen in the previous frame, hand sizes. */
+    sizes: 1.5,
+    /** Plus this share of the distance it could have moved since (speed in hand sizes per second × time lost). */
+    speedGrowth: 0.5,
+    /** Never more than this, hand sizes. */
+    maxSizes: 3,
   },
 
   /**

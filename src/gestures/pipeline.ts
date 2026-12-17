@@ -1,0 +1,105 @@
+/**
+ * The per-frame play pipeline (PLAN.md, Frame pipeline steps 2–5): hand
+ * persistence (identity, bad frames, smoothing, coasting), then the play
+ * engine. Pure: no DOM, camera, canvas or audio.
+ *
+ * Live play, the replayer and the offline tests all run this same object, so
+ * a recorded session replays to exactly the same decisions (recognition
+ * audit, live/replay parity). Everything that can change a decision goes
+ * through it, with its time:
+ * - each detection result (`frame`): the hands, the camera image size, the
+ *   screen (which part of a string is visible, for plucking) and poses;
+ * - player actions (`act`): Clear all, switching player, answering the
+ *   switch question, a new calibration, the instrument picker, fixing a
+ *   string's instrument.
+ * The decision log (dev/decisionLog.ts) records exactly these inputs.
+ */
+import type { InstrumentId } from '../model/instruments';
+import type { PlayerEvent } from '../model/players';
+import type { StringEvent } from '../model/strings';
+import { HandPersistence, type TrackedHand } from '../tracking/coasting';
+import { coverTransform } from '../tracking/coords';
+import { visibleInSpace, type ScreenInfo } from '../tracking/space';
+import type { HandFrame, PoseFrame } from '../tracking/types';
+import type { PinchCalibration } from './calibration';
+import { PlayEngine, type EngineOutput } from './engine';
+import type { PinchOptions } from './pinch';
+
+export interface FrameInput {
+  t: number;
+  hands: readonly HandFrame[];
+  poses: readonly PoseFrame[] | null;
+  /** Camera image size, pixels. */
+  size: { width: number; height: number };
+  mirrored: boolean;
+  /** The screen the image is shown on (null: every string fully visible). */
+  screen: ScreenInfo | null;
+}
+
+/** Everything the player can do that changes what the engine decides. */
+export type PlayAction =
+  | { type: 'clear' }
+  | { type: 'switch'; personId: number }
+  | { type: 'confirm'; accept: boolean }
+  | { type: 'calibration'; calibration: PinchCalibration | null }
+  | { type: 'picker'; instrument: InstrumentId | null }
+  | { type: 'set-instrument'; stringId: number; instrument: InstrumentId };
+
+export interface ActionResult {
+  strings: StringEvent[];
+  player: PlayerEvent[];
+}
+
+export class PlayPipeline {
+  readonly persistence: HandPersistence;
+  readonly engine: PlayEngine;
+  /** Hands after persistence on the last frame. */
+  tracked: TrackedHand[] = [];
+
+  /** `pinch`: another classifier or pinch settings (offline comparisons only); default: the app's. */
+  constructor(imageSize: () => { width: number; height: number }, pinch: PinchOptions = {}) {
+    this.persistence = new HandPersistence({ imageSize });
+    this.engine = new PlayEngine(pinch);
+  }
+
+  frame(input: FrameInput): EngineOutput {
+    this.tracked = this.persistence.update(input.hands, input.t);
+    const { size, screen } = input;
+    const view = screen ? coverTransform({ ...size, mirrored: input.mirrored }, screen.width, screen.height) : null;
+    return this.engine.update({
+      t: input.t,
+      hands: this.tracked,
+      size,
+      mirrored: input.mirrored,
+      poses: input.poses,
+      ...(view && screen ? { visible: (s) => visibleInSpace(s, size, view, screen) } : {}),
+    });
+  }
+
+  act(a: PlayAction, t: number): ActionResult {
+    switch (a.type) {
+      case 'clear':
+        return { strings: this.engine.clear(t), player: [] };
+      case 'switch':
+        return this.engine.requestSwitch(a.personId, t);
+      case 'confirm':
+        return this.engine.confirm(a.accept, t);
+      case 'calibration':
+        this.engine.setCalibration(a.calibration);
+        return { strings: [], player: [] };
+      case 'picker':
+        this.engine.board.setPicker(a.instrument);
+        return { strings: [], player: [] };
+      case 'set-instrument': {
+        const e = this.engine.board.setInstrument(a.stringId, a.instrument);
+        return { strings: e ? [e] : [], player: [] };
+      }
+    }
+  }
+
+  reset(): void {
+    this.persistence.reset();
+    this.engine.reset();
+    this.tracked = [];
+  }
+}

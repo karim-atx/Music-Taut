@@ -27,12 +27,14 @@ async function create(delegate: Delegate, useModule: boolean, maxHands: number, 
   });
 }
 
-/** Tries the GPU delegate first and falls back to CPU. */
+/** Tries the GPU delegate first and falls back to CPU (`cpuOnly`: CPU straight away, for the dev A/B `?delegate=cpu`). */
 export async function createLandmarker(
   useModule: boolean,
   maxHands = TRACKING.maxHands,
   confidence = HAND_CONFIDENCE,
+  cpuOnly = false,
 ): Promise<{ landmarker: HandLandmarker; delegate: Delegate }> {
+  if (cpuOnly) return { landmarker: await create('CPU', useModule, maxHands, confidence), delegate: 'CPU' };
   try {
     return { landmarker: await create('GPU', useModule, maxHands, confidence), delegate: 'GPU' };
   } catch (err) {

@@ -11,18 +11,23 @@
  *   before contact the person is still reacting or moving: left out;
  * - "release": no pinch, once the gap has opened half way back up (plus
  *   `edgeMs`); before that the finger may still touch: left out;
+ * - "keep pinching and turn" (guided tests): the step's finger, the whole
+ *   step minus `edgeMs` at each end (the pinch was made in the step before);
  * - open hand, move around, point, point and flick, swipe: no pinch,
  *   leaving out the first and last `edgeMs` of the step;
  * - get-ready, intro and come-back steps: left out.
  */
+import { readFileSync } from 'node:fs';
 import type { LandmarkRecording } from '../../src/dev/recordingFormat';
+import { GESTURES } from '../../src/gestures/config';
+import { checkModel, type PinchModel } from '../../src/gestures/pinchModel';
+import type { PinchOptions } from '../../src/gestures/pinch';
 import { HandPoseTracker } from '../../src/gestures/handPose';
 import { PinchFeatureTracker } from '../../src/gestures/pinchFeatures';
 import { pinchInputHand } from '../../src/gestures/pinch';
 import { CLASSES, type PinchClass } from '../../src/gestures/pinchModel';
 import { gap } from '../../src/gestures/pinchScore';
-import { HandPersistence } from '../../src/tracking/coasting';
-import { activeHand, stepBounds } from './pinchEval';
+import { activeHand, stepBounds, trackedHands } from './pinchEval';
 
 export interface Sample {
   x: Float64Array;
@@ -40,13 +45,13 @@ const NONE_KINDS = new Set(['open', 'move', 'point', 'point-flick', 'swipe']);
 export function samples(rec: LandmarkRecording): Sample[] {
   const aspect = rec.source.width / rec.source.height;
   const bounds = stepBounds(rec);
-  const hp = new HandPersistence({ imageSize: () => rec.source });
+  const tracked = trackedHands(rec);
   const poses = new Map<number, HandPoseTracker>();
   const feats = new Map<number, PinchFeatureTracker>();
   // First pass: features and the active hand's gap for the step finger.
   const rows: { x: Float64Array; t: number; step: number; kind: string; finger: string | null; where: string; g: number }[] = [];
-  for (const f of rec.frames) {
-    const hands = hp.update(f.hands, f.t);
+  for (const [fi, f] of rec.frames.entries()) {
+    const hands = tracked[fi]!;
     const act = activeHand(hands);
     for (const h of hands) {
       let p = poses.get(h.id);
@@ -95,6 +100,8 @@ export function samples(rec: LandmarkRecording): Sample[] {
     if (r.kind === 'pinch' && r.finger) {
       const c = contact.get(r.step);
       if (c !== undefined && r.t >= c && r.t <= b.endMs - DATA.edgeMs) y = r.finger as PinchClass;
+    } else if (r.kind === 'turn' && r.finger) {
+      if (r.t >= b.startMs + DATA.edgeMs && r.t <= b.endMs - DATA.edgeMs) y = r.finger as PinchClass;
     } else if (r.kind === 'release') {
       const o = opened.get(r.step);
       if (o !== undefined && r.t >= o + DATA.edgeMs) y = 'none';
@@ -102,4 +109,19 @@ export function samples(rec: LandmarkRecording): Sample[] {
     if (y !== null) out.push({ x: r.x, y: CLASSES.indexOf(y), t: r.t, step: r.step, where: r.where });
   }
   return out;
+}
+
+/**
+ * Pinch options with a model from a JSON file (for example
+ * scripts/pinchModel.pr7.json, the PR #7 model, trained on the 'display'
+ * landmarks). `input` picks the landmarks the detector reads; the levels
+ * are the current GESTURES.pinch ones unless `levels` is given.
+ */
+export function loadModelFor(
+  path: string,
+  input: 'contact' | 'display' = GESTURES.pinch.input,
+  levels?: Partial<typeof GESTURES.pinch.model>,
+): PinchOptions {
+  const model = checkModel(JSON.parse(readFileSync(path, 'utf8')) as PinchModel);
+  return { model, cfg: { ...GESTURES.pinch, input, model: { ...GESTURES.pinch.model, ...levels } } };
 }

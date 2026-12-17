@@ -3,6 +3,8 @@
  * JSON file (see recordingFormat.ts). The file goes straight to your downloads.
  */
 import type { FrameLabel, HandFrame, LandmarkFrame, PoseFrame, SourceInfo } from '../tracking/types';
+import type { PlayAction } from '../gestures/pipeline';
+import type { DecisionLogInfo, FrameDecision, WrongInstrumentLabel } from './decisionLog';
 import {
   RECORDING_FORMAT,
   RECORDING_VERSION,
@@ -18,6 +20,15 @@ export class LandmarkRecorder {
   private source: SourceInfo | null = null;
   /** Labels each frame from its time in the recording, ms (the pinch test sets it); null for none. */
   labelAt: ((elapsedMs: number) => FrameLabel | null) | null = null;
+  /** The decision log, while it is on. */
+  private log: DecisionLogInfo | null = null;
+  private lastSize = '';
+  private lastScreen = '';
+
+  /** True while decisions are logged with the frames. */
+  get logsDecisions(): boolean {
+    return this.log !== null;
+  }
 
   get isRecording(): boolean {
     return this.startDate !== null;
@@ -32,23 +43,59 @@ export class LandmarkRecorder {
     return this.isRecording ? nowMs - this.startMs : 0;
   }
 
-  start(source: SourceInfo, nowMs: number, date = new Date()): void {
+  /**
+   * `decisions`: also log every decision (dev/decisionLog.ts), with these
+   * settings. Frame times are then kept exact (not rounded), because they
+   * are the play pipeline's own times and a replay must get the same numbers.
+   */
+  start(source: SourceInfo, nowMs: number, date = new Date(), decisions?: { settings: Record<string, unknown> }): void {
     this.frames = [];
     this.startMs = nowMs;
     this.startDate = date;
     this.source = { ...source };
     this.labelAt = null;
+    this.log = decisions ? { version: 1, settings: decisions.settings, actions: [], wrongInstrument: [] } : null;
+    this.lastSize = `${source.width}x${source.height}`;
+    this.lastScreen = '';
   }
 
   /** Adds one camera frame. Frames with no hands are kept too, so timing is exact. */
-  add(hands: readonly HandFrame[], nowMs: number, detectionMs?: number, poses?: readonly PoseFrame[] | null): void {
+  add(
+    hands: readonly HandFrame[],
+    nowMs: number,
+    detectionMs?: number,
+    poses?: readonly PoseFrame[] | null,
+    extra: { size?: { width: number; height: number }; screen?: { width: number; height: number; margin: number } | null; decision?: FrameDecision } = {},
+  ): void {
     if (!this.isRecording) return;
-    const frame: LandmarkFrame = { t: Math.round((nowMs - this.startMs) * 10) / 10, hands: [...hands] };
+    const t = nowMs - this.startMs;
+    const frame: LandmarkFrame = { t: this.log ? t : Math.round(t * 10) / 10, hands: [...hands] };
     if (detectionMs !== undefined) frame.detectionMs = Math.round(detectionMs * 10) / 10;
     if (poses) frame.poses = [...poses];
     const label = this.labelAt?.(frame.t);
     if (label) frame.label = label;
+    if (extra.size) {
+      const key = `${extra.size.width}x${extra.size.height}`;
+      if (key !== this.lastSize) frame.size = { ...extra.size };
+      this.lastSize = key;
+    }
+    if (this.log && extra.screen !== undefined) {
+      const key = JSON.stringify(extra.screen);
+      if (key !== this.lastScreen) frame.screen = extra.screen ? { ...extra.screen } : null;
+      this.lastScreen = key;
+    }
+    if (this.log && extra.decision) frame.decision = extra.decision;
     this.frames.push(frame);
+  }
+
+  /** Logs a player action (decision log only), after the frames added so far. */
+  addAction(action: PlayAction, nowMs: number): void {
+    this.log?.actions.push({ t: nowMs - this.startMs, afterFrame: this.frames.length - 1, action });
+  }
+
+  /** Logs what the player meant for a string ("Wrong instrument?"). */
+  addWrongInstrument(label: Omit<WrongInstrumentLabel, 't'>, nowMs: number): void {
+    this.log?.wrongInstrument.push({ t: nowMs - this.startMs, ...label });
   }
 
   stop(): { recording: LandmarkRecording; fileName: string } | null {
@@ -60,6 +107,8 @@ export class LandmarkRecorder {
       source: this.source,
       frames: this.frames,
     };
+    if (this.log) recording.decisionLog = this.log;
+    this.log = null;
     const fileName = recordingFileName(this.startDate);
     this.startDate = null;
     this.source = null;

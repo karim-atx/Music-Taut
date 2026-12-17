@@ -80,7 +80,7 @@ scope.onmessage = async (e: MessageEvent<ToWorker>) => {
     forceZoom = msg.forceZoom ?? false;
     try {
       const t0 = performance.now();
-      const made = await createLandmarker(true, msg.maxHands);
+      const made = await createLandmarker(true, msg.maxHands, undefined, msg.cpuOnly ?? false);
       landmarker = made.landmarker;
       const loadMs = performance.now() - t0;
       const warmupMs = warmUp(landmarker, nextTs(0));

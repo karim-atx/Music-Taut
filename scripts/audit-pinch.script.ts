@@ -201,25 +201,34 @@ function quality(d: string, rec: LandmarkRecording): void {
   }
 }
 
+/**
+ * Per fast step: hands lost (an id disappears: a new hand when found again,
+ * which drops its pinch and point state), frames rejected as bad, and the
+ * persistence counters for hands lost while moving fast (lostFast: not found
+ * again within the window; recoveredFast: found again, same id).
+ */
 function fastMoves(d: string, rec: LandmarkRecording): void {
   const hp = new HandPersistence({ imageSize: () => rec.source });
-  const per = new Map<string, { steps: Set<number>; lost: number; rejected: number }>();
-  let prev = new Map<number, string>();
-  let rejectedBefore = 0;
+  const per = new Map<string, { steps: Set<number>; lost: number; rejected: number; lostFast: number; recoveredFast: number }>();
+  let prev = new Set<number>();
+  let before = { rejected: 0, lostFast: 0, recoveredFast: 0 };
   for (const f of rec.frames) {
-    const hands = hp.update(f.hands, f.t);
-    const now = new Map(hands.map((h) => [h.id, h.status]));
+    const now = new Set(hp.update(f.hands, f.t).map((h) => h.id));
     const l = f.label;
     const kind = l ? `${l.kind}${l.orientation ? ` ${l.orientation}` : ''}` : '';
     if (l && ['swipe', 'point-flick', 'move'].includes(l.kind)) {
-      const e = per.get(kind) ?? { steps: new Set(), lost: 0, rejected: 0 };
+      const e = per.get(kind) ?? { steps: new Set(), lost: 0, rejected: 0, lostFast: 0, recoveredFast: 0 };
       e.steps.add(l.step);
-      for (const id of prev.keys()) if (!now.has(id)) e.lost++;
-      e.rejected += hp.rejectedFrames - rejectedBefore;
+      for (const id of prev) if (!now.has(id)) e.lost++;
+      e.rejected += hp.rejectedFrames - before.rejected;
+      e.lostFast += hp.lostFast - before.lostFast;
+      e.recoveredFast += hp.recoveredFast - before.recoveredFast;
       per.set(kind, e);
     }
-    rejectedBefore = hp.rejectedFrames;
-    prev = new Map([...now].map(([id, st]) => [id, st]));
+    before = { rejected: hp.rejectedFrames, lostFast: hp.lostFast, recoveredFast: hp.recoveredFast };
+    prev = now;
   }
-  for (const [k, e] of per) log(`${d} ${k.padEnd(16)}: ${(e.lost / e.steps.size).toFixed(1)} hands lost per step (${e.lost} in ${e.steps.size} steps), ${e.rejected} frames rejected as bad`);
+  for (const [k, e] of per)
+    log(`${d} ${k.padEnd(16)}: ${(e.lost / e.steps.size).toFixed(1)} hands lost per step (${e.lost} in ${e.steps.size} steps), ${e.rejected} frames rejected as bad, ` +
+      `lost while fast ${e.recoveredFast + e.lostFast} (found again ${e.recoveredFast}, not found ${e.lostFast})`);
 }

@@ -25,9 +25,14 @@ export const GESTURES = {
      * screen). See TRACKING.oneEuroContact.
      */
     input: 'contact' as 'contact' | 'display',
-    /** Levels for the classifier's probabilities (the score's levels are `on`, `off`, `margin`). */
-    model: { on: 0.6, off: 0.3, margin: 0.2, weakFingerSlack: 0 },
-    /** The chosen finger must stay the same for this many processed frames and this long, whichever is longer. */
+    /**
+     * Levels for the classifier's probabilities (the score's levels are `on`,
+     * `off`, `margin`). The model is calibrated (temperature scaling), so 0.4
+     * means about 40% likely. Round 3: tuned by `npm run train:pinch` on
+     * cross-device folds only (never on the data reported as the test).
+     */
+    model: { on: 0.4, off: 0.2, margin: 0.1, weakFingerSlack: 0 },
+    /** The chosen finger must stay the same for this many processed frames and this long, whichever is longer (tuned with `model`). */
     stableFrames: 2,
     stableMs: 100,
     /** No new pinch starts while the hand moves faster than this, hand sizes per second. */
@@ -36,6 +41,19 @@ export const GESTURES = {
     fistFold: 1.25,
     /** A held pinch is released after its score stays below `off` this long. */
     releaseMs: 80,
+    /**
+     * Hold through rotation: a pinch started palm-on or back-on stays held
+     * when the hand turns side-on (where the fingers often hide the contact
+     * from the tracker, so the score drops while the fingers still touch).
+     * Side-on, it is released only when the fingers clearly open: the
+     * thumb–finger gap (to the finger's end bone) has grown by `openImage`
+     * in the image and `openWorld` in 3D since its smallest value in this
+     * pinch (hand sizes), or the classifier is sure of "no pinch"
+     * (`strongNone`, its calibrated probability; not used by the 'score'
+     * detector) and the gap has grown half as much in either. As a
+     * safety, a low score held this way still releases after `maxMs`.
+     */
+    rotationHold: { enabled: true, openImage: 0.35, openWorld: 0.35, strongNone: 0.95, maxMs: 4000 },
     /**
      * Distance signals: 1 at or below `touch`, 0 at or above `apart`, in hand
      * sizes. World depth is learned and noisy (pinched fingers in the fixtures

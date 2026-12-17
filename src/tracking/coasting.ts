@@ -12,8 +12,17 @@
  * 3. Good frames are smoothed with the One Euro filter (oneEuro.ts).
  * 4. A hand that is lost (or whose frame was rejected) keeps being shown for
  *    a short time ("coasting"), moved along its last velocity and fading out.
- *    The window is 5 processed frames or 300 ms, whichever is longer, capped
- *    at 450 ms (config.ts).
+ *    The velocity decays while it coasts, so the hand slows to a stop
+ *    instead of flying off. The window is 5 processed frames or 300 ms,
+ *    whichever is longer, capped at 450 ms; a hand lost while moving fast
+ *    (TRACKING.coasting.fastSpeed hand sizes per second) coasts for 650 ms
+ *    (config.ts). MediaPipe follows a hand from where it was in the last
+ *    frame, so fast moves outrun it and the hand is lost until the palm
+ *    detector finds it again.
+ * 5. A hand found again near where its coasting track is predicted to be
+ *    (within a radius in hand sizes that grows with its speed and the
+ *    time lost) is the same hand: same id, so its pinch and point state
+ *    carry on.
  *
  * Contract for gestures (Phase 1), see `canStartGesture` and `holdsGesture`:
  * - A coasting hand is uncertain: no new pinch may start from it. It may
@@ -46,12 +55,21 @@ export interface TrackedHand {
   opacity: number;
   /** Time since the hand was last accepted, in ms (0 while tracked). */
   sinceSeenMs: number;
+  /**
+   * Recent peak speed of the palm centre in hand sizes per second (the hand's
+   * size in the image, so the same near and far); decays while coasting.
+   */
+  speed: number;
 }
 
 export interface PersistenceOptions {
   /** Fixed coasting window in ms. Omit to use config.ts (5 frames or 300 ms, max 450 ms). */
   coastMs?: number;
-  /** Largest wrist move between two frames that still counts as the same hand (normalised image units). */
+  /**
+   * Largest wrist distance from a hand's predicted position that still
+   * counts as the same hand, in normalised image units. A cap on top of the
+   * radius in hand sizes (TRACKING.matching).
+   */
   maxMatchDistance: number;
   /** Velocities are only trusted between accepted frames closer than this, in ms. */
   maxVelocityGapMs: number;
@@ -64,7 +82,7 @@ export interface PersistenceOptions {
 }
 
 export const DEFAULT_PERSISTENCE: PersistenceOptions = {
-  maxMatchDistance: 0.3,
+  maxMatchDistance: 0.45,
   maxVelocityGapMs: 450,
   reject: true,
   smooth: true,
@@ -83,6 +101,16 @@ export function holdsGesture(h: TrackedHand | undefined): boolean {
 
 interface Track {
   id: number;
+  /** Hand size in pixels (larger side of its bounding box), running average. */
+  sizePx: number;
+  /** Recent peak speed of the palm centre in hand sizes per second, at `lastSeenMs`. */
+  peak: number;
+  /** Last accepted hand as detected (not smoothed), for the speed. */
+  raw: HandFrame;
+  /** Accepted frames so far. */
+  seen: number;
+  /** The hand was moving fast when it was lost: it coasts for the longer window. */
+  fastLoss: boolean;
   /** Last accepted (smoothed) hand. */
   last: HandFrame;
   /** Last accepted hand, lightly smoothed. */
@@ -99,6 +127,7 @@ interface Track {
   missingSinceMs: number;
 }
 
+/** Wrist distance in normalised image units (x and y each 0..1 of the frame). */
 function wristDistance(a: HandFrame, b: HandFrame): number {
   const p = a.landmarks[LM.WRIST];
   const q = b.landmarks[LM.WRIST];
@@ -106,8 +135,67 @@ function wristDistance(a: HandFrame, b: HandFrame): number {
   return Math.hypot(p.x - q.x, p.y - q.y);
 }
 
-/** All one-to-one pairings of tracks and hands (small n: at most 2 hands). */
-function bestAssignment(cost: number[][], maxCost: number): [number, number][] {
+/** Wrist distance in pixels. */
+function wristDistancePx(a: HandFrame, b: HandFrame, width: number, height: number): number {
+  const p = a.landmarks[LM.WRIST];
+  const q = b.landmarks[LM.WRIST];
+  if (!p || !q) return Infinity;
+  return Math.hypot((p.x - q.x) * width, (p.y - q.y) * height);
+}
+
+/** Landmarks averaged for the palm centre: wrist and the four finger knuckles. */
+const PALM_CENTRE: readonly number[] = [LM.WRIST, LM.INDEX_MCP, LM.MIDDLE_MCP, LM.RING_MCP, LM.PINKY_MCP];
+
+function palmCentre(h: HandFrame): { x: number; y: number } {
+  let x = 0;
+  let y = 0;
+  for (const i of PALM_CENTRE) {
+    x += h.landmarks[i]?.x ?? 0;
+    y += h.landmarks[i]?.y ?? 0;
+  }
+  return { x: x / PALM_CENTRE.length, y: y / PALM_CENTRE.length };
+}
+
+/**
+ * Matching radius in hand sizes for a track lost `lostMs` ago that was
+ * moving at `speed` hand sizes per second (TRACKING.matching).
+ */
+export function matchRadius(speed: number, lostMs: number, m = TRACKING.matching): number {
+  return Math.min(m.maxSizes, m.sizes + m.speedGrowth * speed * (Math.max(0, lostMs) / 1000));
+}
+
+/** Hand size in pixels: the larger side of the landmarks' bounding box (like zoom.ts handSize). */
+export function handSizePx(h: HandFrame, width: number, height: number): number {
+  if (!h.landmarks.length) return 0;
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  for (const p of h.landmarks) {
+    x0 = Math.min(x0, p.x);
+    x1 = Math.max(x1, p.x);
+    y0 = Math.min(y0, p.y);
+    y1 = Math.max(y1, p.y);
+  }
+  return Math.max((x1 - x0) * width, (y1 - y0) * height);
+}
+
+/**
+ * How far (as a share of the velocity × time) a coasting hand travels in
+ * `dtMs` when its velocity decays with time constant `decayMs`: the
+ * displacement is v × decayMs × (1 − e^(−dt/decayMs)).
+ */
+export function decayedTravelMs(dtMs: number, decayMs = TRACKING.coasting.decayMs): number {
+  if (dtMs <= 0) return 0;
+  if (!(decayMs > 0)) return dtMs;
+  return decayMs * (1 - Math.exp(-dtMs / decayMs));
+}
+
+/**
+ * All one-to-one pairings of tracks and hands (small n: a handful of hands).
+ * `cost[t][h]` is Infinity where track t may not take hand h.
+ */
+function bestAssignment(cost: number[][]): [number, number][] {
   const nT = cost.length;
   const nH = cost[0]?.length ?? 0;
   let best: [number, number][] = [];
@@ -127,7 +215,7 @@ function bestAssignment(cost: number[][], maxCost: number): [number, number][] {
     walk(t + 1, total); // track t unmatched
     for (let h = 0; h < nH; h++) {
       const c = cost[t]![h]!;
-      if (used.has(h) || c > maxCost) continue;
+      if (used.has(h) || !Number.isFinite(c)) continue;
       used.add(h);
       pairs.push([t, h]);
       walk(t + 1, total + c);
@@ -148,6 +236,8 @@ export class HandPersistence {
   private intervalMs = 33;
   private rejected = 0;
   private lostNow: HandFrame[] = [];
+  private lostFastCount = 0;
+  private recoveredFastCount = 0;
 
   constructor(options: Partial<PersistenceOptions> = {}) {
     this.opts = { ...DEFAULT_PERSISTENCE, ...options };
@@ -155,10 +245,14 @@ export class HandPersistence {
 
   reset(): void {
     this.tracks = [];
+    // Ids start again at 1, so a decision log (which starts with a reset) replays with the same ids.
+    this.nextId = 1;
     this.lastUpdateMs = null;
     this.intervalMs = 33;
     this.rejected = 0;
     this.lostNow = [];
+    this.lostFastCount = 0;
+    this.recoveredFastCount = 0;
   }
 
   /** Frames rejected as bad since the last reset (one per hand per frame). */
@@ -171,9 +265,32 @@ export class HandPersistence {
     return this.lostNow;
   }
 
+  /**
+   * Hands lost while moving fast that were not found again within the
+   * coasting window (each such hand comes back, if at all, as a new hand,
+   * which drops its pinch and point state). Since the last reset.
+   */
+  get lostFast(): number {
+    return this.lostFastCount;
+  }
+
+  /** Hands lost while moving fast and found again within the window (same id). Since the last reset. */
+  get recoveredFast(): number {
+    return this.recoveredFastCount;
+  }
+
   /** Current coasting window in ms. */
   get coastMs(): number {
     return this.opts.coastMs ?? coastWindowMs(this.intervalMs);
+  }
+
+  /** Coasting window for a hand lost while moving fast, in ms. */
+  get fastCoastMs(): number {
+    return this.opts.coastMs ?? Math.max(TRACKING.coasting.fastMs, this.coastMs);
+  }
+
+  private windowOf(track: Track): number {
+    return track.missing && track.fastLoss ? this.fastCoastMs : this.coastMs;
   }
 
   /**
@@ -181,17 +298,37 @@ export class HandPersistence {
    * taken at `nowMs`. Returns the hands to show at that moment.
    */
   update(hands: readonly HandFrame[], nowMs: number): TrackedHand[] {
+    // Time went backwards (a replay started over): nothing from "later" applies.
+    if (this.lastUpdateMs !== null && nowMs < this.lastUpdateMs) {
+      this.tracks = [];
+      this.lastUpdateMs = null;
+    }
     if (this.lastUpdateMs !== null) {
       const dt = nowMs - this.lastUpdateMs;
       if (dt > 0 && dt < 1000) this.intervalMs += 0.2 * (dt - this.intervalMs);
     }
     this.lastUpdateMs = nowMs;
 
-    // A hand lost for longer than the coasting window is gone for good.
-    this.tracks = this.tracks.filter((t) => nowMs - t.lastSeenMs <= this.coastMs);
+    // A hand lost for longer than its coasting window is gone for good.
+    this.tracks = this.tracks.filter((t) => {
+      const keep = nowMs - t.lastSeenMs <= this.windowOf(t);
+      if (!keep && t.missing && t.fastLoss && !this.leftView(t)) this.lostFastCount++;
+      return keep;
+    });
 
-    const cost = this.tracks.map((t) => hands.map((h) => wristDistance(this.predict(t, nowMs), h)));
-    const pairs = bestAssignment(cost, this.opts.maxMatchDistance);
+    const { width, height } = this.opts.imageSize();
+    const cost = this.tracks.map((t) => {
+      const predicted = this.predict(t, nowMs);
+      const lostMs = nowMs - t.lastSeenMs;
+      // The speed it had when last seen: the real hand may have kept going while the prediction slowed down.
+      const radius = matchRadius(t.peak, lostMs);
+      return hands.map((h) => {
+        if (wristDistance(predicted, h) > this.opts.maxMatchDistance) return Infinity;
+        const sizes = t.sizePx > 0 ? wristDistancePx(predicted, h, width, height) / t.sizePx : 0;
+        return sizes <= radius ? sizes : Infinity;
+      });
+    });
+    const pairs = bestAssignment(cost);
     const matchedTracks = new Set<number>();
     const matchedHands = new Set<number>();
     this.lostNow = [];
@@ -201,7 +338,8 @@ export class HandPersistence {
       matchedHands.add(hi);
       const track = this.tracks[ti]!;
       const raw = hands[hi]!;
-      if (this.opts.reject && !track.checker.check(raw, nowMs).ok) {
+      // A hand moving fast (judged from its accepted frames, not this one) gets the motion-blur allowance.
+      if (this.opts.reject && !track.checker.check(raw, nowMs, { fast: this.isFast(track, track.lastSeenMs) }).ok) {
         this.rejected++;
         this.markMissing(track, nowMs);
         continue;
@@ -213,8 +351,14 @@ export class HandPersistence {
     });
     hands.forEach((raw, hi) => {
       if (matchedHands.has(hi)) return;
+      const { width: w, height: hgt } = this.opts.imageSize();
       const track: Track = {
         id: this.nextId++,
+        sizePx: handSizePx(raw, w, hgt),
+        peak: 0,
+        raw,
+        seen: 1,
+        fastLoss: false,
         last: raw,
         contact: raw,
         contactSmoother: new HandSmoother(
@@ -252,15 +396,16 @@ export class HandPersistence {
    * live than in a replay of the same frames (recognition audit, parity).
    */
   view(nowMs: number): TrackedHand[] {
-    const window = this.coastMs;
-    const tracks = this.tracks.filter((t) => nowMs - t.lastSeenMs <= window);
     // A hand with no new result for this long counts as lost even before a frame says so.
     const overdueMs = this.intervalMs * 1.5 + 50;
+    const tracks = this.tracks.filter((t) => nowMs - t.lastSeenMs <= this.viewWindowOf(t, nowMs, overdueMs));
     return tracks.map((track) => {
+      const window = this.viewWindowOf(track, nowMs, overdueMs);
       const since = Math.max(0, nowMs - track.lastSeenMs);
+      const speed = this.speedAt(track, nowMs);
       if (!track.missing && since <= overdueMs) {
         // Still the latest accepted frame; the next one has not arrived yet.
-        return { id: track.id, status: 'tracked', hand: track.last, contact: track.contact, opacity: 1, sinceSeenMs: 0 };
+        return { id: track.id, status: 'tracked', hand: track.last, contact: track.contact, opacity: 1, sinceSeenMs: 0, speed };
       }
       // Fade from full opacity when the loss is noticed to zero at the end of the window.
       const fadeStart = track.missing ? track.missingSinceMs : track.lastSeenMs + overdueMs;
@@ -274,8 +419,47 @@ export class HandPersistence {
         contact: predicted,
         opacity,
         sinceSeenMs: since,
+        speed,
       };
     });
+  }
+
+  /**
+   * The window a track is shown for. A hand whose results are only overdue
+   * (no update has said it is lost) gets the long window if it is moving
+   * fast now, as `update` will give it when the next result misses it.
+   */
+  private viewWindowOf(track: Track, nowMs: number, overdueMs: number): number {
+    if (track.missing) return this.windowOf(track);
+    const overdue = nowMs - track.lastSeenMs > overdueMs;
+    return overdue && this.isFast(track, track.lastSeenMs) ? this.fastCoastMs : this.coastMs;
+  }
+
+  /** Recent peak speed at `nowMs`, hand sizes per second: decays from the last accepted frame. */
+  private speedAt(track: Track, nowMs: number): number {
+    const dt = Math.max(0, nowMs - track.lastSeenMs);
+    return track.peak * Math.exp(-dt / TRACKING.coasting.peakMs);
+  }
+
+  /**
+   * The hand was last seen (or is predicted) within half a hand size of the
+   * image edge or beyond: it most likely left the camera's view rather than
+   * being lost by the tracker.
+   */
+  private leftView(track: Track): boolean {
+    const { width, height } = this.opts.imageSize();
+    const mx = (0.5 * track.sizePx) / width;
+    const my = (0.5 * track.sizePx) / height;
+    const near = (h: HandFrame) => {
+      const c = palmCentre(h);
+      return c.x < mx || c.x > 1 - mx || c.y < my || c.y > 1 - my;
+    };
+    return near(track.last) || near(this.predict(track, track.lastSeenMs + this.fastCoastMs));
+  }
+
+  /** Moving fast, and seen long enough to be a real hand (a phantom detection lasts a frame or two). */
+  private isFast(track: Track, atMs: number): boolean {
+    return track.seen >= TRACKING.coasting.fastMinFrames && this.speedAt(track, atMs) >= TRACKING.coasting.fastSpeed;
   }
 
   private accept(track: Track, raw: HandFrame, nowMs: number): void {
@@ -289,22 +473,45 @@ export class HandPersistence {
             return { x: (p.x - q.x) / dt, y: (p.y - q.y) / dt, z: (p.z - q.z) / dt };
           })
         : null;
+    const { width, height } = this.opts.imageSize();
+    const size = handSizePx(raw, width, height);
+    if (size > 0) track.sizePx = track.sizePx > 0 ? track.sizePx + 0.3 * (size - track.sizePx) : size;
+    // Palm centre speed in hand sizes per second, from the detected (not
+    // smoothed) landmarks: smoothing lags most at a wave's turns, where hands
+    // are often lost. The hand size (bounding box), unlike the palm length,
+    // does not shrink when the hand turns side-on, so a still side-on hand's
+    // jitter does not read as fast. The peak decays from the last accepted frame.
+    let speed = 0;
+    if (dt > 0 && dt <= this.opts.maxVelocityGapMs && track.sizePx > 0) {
+      const a = palmCentre(track.raw);
+      const b = palmCentre(raw);
+      speed = (Math.hypot((b.x - a.x) * width, (b.y - a.y) * height) * 1000) / dt / track.sizePx;
+    }
+    track.peak = Math.max(speed, this.speedAt(track, nowMs));
+    track.raw = raw;
+    track.seen++;
+    if (track.missing && track.fastLoss) this.recoveredFastCount++;
     track.last = hand;
     track.lastSeenMs = nowMs;
     track.missing = false;
+    track.fastLoss = false;
   }
 
   private markMissing(track: Track, nowMs: number): void {
     if (track.missing) return;
     track.missing = true;
     track.missingSinceMs = nowMs;
+    track.fastLoss = this.opts.coastMs === undefined && this.isFast(track, track.lastSeenMs);
     this.lostNow.push(track.last);
   }
 
-  /** The track's landmarks moved along its last velocity to `nowMs`. */
+  /**
+   * The track's landmarks moved along its last velocity to `nowMs`, the
+   * velocity decaying (TRACKING.coasting.decayMs) so the hand slows to a stop.
+   */
   private predict(track: Track, nowMs: number): HandFrame {
     const v = track.velocity;
-    const dt = Math.min(Math.max(0, nowMs - track.lastSeenMs), this.coastMs);
+    const dt = decayedTravelMs(Math.min(Math.max(0, nowMs - track.lastSeenMs), this.fastCoastMs));
     if (!v || dt === 0) return track.last;
     return {
       ...track.last,

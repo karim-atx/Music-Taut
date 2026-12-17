@@ -30,6 +30,10 @@ export interface PinchTestStep {
   title: string;
   /** Smaller line under it. */
   detail: string;
+  /** Guided play: the instrument the card asks for. */
+  instrument?: FrameLabel['instrument'];
+  /** Guided play: make the string while moving the hands. */
+  moving?: boolean;
 }
 
 const HANDS = ['right', 'left'] as const;
@@ -113,10 +117,15 @@ function buildSteps(): PinchTestStep[] {
   steps.push({ kind: 'release', hand: 'right', orientation: 'palm', finger: 'index', ms: 1000, title: 'Release', detail: 'Far away · right hand · index', far: true });
   steps.push({ kind: 'come-back', hand: 'both', orientation: null, finger: null, ms: 4000, title: 'Come back to the screen', detail: 'Almost done' });
 
+  return withTotal(steps);
+}
+
+/** Fills in the first card's detail: the step count and total time. */
+export function withTotal(steps: PinchTestStep[], extra = 'Follow each card; keep your hands in view.'): PinchTestStep[] {
   const total = steps.reduce((sum, x) => sum + x.ms, 0);
   const min = Math.floor(total / 60000);
   const sec = Math.round((total % 60000) / 1000);
-  steps[0]!.detail = `${steps.length} steps, ${min} min ${sec} s. Follow each card; keep your hands in view.`;
+  steps[0]!.detail = `${steps.length} steps, ${min} min ${sec} s. ${extra}`;
   return steps;
 }
 
@@ -126,20 +135,22 @@ export const PINCH_TEST_STEPS: readonly PinchTestStep[] = buildSteps();
 export const PINCH_TEST_MS = PINCH_TEST_STEPS.reduce((s, x) => s + x.ms, 0);
 
 /** The step at `elapsedMs` into the test (`speed` > 1 runs faster, for tests), or null once finished. */
-export function stepAt(elapsedMs: number, speed = 1): { index: number; step: PinchTestStep; remainingMs: number } | null {
+export function stepAt(elapsedMs: number, speed = 1, steps: readonly PinchTestStep[] = PINCH_TEST_STEPS): { index: number; step: PinchTestStep; remainingMs: number } | null {
   let t = elapsedMs * speed;
-  for (let i = 0; i < PINCH_TEST_STEPS.length; i++) {
-    const step = PINCH_TEST_STEPS[i]!;
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i]!;
     if (t < step.ms) return { index: i, step, remainingMs: (step.ms - t) / speed };
     t -= step.ms;
   }
   return null;
 }
 
-export function labelOf(index: number): FrameLabel {
-  const s = PINCH_TEST_STEPS[index]!;
+export function labelOf(index: number, steps: readonly PinchTestStep[] = PINCH_TEST_STEPS): FrameLabel {
+  const s = steps[index]!;
   const label: FrameLabel = { step: index, kind: s.kind, hand: s.hand, orientation: s.orientation, finger: s.finger };
   if (s.far) label.far = true;
+  if (s.instrument) label.instrument = s.instrument;
+  if (s.moving) label.moving = true;
   return label;
 }
 
@@ -154,5 +165,11 @@ export interface PinchTestInfo {
   version: 1;
   /** Speed factor the test ran at (1 = real time). */
   speed: number;
+  /** Which guided test: 'pinch-test' (missing in older files), 'pinch-test-2' or 'guided-play'. */
+  test?: string;
+  /** Guided play: the seed of the random order. */
+  seed?: number;
+  /** Guided play: how instruments were chosen while it ran (finger pairs or the instrument picker). */
+  mode?: 'fingers' | 'picker';
   steps: (FrameLabel & { startMs: number; endMs: number })[];
 }

@@ -48,18 +48,28 @@ export interface LandmarkFrame {
   label?: FrameLabel;
   /** Bodies from the Pose Landmarker, on the frames where it ran. */
   poses?: PoseFrame[];
+  /** The camera image size from this frame on, when it changed (rotation, lower resolution). */
+  size?: { width: number; height: number };
+  /** The screen from this frame on, when it changed (decision log; which part of a string can be plucked). */
+  screen?: { width: number; height: number; margin: number } | null;
+  /** What the app decided on this frame (decision log, dev tools). */
+  decision?: import('../dev/decisionLog').FrameDecision;
 }
 
 /** One instruction of the guided pinch test (dev/pinchTest.ts). */
 export interface FrameLabel {
   /** Index of the step in the test. */
   step: number;
-  kind: 'intro' | 'get-ready' | 'open' | 'pinch' | 'release' | 'move' | 'point' | 'point-flick' | 'swipe' | 'come-back';
+  kind: 'intro' | 'get-ready' | 'open' | 'pinch' | 'release' | 'move' | 'point' | 'point-flick' | 'swipe' | 'come-back' | 'turn' | 'make' | 'pluck';
   hand: 'right' | 'left' | 'both';
   orientation: 'palm' | 'side' | 'back' | null;
   finger: 'index' | 'middle' | 'ring' | 'pinky' | null;
   /** True on the steps done standing back, about 1.5–2 m from the camera. */
   far?: boolean;
+  /** Guided play: the instrument the card asks for ("Make a Violin string"). */
+  instrument?: import('../model/instruments').InstrumentId;
+  /** Guided play: the card asks to keep the hands moving while making the string. */
+  moving?: boolean;
 }
 
 /** The camera image the landmarks refer to. */

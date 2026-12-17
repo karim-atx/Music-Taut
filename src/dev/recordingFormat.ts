@@ -4,6 +4,8 @@
  */
 import { LANDMARKS_PER_HAND, type FrameLabel, type HandFrame, type LandmarkFrame, type Point3, type PoseFrame, type SourceInfo } from '../tracking/types';
 import type { PinchTestInfo } from './pinchTest';
+import type { DecisionLogInfo, FrameDecision } from './decisionLog';
+import { INSTRUMENTS, type InstrumentId } from '../model/instruments';
 
 export const RECORDING_FORMAT = 'taut-landmarks';
 export const RECORDING_VERSION = 1;
@@ -17,8 +19,10 @@ export interface LandmarkRecording {
   source: SourceInfo;
   /** Frames in order; `t` is ms since the first frame of the recording. */
   frames: LandmarkFrame[];
-  /** Pinch test recordings only: the steps and when each ran. Frames carry a `label` too. */
+  /** Guided tests (pinch test, pinch test 2, guided play) only: the steps and when each ran. Frames carry a `label` too. */
   pinchTest?: PinchTestInfo;
+  /** Recorded with the decision log on (dev/decisionLog.ts): settings, player actions and "Wrong instrument?" labels. Frames carry a `decision` too. */
+  decisionLog?: DecisionLogInfo;
 }
 
 /** e.g. taut-recording-2026-12-17-0215.json (local time). */
@@ -95,7 +99,8 @@ function parsePoses(v: unknown): PoseFrame[] | null {
   return out;
 }
 
-const KINDS = ['intro', 'get-ready', 'open', 'pinch', 'release', 'move', 'point', 'point-flick', 'swipe', 'come-back'];
+const KINDS = ['intro', 'get-ready', 'open', 'pinch', 'release', 'move', 'point', 'point-flick', 'swipe', 'come-back', 'turn', 'make', 'pluck'];
+const INSTRUMENT_IDS: readonly string[] = INSTRUMENTS.map((i) => i.id);
 const SIDES = ['right', 'left', 'both'];
 const ORIENTS = ['palm', 'side', 'back', null];
 const FINGER_NAMES = ['index', 'middle', 'ring', 'pinky', null];
@@ -107,6 +112,8 @@ function parseLabel(v: unknown): FrameLabel | null {
   if (!ORIENTS.includes(l.orientation ?? null) || !FINGER_NAMES.includes(l.finger ?? null)) return null;
   const out: FrameLabel = { step: l.step, kind: l.kind!, hand: l.hand!, orientation: l.orientation ?? null, finger: l.finger ?? null };
   if (l.far === true) out.far = true;
+  if (typeof l.instrument === 'string' && INSTRUMENT_IDS.includes(l.instrument)) out.instrument = l.instrument as InstrumentId;
+  if (l.moving === true) out.moving = true;
   return out;
 }
 
@@ -140,6 +147,15 @@ export function parseRecording(json: unknown): LandmarkRecording {
     if (label) frame.label = label;
     const poses = parsePoses(fr.poses);
     if (poses) frame.poses = poses;
+    const size = fr.size as { width?: unknown; height?: unknown } | undefined;
+    if (size && isNum(size.width) && isNum(size.height) && size.width > 0 && size.height > 0) frame.size = { width: size.width, height: size.height };
+    if (fr.screen === null) frame.screen = null;
+    else {
+      const sc = fr.screen as { width?: unknown; height?: unknown; margin?: unknown } | undefined;
+      if (sc && isNum(sc.width) && isNum(sc.height) && isNum(sc.margin)) frame.screen = { width: sc.width, height: sc.height, margin: sc.margin };
+    }
+    const d = fr.decision as Partial<FrameDecision> | undefined;
+    if (d && typeof d === 'object' && Array.isArray(d.hands) && Array.isArray(d.strings) && Array.isArray(d.plucks) && Array.isArray(d.player)) frame.decision = d as FrameDecision;
     return frame;
   });
 
@@ -156,6 +172,18 @@ export function parseRecording(json: unknown): LandmarkRecording {
       return l && isNum(q.startMs) && isNum(q.endMs) ? [{ ...l, startMs: q.startMs, endMs: q.endMs }] : [];
     });
     out.pinchTest = { version: 1, speed: pt.speed, steps };
+    if (typeof pt.test === 'string') out.pinchTest.test = pt.test;
+    if (isNum(pt.seed)) out.pinchTest.seed = pt.seed;
+    if (pt.mode === 'fingers' || pt.mode === 'picker') out.pinchTest.mode = pt.mode;
+  }
+  const dl = r.decisionLog as Partial<DecisionLogInfo> | undefined;
+  if (dl && dl.version === 1 && Array.isArray(dl.actions)) {
+    out.decisionLog = {
+      version: 1,
+      settings: dl.settings && typeof dl.settings === 'object' ? dl.settings : {},
+      actions: dl.actions.filter((a) => a && isNum(a.t) && isNum(a.afterFrame) && a.action && typeof a.action.type === 'string'),
+      wrongInstrument: Array.isArray(dl.wrongInstrument) ? dl.wrongInstrument.filter((w) => w && isNum(w.t) && isNum(w.stringId)) : [],
+    };
   }
   return out;
 }

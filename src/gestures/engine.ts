@@ -19,7 +19,7 @@ import type { TrackedHand } from '../tracking/coasting';
 import { dist, toSpace, type Pt } from '../tracking/space';
 import { FINGERTIPS, LM, type HandFrame } from '../tracking/types';
 import type { PoseFrame } from '../tracking/workerProtocol';
-import { PinchTracker, TIP, isFist, pinchPoint, type PinchState } from './pinch';
+import { PinchTracker, TIP, isFist, pinchPoint, type PinchOptions, type PinchState } from './pinch';
 import type { PinchCalibration } from './calibration';
 import { PluckDetector, type Pluck, type PluckHand } from './pluck';
 
@@ -87,7 +87,12 @@ export class PlayEngine {
   readonly board = new StringBoard();
   readonly people = new People();
   readonly player = new MainPlayer();
-  private readonly pinches = new PinchTracker();
+  private readonly pinches: PinchTracker;
+
+  /** `pinch`: another classifier or settings (offline comparisons); default: the app's. */
+  constructor(pinch: PinchOptions = {}) {
+    this.pinches = new PinchTracker(pinch);
+  }
 
   /** A personal pinch calibration (calibration.ts), or null for the trained levels. */
   setCalibration(c: PinchCalibration | null): void {
@@ -270,7 +275,7 @@ export class PlayEngine {
 
   /** Everything back to the start (new camera session or replay). */
   reset(): void {
-    this.board.clear(0);
+    this.board.reset();
     this.people.reset();
     this.player.reset();
     this.pinches.reset();

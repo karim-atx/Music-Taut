@@ -12,6 +12,14 @@
  *   rejected).
  * Bad frames are not shown and not fed to the smoothing filter; the hand
  * coasts instead.
+ *
+ * While the hand moves fast (the caller says so), motion blur makes
+ * MediaPipe misjudge the hand's overall world size. A frame the bone check
+ * rejects is then looked at again with the frame's overall scale divided out
+ * and a wider margin, and accepted unless it still has several bad bones,
+ * one bone off by more than 2× (a broken finger) or an overall size off by
+ * more than 1.7× (TRACKING.rejection). The fast check never rejects a frame
+ * the usual check accepts.
  */
 import { FINGER_CONNECTIONS, LM, PALM_CONNECTIONS, type HandFrame, type Point3 } from './types';
 import { TRACKING } from './config';
@@ -35,6 +43,45 @@ export function palmLengthPx(hand: HandFrame, width: number, height: number): nu
 
 export type Verdict = { ok: true } | { ok: false; reason: 'bones' | 'jump' };
 
+export interface CheckOptions {
+  /** The hand is moving fast (from its last accepted frames): the bone check allows motion blur. */
+  fast?: boolean;
+}
+
+const median = (xs: number[]): number => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+};
+
+/**
+ * Number of suspect bones: bones whose length differs from the running
+ * average `avg` by more than the allowed share. While `fast`, the frame's
+ * overall scale (median ratio) is divided out first; a bone off by more than
+ * `fastBoneFactor`, or an overall scale off by more than `fastScaleFactor`,
+ * makes the frame bad outright (returned as Infinity).
+ */
+export function suspectBones(lengths: readonly number[], avg: readonly number[], fast: boolean, cfg = TRACKING.rejection): number {
+  const ratios: number[] = [];
+  lengths.forEach((len, i) => {
+    const ref = avg[i] ?? 0;
+    if (ref > 0) ratios.push(len / ref);
+    else ratios.push(NaN);
+  });
+  if (!fast) return ratios.filter((r) => Number.isFinite(r) && Math.abs(r - 1) > cfg.boneChange).length;
+  const valid = ratios.filter((r) => Number.isFinite(r) && r > 0);
+  if (!valid.length) return 0;
+  const scale = median(valid);
+  if (scale > cfg.fastScaleFactor || scale < 1 / cfg.fastScaleFactor) return Infinity;
+  let bad = 0;
+  for (const r of valid) {
+    const rel = r / scale;
+    if (rel > cfg.fastBoneFactor || rel < 1 / cfg.fastBoneFactor) return Infinity;
+    if (Math.abs(rel - 1) > cfg.fastBoneChange) bad++;
+  }
+  return bad;
+}
+
 /** Per-hand checker: keeps the hand's running bone lengths and last good frame. */
 export class FrameChecker {
   private avg: number[] | null = null;
@@ -48,8 +95,8 @@ export class FrameChecker {
     private readonly cfg = TRACKING.rejection,
   ) {}
 
-  check(hand: HandFrame, tMs: number): Verdict {
-    const verdict = this.judge(hand, tMs);
+  check(hand: HandFrame, tMs: number, opts: CheckOptions = {}): Verdict {
+    const verdict = this.judge(hand, tMs, opts.fast ?? false);
     if (verdict.ok) {
       this.accept(hand, tMs);
     } else {
@@ -65,15 +112,12 @@ export class FrameChecker {
     return verdict;
   }
 
-  private judge(hand: HandFrame, tMs: number): Verdict {
+  private judge(hand: HandFrame, tMs: number, fast: boolean): Verdict {
     if (this.accepted < this.cfg.warmupFrames || !this.avg) return { ok: true };
+    // While fast the check only relaxes: a frame is bad if the usual count says so and the motion-blur allowance does too.
     const lengths = boneLengths(hand);
-    let bad = 0;
-    lengths.forEach((len, i) => {
-      const ref = this.avg![i]!;
-      if (ref > 0 && Math.abs(len - ref) / ref > this.cfg.boneChange) bad++;
-    });
-    if (bad >= this.cfg.badBones) return { ok: false, reason: 'bones' };
+    const bad = (f: boolean) => suspectBones(lengths, this.avg!, f, this.cfg) >= this.cfg.badBones;
+    if (bad(false) && (!fast || bad(true))) return { ok: false, reason: 'bones' };
 
     if (this.last) {
       const { width, height } = this.imageSize();

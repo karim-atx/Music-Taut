@@ -113,6 +113,8 @@ export interface DebugInfo {
   cameraFps?: number;
   /** Hand frames rejected as bad since start. */
   rejected?: number;
+  /** Hands lost while moving fast and not found again (recognition audit). */
+  lostFast?: number;
   detectionMs: number | null;
   lagMs?: number | null;
   drawMs?: number | null;
@@ -163,6 +165,7 @@ export function formatDebug(info: DebugInfo): string {
     info.size ? `size ${info.size}` : '',
     info.poseMs !== undefined ? `pose ${ms(info.poseMs)}` : '',
     info.rejected !== undefined ? `rejected ${info.rejected}` : '',
+    info.lostFast !== undefined ? `lost fast ${info.lostFast}` : '',
     info.source,
     where,
   ]

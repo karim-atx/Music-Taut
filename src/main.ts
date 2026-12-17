@@ -13,26 +13,29 @@ import { CameraError, checkFrameRate, onEachVideoFrame, screenIsPortrait, startC
 import { AdaptiveResolution } from './camera/adaptiveResolution';
 import { AudioEngine } from './audio/engine';
 import { TICK, TWANG, VOICING } from './audio/voicing';
-import { PlayEngine, pinchTips, type EngineOutput } from './gestures/engine';
-import { pinchPoint } from './gestures/pinch';
+import { pinchTips, type EngineOutput } from './gestures/engine';
+import { TIP, pinchPoint } from './gestures/pinch';
+import { PlayPipeline, type PlayAction } from './gestures/pipeline';
+import { DWELL, DwellSelector, type DwellTarget } from './gestures/dwell';
 import { GESTURES } from './gestures/config';
-import { FINGERS, instrumentForSingleFinger, type Finger } from './model/instruments';
+import { FINGERS, INSTRUMENTS, instrument, instrumentForSingleFinger, type Finger, type InstrumentId } from './model/instruments';
 import { personAt } from './model/players';
 import { midiToHz, noteName } from './model/pitch';
 import type { StringEvent, TautString } from './model/strings';
 import { Vibration, tauFromT60, visibleFrequency } from './model/vibration';
-import { HandPersistence } from './tracking/coasting';
 import { DistanceHint } from './tracking/distanceHint';
 import { FarHint } from './tracking/farHint';
 import { handSize, type ZoomRect } from './tracking/zoom';
 import { CameraFpsHint } from './tracking/cameraFpsHint';
 import { TRACKING } from './tracking/config';
-import { canvasToSpace, clipSegment, spaceToCanvas, type Pt } from './tracking/space';
+import { canvasToSpace, screenSegment as segmentOnScreen, spaceToCanvas, type Pt, type ScreenInfo } from './tracking/space';
 import type { PoseFrame } from './tracking/workerProtocol';
 import { FrameStats, formatDebug } from './dev/debugOverlay';
 import { LandmarkRecorder, downloadRecording } from './dev/recorder';
 import { Replayer, loadRecordingFile } from './dev/replayer';
 import { PinchTestRunner } from './dev/pinchTestUi';
+import { PINCH_TEST, guidedPlay, pinchTest2, qualityCheck, type GuidedTest } from './dev/guidedTests';
+import { decisionOf } from './dev/decisionLog';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
 import { baseThresholds } from './gestures/pinch';
@@ -100,6 +103,18 @@ const confirmEl = $<HTMLElement>('confirm');
 const confirmSwitch = $<HTMLButtonElement>('confirm-switch');
 const confirmCancel = $<HTMLButtonElement>('confirm-cancel');
 const pinchTestButton = $<HTMLButtonElement>('pinch-test-button');
+const pinchTest2Button = $<HTMLButtonElement>('pinch-test-2-button');
+const guidedPlayButton = $<HTMLButtonElement>('guided-play-button');
+const qualityButton = $<HTMLButtonElement>('quality-button');
+const decisionLogToggle = $<HTMLInputElement>('decision-log-toggle');
+const choiceSelect = $<HTMLSelectElement>('choice-select');
+const intendedSelect = $<HTMLSelectElement>('intended-select');
+const wrongInstrumentButton = $<HTMLButtonElement>('wrong-instrument-button');
+const paletteEl = $<HTMLElement>('palette');
+const paletteButton = $<HTMLButtonElement>('palette-button');
+const paletteChips = [...paletteEl.querySelectorAll<HTMLButtonElement>('button[data-instrument]')];
+/** Buttons that start a recording; enabled while live (and, for re-logging a replay, while replaying). */
+const testButtons = [pinchTestButton, pinchTest2Button, guidedPlayButton, qualityButton];
 const pinchBars = $<HTMLCanvasElement>('pinch-bars');
 
 type Mode = 'idle' | 'starting' | 'live' | 'replay';
@@ -128,11 +143,23 @@ const state = {
 };
 
 const stats = new FrameStats();
-/** Hand identity, bad-frame rejection, smoothing and coasting (see tracking/coasting.ts). */
-const persistence = new HandPersistence({
-  imageSize: () => ({ width: state.source?.width ?? 1280, height: state.source?.height ?? 720 }),
-});
-const engine = new PlayEngine();
+/**
+ * Hand persistence and the play engine, as one pipeline (gestures/pipeline.ts):
+ * live play, replays and the offline tests run the same code, so a decision
+ * log replays to the same decisions.
+ */
+const pipeline = new PlayPipeline(() => ({ width: state.source?.width ?? 1280, height: state.source?.height ?? 720 }));
+const persistence = pipeline.persistence;
+const engine = pipeline.engine;
+/**
+ * Pipeline time = performance time − timeOrigin. A decision log starts play
+ * fresh with its own time origin, so the times it saves are exactly the
+ * times the pipeline saw (a replay then gets the same numbers).
+ */
+let timeOrigin = 0;
+const pt = (now: number) => now - timeOrigin;
+/** The screen, for which part of a string can be plucked (canvas pixels). */
+const screenInfo = (): ScreenInfo => ({ width: canvas.width, height: canvas.height, margin: 10 * dprNow() });
 const distanceHint = new DistanceHint();
 const farHint = new FarHint();
 /** Last time the pose tracker saw a second body (for going back to tracking 2 hands). */
@@ -164,10 +191,12 @@ trackerReady.catch(() => {
 
 // ---------- each detection result ----------
 
-/** Feeds one detection result (live or replayed) through tracking and the play engine. */
-function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = null): void {
+/** Feeds one detection result (live or replayed) through tracking and the play engine (`nowMs`: performance time). */
+function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = null): EngineOutput {
   state.hands = hands;
-  const tracked = persistence.update(hands, nowMs);
+  const source = state.source ?? { width: 1280, height: 720, mirrored: true };
+  const out = pipeline.frame({ t: pt(nowMs), hands, poses, size: { width: source.width, height: source.height }, mirrored: source.mirrored, screen: screenInfo() });
+  const tracked = pipeline.tracked;
   distanceHintEl.hidden = !distanceHint.update(hands, nowMs, persistence.justLost);
   const src = state.source ?? { width: 1280, height: 720 };
   // "Come a bit closer" (never together with "Move your hand back a little").
@@ -177,19 +206,6 @@ function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = 
     if (state.mode === 'live') state.timing.startToFirstHand = performance.now() - state.startedAt;
     lookingEl.hidden = true;
   }
-  const source = state.source ?? { width: 1280, height: 720, mirrored: true };
-  const view = currentView();
-  const out = engine.update({
-    t: nowMs,
-    hands: tracked,
-    size: source,
-    mirrored: source.mirrored,
-    poses,
-    visible: (s) => {
-      const seg = screenSegment(s, view);
-      return seg ? [canvasToSpace(seg[0], source, view), canvasToSpace(seg[1], source, view)] : null;
-    },
-  });
   state.play = out;
   // "Turn your palm a little towards the camera": after 2 near-miss pinches in a row side-on (at most every 3 min).
   const trackedIds = new Set(tracked.filter((h) => h.status === 'tracked').map((h) => h.id));
@@ -206,10 +222,23 @@ function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = 
   // One person: the tracker looks for 2 hands (it can then skip its palm detector); several: up to 6.
   const tracker = state.tracker;
   if (state.mode === 'live' && tracker && !tracker.fixedHands) {
-    if (engine.multiBody(nowMs)) lastMultiBody = nowMs;
+    if (engine.multiBody(pt(nowMs))) lastMultiBody = nowMs;
     tracker.setMaxHands(nowMs - lastMultiBody < TRACKING.soloAfterMs ? TRACKING.maxHands : TRACKING.soloHands);
   }
   handleOutput(out, nowMs);
+  return out;
+}
+
+/**
+ * A player action (Clear all, switching player, calibration, the instrument
+ * picker, fixing a string's instrument): through the pipeline, and into the
+ * decision log when it is on.
+ */
+function doAction(a: PlayAction, now = performance.now()): void {
+  const r = pipeline.act(a, pt(now));
+  recorder.addAction(a, now);
+  if (a.type === 'picker') syncPickerUi();
+  handleOutput({ strings: r.strings, plucks: [], player: r.player }, now);
 }
 
 function handleOutput(out: Pick<EngineOutput, 'strings' | 'plucks' | 'player'>, nowMs: number): void {
@@ -242,6 +271,12 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
     } else if (e.type === 'removed') {
       audio?.stop(150, e.id);
       if (e.reason === 'limit') showToast('Six strings is the limit — the oldest one faded away');
+    } else if (e.type === 'created') {
+      lastCreated = { id: e.string.id, instrument: e.string.instrument, fingers: [...e.string.fingers] };
+      updateWrongButton();
+    } else if (e.type === 'instrument') {
+      showToast(`Changed to ${instrument(e.string.instrument).name}`);
+      vibrationFor(e.string).excite(nowMs, 0.25, 0.5);
     } else if (e.type === 'no-instrument') {
       showToast(`${cap(e.fingers[0])} + ${e.fingers[1]} makes no instrument — try matching fingers`);
     }
@@ -262,7 +297,9 @@ function vibrationFor(s: TautString): Vibration {
 function resetHands(): void {
   state.hands = [];
   state.play = null;
-  persistence.reset();
+  pipeline.reset();
+  lastCreated = null;
+  updateWrongButton();
   distanceHint.reset();
   distanceHintEl.hidden = true;
   farHint.reset();
@@ -271,7 +308,6 @@ function resetHands(): void {
   lastMultiBody = -Infinity;
   cameraFpsHint.reset();
   cameraFpsHintEl.hidden = true;
-  engine.reset();
   vibrations.clear();
   hideConfirm();
   updateHud();
@@ -305,24 +341,10 @@ function currentView(): ViewTransform {
   return coverTransform(source, canvas.width, canvas.height);
 }
 
-/**
- * A string's ends on screen. Strings live in camera space; after a rotation
- * part of one can fall outside the screen. It is then clipped to the screen
- * edge (never deleted); one that is entirely off-screen is pulled in to lie
- * along the nearest edge.
- */
+/** A string's ends on screen, clipped to the screen edge after a rotation (tracking/space.ts). */
 function screenSegment(s: TautString, view: ViewTransform): [Pt, Pt] | null {
   const source = state.source ?? { width: 1280, height: 720, mirrored: true };
-  const a = spaceToCanvas(s.a, source, view);
-  const b = spaceToCanvas(s.b, source, view);
-  const m = 10 * dprNow();
-  const rect = { x0: m, y0: m, x1: canvas.width - m, y1: canvas.height - m };
-  const clipped = clipSegment(a, b, rect);
-  if (clipped) return clipped;
-  const clamp = (p: Pt) => ({ x: Math.min(rect.x1, Math.max(rect.x0, p.x)), y: Math.min(rect.y1, Math.max(rect.y0, p.y)) });
-  const ca = clamp(a);
-  const cb = clamp(b);
-  return Math.hypot(ca.x - cb.x, ca.y - cb.y) > 4 ? [ca, cb] : null;
+  return segmentOnScreen(s, source, view, screenInfo());
 }
 
 // ---------- draw loop (once per display frame) ----------
@@ -337,9 +359,22 @@ function draw(now: number): void {
       const frames = state.replayer.recording.frames;
       const from = r.index > state.replayFrameIndex ? state.replayFrameIndex + 1 : r.index;
       const end = frames[r.index]?.t ?? 0;
+      const logged = state.replayer.recording.decisionLog?.actions ?? [];
       for (let i = from; i <= r.index; i++) {
         const f = frames[i];
-        onHands(f?.hands ?? [], now - (end - (f?.t ?? end)), f?.poses ?? null);
+        const frameNow = now - (end - (f?.t ?? end));
+        // A decision log starts from its own logged state: no calibration or picker except as logged.
+        if (i === 0 && state.replayer.recording.decisionLog) {
+          doAction({ type: 'calibration', calibration: null }, frameNow);
+          doAction({ type: 'picker', instrument: null }, frameNow);
+          for (const a of logged) if (a.afterFrame < 0) doAction(a.action, frameNow);
+        }
+        // The camera image size changed here (a rotation or lower resolution) when it was recorded.
+        if (f?.size && state.source) state.source = { ...state.source, ...f.size };
+        const out = onHands(f?.hands ?? [], frameNow, f?.poses ?? null);
+        recordFrame(f?.hands ?? [], frameNow, f?.detectionMs, f?.poses ?? null, out);
+        // Player actions logged after this frame (picker, fixes, Clear all…), replayed in place.
+        for (const a of logged) if (a.afterFrame === i) doAction(a.action, frameNow);
       }
       state.replayFrameIndex = r.index;
       stats.add(now, r.frame?.detectionMs);
@@ -355,22 +390,23 @@ function draw(now: number): void {
   for (const s of engine.board.strings) {
     const seg = screenSegment(s, view);
     if (!seg) continue;
-    const fade = s.state === 'removing' ? Math.max(0, 1 - (now - (s.removedAt ?? now)) / 450) : 1;
+    const fade = s.state === 'removing' ? Math.max(0, 1 - (pt(now) - (s.removedAt ?? pt(now))) / 450) : 1;
     const v = vibrations.get(s.id) ?? null;
     v?.prune(now);
     drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], alpha: fade, label: noteName(s.note), vibration: v, live: s.state === 'live' });
   }
   drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches);
+  drawStringTags(view, dpr);
 
   // Hands, coloured by instrument.
-  const shown = persistence.view(now);
+  const shown = persistence.view(pt(now));
   state.shown = shown.length;
   state.coasting = shown.filter((h) => h.status === 'coasting').length;
   const playHands = new Map((state.play?.hands ?? []).map((h) => [h.id, h]));
   const othersVisible = engine.persons.filter((p) => p.handIds.length > 0).length > 1;
   const overlay: OverlayHand[] = shown.map((h) => {
     const ph = playHands.get(h.id);
-    const mix = engine.colourAt(h.id, now);
+    const mix = engine.colourAt(h.id, pt(now));
     const item: OverlayHand = {
       hand: h.hand,
       opacity: h.opacity,
@@ -410,6 +446,7 @@ function draw(now: number): void {
   feedback.pickDots = dots.length;
   if (dots.length) feedback.pickDotsSeen++;
   drawPickDots(ctx, dots, theme, dpr);
+  pointAtControls(shown, playHands, view, dpr, now);
   stats.addDraw(performance.now() - t0);
   if (devMode && devDetails.open) drawDevBars(shown, playHands);
   pinchTest.tick(now);
@@ -460,7 +497,14 @@ function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, P
     const shownFill = (ringFill.get(h.id) ?? 0) * 0.6 + target * 0.4;
     ringFill.set(h.id, shownFill);
     if (finger && shownFill > 0.04) {
-      rings.push({ ...toCanvasPt(pinchPoint(h.hand, finger), view), fill: shownFill, colour: fingerColour(finger), alpha: h.opacity * Math.min(1, shownFill * 3) });
+      // The fingertip the app thinks is pinching gets a dot in the same colour, so a misread finger shows before the string is made.
+      rings.push({
+        ...toCanvasPt(pinchPoint(h.hand, finger), view),
+        fill: shownFill,
+        colour: fingerColour(finger),
+        alpha: h.opacity * Math.min(1, shownFill * 3),
+        tip: toCanvasPt(h.hand.landmarks[TIP[finger]]!, view),
+      });
     }
   });
   for (const id of [...ringFill.keys()]) if (!seen.has(id)) ringFill.delete(id);
@@ -475,6 +519,158 @@ function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, P
   if (rings.length) feedback.ringsSeen++;
   if (live.length) feedback.pulsesSeen++;
   drawPinchRings(ctx, rings, live, theme, dpr, reducedMotion.matches);
+}
+
+// ---------- decision log, string tags, instrument picker ----------
+
+/** The last string made (for "Wrong instrument?"). */
+let lastCreated: { id: number; instrument: InstrumentId; fingers: [Finger, Finger] } | null = null;
+
+/** Adds a frame to the recording (if one is running), with its decisions while the decision log is on. */
+function recordFrame(hands: readonly HandFrame[], now: number, detectionMs: number | undefined, poses: readonly PoseFrame[] | null, out: EngineOutput): void {
+  if (!recorder.isRecording) return;
+  const source = state.source ?? { width: 1280, height: 720 };
+  const extra: Parameters<typeof recorder.add>[4] = { size: { width: source.width, height: source.height }, screen: screenInfo() };
+  if (recorder.logsDecisions) extra.decision = decisionOf(pipeline, out);
+  recorder.add(hands, now, detectionMs, poses, extra);
+}
+
+/** Settings saved at the start of a decision log (for reading it later). */
+function logSettings(): Record<string, unknown> {
+  return {
+    gestures: JSON.parse(JSON.stringify(GESTURES)) as unknown,
+    tracking: JSON.parse(JSON.stringify(TRACKING)) as unknown,
+    mode: state.mode,
+    picker: engine.board.picker,
+    userAgent: navigator.userAgent,
+    screen: screenInfo(),
+    dpr: dprNow(),
+  };
+}
+
+/**
+ * Starts a recording. With the decision log, play starts fresh at `now`
+ * (strings cleared, hands forgotten) with a new time origin, and the
+ * calibration and instrument picker in use are logged as the first actions,
+ * so a replay starts from exactly the same state.
+ */
+function startRecording(now: number, decisions: boolean, test: GuidedTest | null): void {
+  if (!state.source) return;
+  if (decisions) {
+    audio?.stop(150);
+    resetHands();
+    timeOrigin = now;
+  }
+  const settings = decisions ? { settings: logSettings() } : undefined;
+  if (test) pinchTest.start(state.source, now, test, settings);
+  else recorder.start(state.source, now, new Date(), settings);
+  if (decisions) {
+    const cal = loadCalibration();
+    if (cal) doAction({ type: 'calibration', calibration: cal }, now);
+    if (engine.board.picker) doAction({ type: 'picker', instrument: engine.board.picker }, now);
+  }
+  updateWrongButton();
+}
+
+function updateWrongButton(): void {
+  wrongInstrumentButton.disabled = !(recorder.isRecording && recorder.logsDecisions && lastCreated);
+}
+
+wrongInstrumentButton.addEventListener('click', () => {
+  if (!lastCreated || !recorder.logsDecisions) return;
+  const intended = intendedSelect.value as InstrumentId;
+  recorder.addWrongInstrument({ stringId: lastCreated.id, made: lastCreated.instrument, intended, fingers: lastCreated.fingers }, performance.now());
+  devStatus.textContent = `Logged: string ${lastCreated.id} was ${instrument(lastCreated.instrument).name} (${lastCreated.fingers.join(' + ')}), you meant ${instrument(intended).name}.`;
+});
+
+/** Each pinned string's instrument tag, in canvas pixels (tap it, or point at it, to change the instrument). */
+let stringTagBoxes: { id: number; box: { x0: number; y0: number; x1: number; y1: number } }[] = [];
+/** The string tag a fingertip is pointing at, and how far towards changing it (0..1). */
+let tagDwell: { id: number; progress: number } | null = null;
+
+function drawStringTags(view: ViewTransform, dpr: number): void {
+  stringTagBoxes = [];
+  for (const s of engine.board.strings) {
+    if (s.state !== 'pinned') continue;
+    const seg = screenSegment(s, view);
+    if (!seg) continue;
+    const mid = { x: (seg[0].x + seg[1].x) / 2, y: (seg[0].y + seg[1].y) / 2 };
+    const dwell = tagDwell?.id === s.id ? tagDwell.progress : 0;
+    const box = drawTag(ctx, instrument(s.instrument).name, mid.x, mid.y + 24 * dpr, { fill: theme.instrument[s.instrument], text: theme.memphisInk, shadow: dwell > 0 ? theme.memphisInk : theme.memphisPaper, size: 11 }, theme, dpr, 0.65 + 0.35 * Math.max(dwell, 0.0));
+    stringTagBoxes.push({ id: s.id, box });
+  }
+}
+
+/** The next instrument in the legend order (tapping or pointing at a string's tag cycles through them). */
+const nextInstrument = (id: InstrumentId): InstrumentId => INSTRUMENTS[(INSTRUMENTS.findIndex((i) => i.id === id) + 1) % INSTRUMENTS.length]!.id;
+
+function cycleString(id: number, now = performance.now()): void {
+  const s = engine.board.strings.find((x) => x.id === id);
+  if (s) doAction({ type: 'set-instrument', stringId: id, instrument: nextInstrument(s.instrument) }, now);
+}
+
+const paletteDwell = new DwellSelector<InstrumentId>({ dwellMs: DWELL.pickMs, repeatMs: 0 });
+const tagDweller = new DwellSelector<number>({ dwellMs: DWELL.fixMs, repeatMs: DWELL.fixRepeatMs });
+
+/**
+ * Pointing at controls: the main player's pointing fingertip (a hand that
+ * points, tracked) selects a palette chip after 0.4 s, and changes a string's
+ * instrument after 0.5 s on its tag (then every 0.8 s while it stays).
+ */
+function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, PlayHand>, view: ViewTransform, dpr: number, now: number): void {
+  if (state.mode !== 'live' && state.mode !== 'replay') return;
+  let tip: Pt | null = null;
+  for (const h of shown) {
+    const ph = playHands.get(h.id);
+    if (!ph || h.status !== 'tracked' || !ph.pinch.pointing || !(ph.main || engine.player.id === null)) continue;
+    tip = toCanvasPt(h.hand.landmarks[LM.INDEX_TIP]!, view);
+    break;
+  }
+  // Palette chips: their screen boxes, in canvas pixels.
+  if (!paletteEl.hidden) {
+    const c = canvas.getBoundingClientRect();
+    const targets: DwellTarget<InstrumentId>[] = paletteChips.map((b) => {
+      const r = b.getBoundingClientRect();
+      const pad = 6;
+      return { key: b.dataset.instrument as InstrumentId, x0: (r.left - c.left - pad) * dpr, y0: (r.top - c.top - pad) * dpr, x1: (r.right - c.left + pad) * dpr, y1: (r.bottom - c.top + pad) * dpr };
+    });
+    const st = paletteDwell.update(now, tip, targets);
+    for (const b of paletteChips) b.style.setProperty('--dwell', b.dataset.instrument === st.hover ? st.progress.toFixed(2) : '0');
+    if (st.selected) choosePicked(st.selected, now);
+  }
+  const pad = 10 * dpr;
+  const tagTargets: DwellTarget<number>[] = stringTagBoxes.map((t) => ({ key: t.id, x0: t.box.x0 - pad, y0: t.box.y0 - pad, x1: t.box.x1 + pad, y1: t.box.y1 + pad }));
+  const st = tagDweller.update(now, tip, tagTargets);
+  tagDwell = st.hover !== null ? { id: st.hover, progress: st.progress } : null;
+  if (st.selected !== null) cycleString(st.selected, now);
+}
+
+/** Shows the palette and its chosen chip as the board has them (also after a replayed picker action). */
+function syncPickerUi(): void {
+  const picked = engine.board.picker;
+  paletteEl.hidden = picked === null;
+  paletteButton.setAttribute('aria-pressed', String(picked !== null));
+  choiceSelect.value = picked ? 'picker' : 'fingers';
+  if (picked) for (const b of paletteChips) b.setAttribute('aria-pressed', String(b.dataset.instrument === picked));
+}
+
+/** The instrument picker: on (palette shown, its instrument for every string) or off (finger pairs). */
+function setPickerMode(on: boolean): void {
+  const chosen = paletteChips.find((b) => b.getAttribute('aria-pressed') === 'true')?.dataset.instrument as InstrumentId | undefined;
+  doAction({ type: 'picker', instrument: on ? (chosen ?? 'guitar') : null });
+}
+
+function choosePicked(id: InstrumentId, now = performance.now()): void {
+  if (engine.board.picker !== id) doAction({ type: 'picker', instrument: id }, now);
+}
+
+paletteButton.addEventListener('click', () => setPickerMode(engine.board.picker === null));
+choiceSelect.addEventListener('change', () => setPickerMode(choiceSelect.value === 'picker'));
+for (const b of paletteChips) {
+  b.addEventListener('click', () => {
+    ensureAudio();
+    choosePicked(b.dataset.instrument as InstrumentId);
+  });
 }
 
 /** Dev view: live pinch scores of the hands in view, left to right. */
@@ -517,6 +713,7 @@ function updateDebug(now: number): void {
     hands: state.shown,
     coasting: state.coasting,
     rejected: persistence.rejectedFrames,
+    lostFast: persistence.lostFast,
   };
   if (s) info.source = `${s.width}×${s.height}${s.frameRate ? ` @${Math.round(s.frameRate)}` : ''}${s.mirrored ? ' mirrored' : ''}`;
   if (state.mode === 'live' && state.camera) {
@@ -584,9 +781,7 @@ function hideConfirm(): void {
 
 function answerConfirm(accept: boolean): void {
   hideConfirm();
-  const now = performance.now();
-  const r = engine.confirm(accept, now);
-  handleOutput({ strings: r.strings, plucks: [], player: r.player }, now);
+  doAction({ type: 'confirm', accept });
 }
 
 confirmSwitch.addEventListener('click', () => {
@@ -597,17 +792,13 @@ confirmCancel.addEventListener('click', () => answerConfirm(false));
 
 clearButton.addEventListener('click', () => {
   ensureAudio();
-  const now = performance.now();
   audio?.stop(150);
   for (const v of vibrations.values()) v.stop();
-  handleStringEvents(engine.clear(now), now);
-  updateHud();
+  doAction({ type: 'clear' });
 });
 
 function switchTo(personId: number): void {
-  const now = performance.now();
-  const r = engine.requestSwitch(personId, now);
-  handleOutput({ strings: r.strings, plucks: [], player: r.player }, now);
+  doAction({ type: 'switch', personId });
 }
 
 /** "Switch player" cycles through the people on camera. */
@@ -625,7 +816,17 @@ canvas.addEventListener('pointerdown', (e) => {
   const dpr = dprNow();
   const view = currentView();
   const source = state.source ?? { width: 1280, height: 720, mirrored: true };
-  const p = canvasToSpace({ x: e.offsetX * dpr, y: e.offsetY * dpr }, source, view);
+  // A string's instrument tag: tap to change the instrument (fixing a misread).
+  const x = e.offsetX * dpr;
+  const y = e.offsetY * dpr;
+  const pad = 8 * dpr;
+  const tag = stringTagBoxes.find((t) => x >= t.box.x0 - pad && x <= t.box.x1 + pad && y >= t.box.y0 - pad && y <= t.box.y1 + pad);
+  if (tag) {
+    ensureAudio();
+    cycleString(tag.id);
+    return;
+  }
+  const p = canvasToSpace({ x, y }, source, view);
   const who = personAt(engine.persons.filter((q) => q.handIds.length > 0), p);
   if (who !== null && who !== engine.player.id) {
     ensureAudio();
@@ -687,7 +888,7 @@ function enterLive(): void {
   hud.hidden = false;
   lookingEl.hidden = state.foundHand;
   recordButton.disabled = false;
-  pinchTestButton.disabled = false;
+  for (const b of testButtons) b.disabled = false;
   calibrateButton.disabled = false;
   state.stopFrameLoop?.();
   state.stopFrameLoop = onEachVideoFrame(video, (now) => {
@@ -700,7 +901,7 @@ function enterLive(): void {
     if (tracker.busy) return;
     const sent = performance.now();
     const pose =
-      tracker.canPose && engine.wantsPose(now, state.hands.length, { fps: TRACKING.poseFps, searchMs: TRACKING.poseSearchMs, censusMs: TRACKING.poseCensusMs });
+      tracker.canPose && engine.wantsPose(pt(now), state.hands.length, { fps: TRACKING.poseFps, searchMs: TRACKING.poseSearchMs, censusMs: TRACKING.poseCensusMs });
     tracker.detect(video, now, { pose }).then(
       ({ hands, detectionMs, poses, poseMs, zoom }) => {
         if (state.mode !== 'live' || state.tracker !== tracker) return;
@@ -708,10 +909,10 @@ function enterLive(): void {
         if (state.timing.startToFirstResult === null) state.timing.startToFirstResult = done - state.startedAt;
         if (poseMs !== undefined) state.poseMs = poseMs;
         state.zoom = zoom ?? null;
-        onHands(hands, now, poses ?? null);
+        const out = onHands(hands, now, poses ?? null);
         stats.add(done, detectionMs);
         stats.addLag(done - sent);
-        recorder.add(hands, now, detectionMs, poses ?? null);
+        recordFrame(hands, now, detectionMs, poses ?? null, out);
         // Detection slower than 30 ms for a few seconds: drop the camera to 640×480.
         if (adaptive.add(detectionMs, done)) void lowerCameraResolution(cam, tracker);
       },
@@ -799,8 +1000,9 @@ const pinchTest = new PinchTestRunner(
   recorder,
   (message) => {
     devStatus.textContent = message;
-    pinchTestButton.disabled = state.mode !== 'live';
+    for (const b of testButtons) b.disabled = state.mode !== 'live';
     recordButton.disabled = state.mode !== 'live';
+    updateWrongButton();
   },
 );
 
@@ -819,13 +1021,13 @@ const calibration = new CalibrationRunner(
     calibrateButton.disabled = state.mode !== 'live';
     if (result) {
       saveCalibration(result);
-      engine.setCalibration(result);
+      doAction({ type: 'calibration', calibration: result });
       resetCalibrationButton.disabled = false;
       showToast('Pinch calibrated for your hand');
     } else if (!cancelled) showToast('I could not see your hand well enough — try the calibration again');
   },
 );
-engine.setCalibration(loadCalibration());
+pipeline.act({ type: 'calibration', calibration: loadCalibration() }, 0);
 resetCalibrationButton.disabled = loadCalibration() === null;
 
 function startCalibration(): void {
@@ -837,27 +1039,42 @@ function startCalibration(): void {
 calibrateButton.addEventListener('click', startCalibration);
 resetCalibrationButton.addEventListener('click', () => {
   clearCalibration();
-  engine.setCalibration(null);
+  doAction({ type: 'calibration', calibration: null });
   resetCalibrationButton.disabled = true;
   showToast('Pinch calibration reset');
 });
 
-pinchTestButton.addEventListener('click', () => {
+/**
+ * Starts a guided test (Pinch test, Pinch test 2, Guided play, Quality
+ * check). The new tests always log decisions (Guided play needs them to
+ * measure which string was made); the first pinch test only with "Log
+ * decisions" ticked.
+ */
+function startTest(test: GuidedTest): void {
   if (state.mode !== 'live' || !state.source || recorder.isRecording) return;
-  // A clean start: no strings to pluck by accident while moving around.
   const now = performance.now();
+  // A clean start: no strings to pluck by accident while moving around.
   audio?.stop(150);
-  handleStringEvents(engine.clear(now), now);
-  pinchTestButton.disabled = true;
+  doAction({ type: 'clear' }, now);
+  for (const b of testButtons) b.disabled = true;
   recordButton.disabled = true;
-  devStatus.textContent = 'Pinch test running…';
-  pinchTest.start(state.source, now);
+  devStatus.textContent = `${test.name} running…`;
+  startRecording(now, test.id !== 'pinch-test' || decisionLogToggle.checked, test);
+}
+
+pinchTestButton.addEventListener('click', () => startTest(PINCH_TEST));
+pinchTest2Button.addEventListener('click', () => startTest(pinchTest2()));
+qualityButton.addEventListener('click', () => startTest(qualityCheck()));
+guidedPlayButton.addEventListener('click', () => {
+  ensureAudio();
+  startTest(guidedPlay(Math.floor(Math.random() * 1e9), engine.board.picker ? 'picker' : 'fingers'));
 });
 
 recordButton.addEventListener('click', () => {
   if (!recorder.isRecording) {
-    if (state.mode !== 'live' || !state.source) return;
-    recorder.start(state.source, performance.now());
+    // Live, or (with "Log decisions") a replay being re-logged.
+    if (!state.source || !(state.mode === 'live' || (state.mode === 'replay' && decisionLogToggle.checked))) return;
+    startRecording(performance.now(), decisionLogToggle.checked, null);
     recordButton.textContent = 'Stop and save';
     recordButton.setAttribute('aria-pressed', 'true');
     return;
@@ -865,10 +1082,17 @@ recordButton.addEventListener('click', () => {
   const result = recorder.stop();
   recordButton.textContent = 'Record landmarks';
   recordButton.setAttribute('aria-pressed', 'false');
+  updateWrongButton();
   if (result) {
-    downloadRecording(result.recording, result.fileName);
-    devStatus.textContent = `Saved ${result.fileName} (${result.recording.frames.length} frames).`;
+    const fileName = result.recording.decisionLog ? result.fileName.replace('taut-recording-', 'taut-decision-log-') : result.fileName;
+    downloadRecording(result.recording, fileName);
+    devStatus.textContent = `Saved ${fileName} (${result.recording.frames.length} frames${result.recording.decisionLog ? ', with decisions' : ''}).`;
   }
+});
+
+decisionLogToggle.addEventListener('change', () => {
+  // Re-logging a replay needs the record button while replaying.
+  if (state.mode === 'replay') recordButton.disabled = !decisionLogToggle.checked;
 });
 
 loadButton.addEventListener('click', () => {
@@ -896,8 +1120,8 @@ loadInput.addEventListener('change', async () => {
     startCard.hidden = true;
     lookingEl.hidden = true;
     hud.hidden = false;
-    recordButton.disabled = true;
-    pinchTestButton.disabled = true;
+    recordButton.disabled = !decisionLogToggle.checked;
+    for (const b of testButtons) b.disabled = true;
     stopReplayButton.hidden = false;
     devStatus.textContent = `Replaying ${file.name}: ${recording.frames.length} frames, ${(state.replayer.duration / 1000).toFixed(1)} s, looping.`;
   } catch (err) {
@@ -937,6 +1161,8 @@ if (devMode) {
         cameraFpsHint: !cameraFpsHintEl.hidden,
         looking: !lookingEl.hidden,
         rejected: persistence.rejectedFrames,
+        lostFast: persistence.lostFast,
+        recoveredFast: persistence.recoveredFast,
         cameraSettings: state.camera?.settings() ?? null,
         oneEuro: TRACKING.oneEuro,
         readout: !debugReadout.hidden,
@@ -958,6 +1184,8 @@ if (devMode) {
           return {
             id: s.id,
             instrument: s.instrument,
+            fingers: s.fingers,
+            chosenBy: s.chosenBy,
             note: noteName(s.note),
             midi: s.note,
             state: s.state,
@@ -972,6 +1200,13 @@ if (devMode) {
         handSources: state.hands.map((h) => h.source ?? 'full'),
         pinchTestRunning: pinchTest.isRunning,
         calibrating: calibration.isRunning,
+        testRunning: pinchTest.isRunning ? pinchTest.current.id : null,
+        recording: recorder.isRecording,
+        logsDecisions: recorder.logsDecisions,
+        picker: engine.board.picker,
+        paletteShown: !paletteEl.hidden,
+        stringTags: stringTagBoxes.map((t) => ({ id: t.id, x: (t.box.x0 + t.box.x1) / 2 / dpr, y: (t.box.y0 + t.box.y1) / 2 / dpr })),
+        lastCreated,
         sideHint: !sideHintEl.hidden,
         calibration: loadCalibration(),
         pinchFeedback: { ...feedback },

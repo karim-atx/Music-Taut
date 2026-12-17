@@ -47,9 +47,9 @@ export interface Tracker {
   close(): void;
 }
 
-async function createMainThreadTracker(maxHands: number, fixedHands: boolean): Promise<Tracker> {
+async function createMainThreadTracker(maxHands: number, fixedHands: boolean, cpuOnly = false): Promise<Tracker> {
   const t0 = performance.now();
-  const { landmarker, delegate } = await createLandmarker(false, maxHands);
+  const { landmarker, delegate } = await createLandmarker(false, maxHands, undefined, cpuOnly);
   const loadMs = performance.now() - t0;
   const nextTs = increasingTimestamps();
   const warmupMs = typeof OffscreenCanvas === 'function' ? warmUp(landmarker, nextTs(0)) : 0;
@@ -83,7 +83,7 @@ async function createMainThreadTracker(maxHands: number, fixedHands: boolean): P
 
 const WORKER_START_TIMEOUT_MS = 30_000;
 
-async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZoom: boolean): Promise<Tracker> {
+async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZoom: boolean, cpuOnly = false): Promise<Tracker> {
   const worker = new Worker(new URL('./detect.worker.ts', import.meta.url), { type: 'module' });
   const send = (msg: ToWorker, transfer: Transferable[] = []) => worker.postMessage(msg, transfer);
 
@@ -98,7 +98,7 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
       if (e.data.type === 'ready') resolve(e.data);
       else if (e.data.type === 'error') reject(new Error(e.data.message));
     };
-    send({ type: 'init', maxHands, forceZoom });
+    send({ type: 'init', maxHands, forceZoom, cpuOnly });
   }).catch((err: unknown) => {
     worker.terminate();
     throw err;
@@ -183,6 +183,7 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
  * looked for. Otherwise it starts at 2 (one person, TRACKING.soloHands) and
  * the app raises it to TRACKING.maxHands while several people are on camera.
  * `?zoom=1` (dev) keeps a centre crop of the far-hands zoom on, for testing.
+ * `?delegate=cpu` (dev) runs detection on the CPU, to compare with the GPU.
  */
 export async function createTracker(): Promise<Tracker> {
   const params = new URLSearchParams(location.search);
@@ -190,12 +191,13 @@ export async function createTracker(): Promise<Tracker> {
   const asked = Number(params.get('hands'));
   const fixed = Number.isInteger(asked) && asked >= 1 && asked <= 6;
   const maxHands = fixed ? asked : TRACKING.soloHands;
+  const cpuOnly = params.get('delegate') === 'cpu';
   if (!forceMain && typeof Worker !== 'undefined' && typeof createImageBitmap === 'function') {
     try {
-      return await createWorkerTracker(maxHands, fixed, params.get('zoom') === '1');
+      return await createWorkerTracker(maxHands, fixed, params.get('zoom') === '1', cpuOnly);
     } catch (err) {
       console.warn('Hand tracking worker unavailable, detecting on the main thread.', err);
     }
   }
-  return createMainThreadTracker(maxHands, fixed);
+  return createMainThreadTracker(maxHands, fixed, cpuOnly);
 }

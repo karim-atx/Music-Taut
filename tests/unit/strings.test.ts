@@ -135,3 +135,48 @@ describe('the six-string limit', () => {
     expect(board.pinnedCount).toBe(0);
   });
 });
+
+describe('instrument picker mode and fixing a string (recognition audit)', () => {
+  it('a string remembers the fingers that made it and how its instrument was chosen', () => {
+    const board = new StringBoard();
+    makeString(board, ['index', 'pinky'], 0);
+    expect(board.strings[0]).toMatchObject({ instrument: 'sitar', fingers: ['index', 'pinky'], chosenBy: 'fingers' });
+  });
+
+  it('picker mode: the palette instrument, whatever single fingers pinch (even pairs with no instrument)', () => {
+    const board = new StringBoard();
+    board.setPicker('harp');
+    makeString(board, ['index', 'middle'], 0);
+    makeString(board, ['ring', 'pinky'], 1000, 0.2, 0.3, 2);
+    expect(board.strings.map((s) => [s.instrument, s.chosenBy])).toEqual([['harp', 'picker'], ['harp', 'picker']]);
+    board.setPicker(null);
+    makeString(board, ['index', 'middle'], 2000, 0.2, 0.6, 3);
+    expect(board.strings[2]!.instrument).toBe('bass');
+  });
+
+  it("a string's instrument can be changed afterwards; removed strings and unknown ids cannot", () => {
+    const board = new StringBoard();
+    makeString(board, ['index', 'index'], 0);
+    const id = board.strings[0]!.id;
+    expect(board.setInstrument(id, 'violin')).toMatchObject({ type: 'instrument', from: 'guitar' });
+    expect(board.strings[0]).toMatchObject({ instrument: 'violin', chosenBy: 'fixed' });
+    expect(board.setInstrument(id, 'violin')).toBeNull();
+    expect(board.setInstrument(999, 'harp')).toBeNull();
+    board.clear(5000);
+    expect(board.setInstrument(id, 'harp')).toBeNull();
+  });
+});
+
+describe('starting over (decision log parity)', () => {
+  it('reset removes every string at once and numbers new strings from 1 again; the picker stays', () => {
+    const board = new StringBoard();
+    board.setPicker('oud');
+    makeString(board, ['index', 'index'], 0);
+    makeString(board, ['ring', 'ring'], 1000, 0.2, 0.3, 2);
+    board.clear(2000);
+    board.reset();
+    expect(board.strings).toHaveLength(0);
+    makeString(board, ['index', 'index'], 3000, 0.2, 0, 3);
+    expect(board.strings.map((s) => [s.id, s.instrument])).toEqual([[1, 'oud']]);
+  });
+});
