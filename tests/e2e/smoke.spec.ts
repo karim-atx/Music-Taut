@@ -13,6 +13,10 @@ interface TautState {
   delegate: string | null;
   thread: string | null;
   replayFrameIndex: number;
+  cameraFpsHint: boolean;
+  rejected: number;
+  cameraSettings: { width?: number; height?: number; frameRate?: number } | null;
+  oneEuro: { image: { minCutoff: number; beta: number }; world: { minCutoff: number; beta: number } };
 }
 
 function tautState(page: Page): Promise<TautState> {
@@ -83,7 +87,7 @@ test('starts the (fake) camera and runs hand tracking on it', async ({ page, bas
   expect(s.source?.width).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: 'Record landmarks' })).toBeEnabled();
   await expect(page.locator('#debug-readout')).toContainText(
-    /LIVE · \d+ fps · cam \d+ fps · detect \d+\.\d ms · lag \d+\.\d ms · draw \d+\.\d ms · hands \d/,
+    /LIVE · cam \d+ fps · processed \d+ fps · detect \d+\.\d ms · lag \d+\.\d ms · render \d+\.\d ms · hands \d.* · rejected \d+ · \d+×\d+/,
   );
   await expect(page.locator('#debug-readout')).toContainText(/(GPU|CPU) worker$/);
 
@@ -104,7 +108,7 @@ test('the D key shows and hides the debug readout on the live build, without ?de
   await expect(readout).toBeHidden();
   await page.keyboard.press('d');
   await expect(readout).toBeVisible();
-  await expect(readout).toContainText(/IDLE · \d+ fps · detect/);
+  await expect(readout).toContainText(/IDLE · processed \d+ fps · detect/);
   await page.keyboard.press('d');
   await expect(readout).toBeHidden();
 });
@@ -112,7 +116,9 @@ test('the D key shows and hides the debug readout on the live build, without ?de
 test('?dev=1 shows the readout, and it fills in fps, detect time, GPU/CPU and worker/main', async ({ page }) => {
   await startLive(page, './?dev=1');
   await expect(page.locator('#debug-readout')).toBeVisible();
-  await expect(page.locator('#debug-readout')).toContainText(/LIVE · \d+ fps .*detect \d+\.\d ms.*(GPU|CPU) (worker|main)$/);
+  await expect(page.locator('#debug-readout')).toContainText(
+    /LIVE · cam \d+ fps · processed \d+ fps · detect \d+\.\d ms.*render .*rejected \d+ · \d+×\d+.*(GPU|CPU) (worker|main)$/,
+  );
 });
 
 test('the lower confidence thresholds do not invent hands: the fake camera shows none', async ({ page }) => {
@@ -125,4 +131,29 @@ test('the lower confidence thresholds do not invent hands: the fake camera shows
   }
   expect(seen.every((n) => n === 0)).toBe(true);
   await expect(page.locator('#distance-hint')).toBeHidden();
+});
+
+test('?dev=1 has One Euro sliders that change the filter live, and frames reach the worker without errors', async ({ page }) => {
+  const warnings: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'warning' || msg.type() === 'error') warnings.push(msg.text());
+  });
+  await startLive(page, './?dev=1');
+  const s = await tautState(page);
+  expect(s.cameraSettings?.width).toBeGreaterThan(0);
+  expect(s.cameraFpsHint).toBe(false);
+  expect(s.rejected).toBe(0);
+
+  // The sliders sit in a collapsed section so the panel stays small on phones.
+  await page.getByText('Smoothing (One Euro filter)').click();
+  const beta = page.getByRole('slider', { name: /Image beta/ });
+  await expect(beta).toHaveValue(String(s.oneEuro.image.beta));
+  await beta.fill('30');
+  await expect.poll(async () => (await tautState(page)).oneEuro.image.beta).toBe(30);
+  await expect(page.locator('output[data-for="image.beta"]')).toHaveText('30');
+
+  // Detection keeps running after the change, with no VideoFrame or detection errors.
+  const before = (await tautState(page)).fps;
+  expect(before).toBeGreaterThan(0);
+  expect(warnings.filter((w) => /VideoFrame|detection failed/i.test(w))).toEqual([]);
 });

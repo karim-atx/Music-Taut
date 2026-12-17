@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseRecording } from '../../src/dev/recordingFormat';
+import { HandPersistence } from '../../src/tracking/coasting';
 import { DistanceHint, edgeLandmarkCount, handAreaShare, isTooClose } from '../../src/tracking/distanceHint';
 import type { HandFrame } from '../../src/tracking/types';
 
@@ -26,8 +27,8 @@ function cutOffAtTop(): HandFrame {
 }
 
 describe('close-to-camera check', () => {
-  it('does not flag the hands in any of the 12 recordings for being too big', () => {
-    for (const name of ['pinch-index', 'pinch-middle', 'pinch-ring', 'pinch-pinky', 'pinch-index-middle', 'pinch-2fingers', 'pinch-3fingers', 'pinch-4fingers', 'stretch', 'flick', 'fist-palm', 'hand-leaves']) {
+  it('does not flag the hands in any of the 13 recordings for being too big', () => {
+    for (const name of ['pinch-index', 'pinch-middle', 'pinch-ring', 'pinch-pinky', 'pinch-index-middle', 'pinch-2fingers', 'pinch-3fingers', 'pinch-4fingers', 'stretch', 'flick', 'fist-palm', 'hand-leaves', 'close-up']) {
       for (const f of load(name).frames) for (const h of f.hands) expect(handAreaShare(h)).toBeLessThan(0.6);
     }
   });
@@ -73,5 +74,79 @@ describe('DistanceHint timing', () => {
     hint.update([closer(10)], 0);
     expect(hint.update([realHand], 100)).toBe(false);
     expect(hint.update([closer(10)], 200)).toBe(false);
+  });
+});
+
+/** The real hand scaled up about the centre of its bounding box and centred, so it stays clear of the edges. */
+function large(factor = 3.3): HandFrame {
+  const xs = realHand.landmarks.map((p) => p.x);
+  const ys = realHand.landmarks.map((p) => p.y);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  return {
+    ...realHand,
+    landmarks: realHand.landmarks.map((p) => ({ x: 0.5 + (p.x - cx) * factor, y: 0.5 + (p.y - cy) * factor, z: p.z })),
+  };
+}
+
+describe('hint when a hand is lost while close', () => {
+  /** Runs a recording through the app's pipeline: coasting tells the hint which hands were just lost. */
+  const firstHintFrame = (name: string) => {
+    const hp = new HandPersistence();
+    const hint = new DistanceHint();
+    return load(name).frames.findIndex((f) => {
+      hp.update(f.hands, f.t);
+      return hint.update(f.hands, f.t, hp.justLost);
+    });
+  };
+
+  it('shows the hint at once when a large hand (over 35% of the frame) is lost', () => {
+    const hint = new DistanceHint();
+    const big = large();
+    expect(handAreaShare(big)).toBeGreaterThan(0.35);
+    expect(handAreaShare(big)).toBeLessThan(0.6);
+    expect(edgeLandmarkCount(big)).toBe(0);
+    expect(hint.update([big], 0)).toBe(false);
+    expect(hint.update([], 133, [big])).toBe(true);
+    // And hides again a second after.
+    expect(hint.update([], 1000)).toBe(true);
+    expect(hint.update([], 1200)).toBe(false);
+  });
+
+  it('shows the hint at once when a hand touching the edge is lost', () => {
+    const hint = new DistanceHint();
+    const minY = Math.min(...realHand.landmarks.map((p) => p.y));
+    // Just the tips of two fingers at the top edge: not enough for the existing rule.
+    const touching: HandFrame = { ...realHand, landmarks: realHand.landmarks.map((p) => ({ ...p, y: p.y - minY + 0.001 })) };
+    const atEdge = edgeLandmarkCount(touching);
+    expect(atEdge).toBeGreaterThanOrEqual(2);
+    expect(hint.update([], 0, [touching])).toBe(true);
+  });
+
+  it('does not show it when a small hand away from the edges is lost', () => {
+    const hint = new DistanceHint();
+    expect(hint.update([], 0, [realHand])).toBe(false);
+  });
+
+  it('shows it while a hand is both large and at the edge', () => {
+    const big = large();
+    const minY = Math.min(...big.landmarks.map((p) => p.y));
+    const atTop: HandFrame = { ...big, landmarks: big.landmarks.map((p) => ({ ...p, y: p.y - minY + 0.001 })) };
+    expect(isTooClose(atTop)).toBe(true);
+    expect(isTooClose(big)).toBe(false);
+  });
+
+  it('triggers in close-up.json as the hand reaches the camera, and in hand-leaves.json', () => {
+    // close-up: the hand grows to 45% of the frame and touches the edge from frame 76.
+    const first = firstHintFrame('close-up');
+    expect(first).toBeGreaterThanOrEqual(76);
+    expect(first).toBeLessThan(90);
+    expect(firstHintFrame('hand-leaves')).toBeGreaterThan(0);
+  });
+
+  it('never triggers in the pinch, stretch, flick or fist recordings', () => {
+    for (const name of ['pinch-index', 'pinch-middle', 'pinch-ring', 'pinch-pinky', 'pinch-index-middle', 'pinch-2fingers', 'pinch-3fingers', 'pinch-4fingers', 'stretch', 'flick', 'fist-palm']) {
+      expect(firstHintFrame(name), name).toBe(-1);
+    }
   });
 });

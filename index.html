@@ -41,7 +41,10 @@
       <button id="start-button" class="primary" type="button">Start camera</button>
     </section>
 
-    <p id="distance-hint" class="hint" role="status" hidden>Move your hand back a little</p>
+    <div class="hints">
+      <p id="distance-hint" class="hint" role="status" hidden>Move your hand back a little</p>
+      <p id="camera-fps-hint" class="hint" role="status" hidden>Your camera is slowing down — try more light</p>
+    </div>
 
     <div id="debug-readout" class="debug-readout" aria-live="off" hidden></div>
 
@@ -53,6 +56,25 @@
         <button id="stop-replay-button" type="button" hidden>Stop replay</button>
       </div>
       <input id="load-input" class="visually-hidden" type="file" accept="application/json,.json" tabindex="-1" aria-hidden="true" />
+      <details id="filter-sliders" class="sliders">
+        <summary>Smoothing (One Euro filter)</summary>
+        <div class="slider">
+          <label for="oe-image-mincutoff">Image min cutoff</label> <output for="oe-image-mincutoff" data-for="image.minCutoff"></output>
+          <input id="oe-image-mincutoff" type="range" data-param="image.minCutoff" min="0.05" max="5" step="0.05" />
+        </div>
+        <div class="slider">
+          <label for="oe-image-beta">Image beta</label> <output for="oe-image-beta" data-for="image.beta"></output>
+          <input id="oe-image-beta" type="range" data-param="image.beta" min="0" max="60" step="0.5" />
+        </div>
+        <div class="slider">
+          <label for="oe-world-mincutoff">World min cutoff</label> <output for="oe-world-mincutoff" data-for="world.minCutoff"></output>
+          <input id="oe-world-mincutoff" type="range" data-param="world.minCutoff" min="0.05" max="5" step="0.05" />
+        </div>
+        <div class="slider">
+          <label for="oe-world-beta">World beta</label> <output for="oe-world-beta" data-for="world.beta"></output>
+          <input id="oe-world-beta" type="range" data-param="world.beta" min="0" max="60" step="0.5" />
+        </div>
+      </details>
       <output id="dev-status" aria-live="polite"></output>
     </aside>
 

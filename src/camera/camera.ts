@@ -23,6 +23,10 @@ export interface CameraSession {
   frameRate?: number;
   /** Switches the camera to a lower resolution; width and height update when the camera has switched. */
   lowerResolution(): Promise<void>;
+  /** What the camera reports right now (track.getSettings()). */
+  settings(): { width?: number; height?: number; frameRate?: number };
+  /** Frame rate measured at startup at the first resolution tried, if it was too slow and the camera switched down. */
+  startupNote?: string;
   stop(): void;
 }
 
@@ -43,6 +47,11 @@ export function videoConstraints(lowFrameRate: boolean, strict = true): MediaTra
     height: { ideal: 720 },
     frameRate: lowFrameRate ? { ideal: 30 } : strict ? { ideal: 60, min: 30 } : { ideal: 60 },
   };
+}
+
+/** True if the camera's measured frame rate at 1280×720 is too low to keep (under 15 fps). */
+export function shouldStartLower(measuredFps: number): boolean {
+  return measuredFps > 0 && measuredFps < 15;
 }
 
 /** The lower resolution used when hand detection is too slow. */
@@ -95,6 +104,14 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
     stream,
     width: video.videoWidth,
     height: video.videoHeight,
+    settings() {
+      const s = stream.getVideoTracks()[0]?.getSettings() ?? {};
+      const out: { width?: number; height?: number; frameRate?: number } = {};
+      if (typeof s.width === 'number') out.width = s.width;
+      if (typeof s.height === 'number') out.height = s.height;
+      if (typeof s.frameRate === 'number') out.frameRate = s.frameRate;
+      return out;
+    },
     async lowerResolution() {
       const track = stream.getVideoTracks()[0];
       if (!track) return;
@@ -120,7 +137,45 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
     },
   };
   if (typeof settings.frameRate === 'number') session.frameRate = settings.frameRate;
+
+  // Some webcams only manage 8–10 fps at 1280×720 (uncompressed over USB 2.0)
+  // but 30 fps at 640×480. Measure what the camera really delivers, and if
+  // 1280×720 is under 15 fps, switch to 640×480 straight away.
+  if (session.width >= 1280) {
+    const fps = await measureFrameRate(video);
+    if (shouldStartLower(fps)) {
+      await session.lowerResolution();
+      const lowFps = await measureFrameRate(video);
+      session.startupNote = `1280×720 gave ${fps.toFixed(1)} fps, switched to ${session.width}×${session.height} (${lowFps.toFixed(1)} fps)`;
+      console.info(`Camera: ${session.startupNote}.`);
+    }
+  }
   return session;
+}
+
+/** Counts new camera frames for `ms` after a short settling time; returns frames per second. */
+export function measureFrameRate(video: HTMLVideoElement, ms = 1200, settleMs = 300): Promise<number> {
+  return new Promise((resolve) => {
+    let count = 0;
+    let start = 0;
+    const stop = onEachVideoFrame(video, (now) => {
+      if (start === 0) {
+        start = now + settleMs;
+        return;
+      }
+      if (now < start) return;
+      count++;
+      if (now - start >= ms) {
+        stop();
+        resolve((count * 1000) / (now - start));
+      }
+    });
+    // Camera stalled completely: give up after a while.
+    setTimeout(() => {
+      stop();
+      resolve(start && performance.now() > start ? (count * 1000) / (performance.now() - start) : 0);
+    }, ms + settleMs + 1500);
+  });
 }
 
 /**
