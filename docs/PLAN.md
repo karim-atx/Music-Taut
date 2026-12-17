@@ -108,6 +108,7 @@ A new string is made only when **both hands pinch at the same time**. One-hand g
 
 - A pinch is the thumb tip (landmark 4) touching one or more fingertips of the same hand: index (8), middle (12), ring (16), pinky (20).
 - Distances are measured in MediaPipe’s world landmarks, which are in metres and centred on the hand ([docs](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js)). A pinch therefore reads the same whether you sit close to the camera or far away.
+- *Being replaced (branch `pinch-robust`):* the fixed cm thresholds below fail when the hand is turned side-on or back-on, because the decision then rests on learned depth. The new detector gives each finger a pinch score from several signals relative to hand size, weighted by hand orientation. This section will be rewritten with the tuned method after the pinch-test recordings.
 - Starting thresholds, to be tuned on recorded data: a finger joins the pinch below 2.0 cm and leaves above 3.2 cm. The gap between the two values stops flicker at the edge.
   - Phase 1a note: these values hold on the 15–20 fps recordings (`still`, `flick-fast`: pinched fingers read 1.5–2.4 cm). The older 7.5 fps recordings read 2.8–4.5 cm for pinched fingers, so they do not pinch at these values. The values are in `src/gestures/config.ts`; re-check them on new pinch recordings before changing them.
 - Ring and pinky get 0.5 cm more slack. Tracking is measurably less accurate for those two fingers (see Instruments and playing styles).
@@ -117,6 +118,8 @@ A new string is made only when **both hands pinch at the same time**. One-hand g
 - Two more hand shapes are recognised for tools: **fist** (all fingertips folded to the palm, no fingertip on the thumb) and **open palm** (all fingers straight).
 
 **Which hand is which.** Taut never uses MediaPipe’s left/right label. That label assumes a mirrored image and flips when the input is mirrored ([API reference](https://developers.google.com/edge/api/mediapipe/python/mp/tasks/vision/HandLandmarkerResult)). Every mapping in Taut works the same whichever hand does what. So the app only needs to keep the two hands apart from frame to frame, which it does by position.
+
+*One agreed exception:* pinch detection needs to know whether a hand shows its palm or its back to the camera. In the image, a right hand palm-on has the same outline as a left hand back-on, so only the label can tell them apart. The pinch detector combines the label with the direction the palm triangle turns in the image. Both flip together when the image is mirrored, so the result does not depend on mirroring. The label is smoothed per tracked hand, so one wrong frame cannot flip it. It is never used for instruments, mappings or telling people apart. (Measured on the recorded fixtures: palm-on hands labelled "Right" have the palm normal at −z, "Left" at +z.)
 
 **String lifecycle**
 
@@ -280,6 +283,8 @@ The string’s movement on screen is driven by the same numbers as the sound, so
 
 **Hand tracking overlay.** Whenever a hand is in view, its tracking skeleton is drawn over it, like hand-recognition software: all 21 joints as small dots, thin lines along each finger and across the palm, rings on the fingertips, and corner brackets around the hand with a small label (for example “HAND A · INDEX PINCH · 98%”). The rings of the fingers taking part in a pinch fill in. A setting can hide the overlay for clean recordings.
 
+**Pinch ring.** While a finger's pinch score is building up but has not triggered yet, a small ring at the pinch point fills in the colour of the instrument that finger would make. When the pinch triggers, one short pulse (no growth with reduce motion). The ring shows for the main player's hands only (anyone's, before there is a main player).
+
 **The skeleton shows the instrument** you are about to make (Phase 1a):
 
 | State | Skeleton colour |
@@ -415,6 +420,8 @@ Target: **under 100 ms from a flick to its sound.** About 100 ms is the usual li
 Claude Code cannot see a webcam or hear sound, so the plan gives it tools that test the app without either. You record your hands once; after that, every change is checked automatically.
 
 1. **Landmark recorder:** a dev button saves your hand landmarks with timestamps to a JSON file while you perform. Record one set of fixtures covering every pinch shape on both hands, all seven styles, slow and fast plucks, mute, grab, delete, re-tune, a hand leaving the frame, and a dim room.
+   - **Pinch test** (`?dev=1`): a guided recording of about 3 minutes. For each hand, each orientation (palm, side-on, back) and each finger: open hand 2 s, pinch and hold 2 s, release 1 s. Then 10 s of moving around without pinching in each orientation. Every frame carries its instruction label. It saves `taut-pinch-test-<date-time>.json`, which replays with the normal replayer and is used to measure recall, wrong-finger rate, false pinches and delay.
+   - **Pinch score bars** (`?dev=1`, in the dev panel): each finger's live score with the on and off thresholds, and each hand's orientation, also shown in the readout.
 2. **Unit tests (Vitest)** feed those fixtures to the gesture engine and string model and check the events that come out, e.g. “Chord string on guitar, pinned at G3”.
 3. **Audio tests** render notes offline with `OfflineAudioContext` and check that each is in tune within ±5 cents. Another test checks that six ringing chord strings never peak above −1 dBFS after the limiter.
 4. **End-to-end tests (Playwright + Chromium)** feed a recorded video of your hands to the app as if it were a camera, using Chrome’s `--use-fake-device-for-media-stream` and `--use-file-for-fake-video-capture=hands.y4m` flags ([WebRTC testing docs](https://webrtc.github.io/webrtc-org/testing)). The app exposes its state to the test in dev builds, so the test can check that strings appear.

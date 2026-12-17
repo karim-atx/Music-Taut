@@ -2,7 +2,8 @@
  * The JSON file the landmark recorder writes and the replayer reads.
  * Pure logic (no DOM), so it is unit-tested.
  */
-import { LANDMARKS_PER_HAND, type HandFrame, type LandmarkFrame, type Point3, type SourceInfo } from '../tracking/types';
+import { LANDMARKS_PER_HAND, type FrameLabel, type HandFrame, type LandmarkFrame, type Point3, type SourceInfo } from '../tracking/types';
+import type { PinchTestInfo } from './pinchTest';
 
 export const RECORDING_FORMAT = 'taut-landmarks';
 export const RECORDING_VERSION = 1;
@@ -16,6 +17,8 @@ export interface LandmarkRecording {
   source: SourceInfo;
   /** Frames in order; `t` is ms since the first frame of the recording. */
   frames: LandmarkFrame[];
+  /** Pinch test recordings only: the steps and when each ran. Frames carry a `label` too. */
+  pinchTest?: PinchTestInfo;
 }
 
 /** e.g. taut-recording-2026-12-17-0215.json (local time). */
@@ -72,6 +75,19 @@ function parseHand(v: unknown, where: string): HandFrame {
   };
 }
 
+const KINDS = ['intro', 'get-ready', 'open', 'pinch', 'release', 'move'];
+const SIDES = ['right', 'left', 'both'];
+const ORIENTS = ['palm', 'side', 'back', null];
+const FINGER_NAMES = ['index', 'middle', 'ring', 'pinky', null];
+
+function parseLabel(v: unknown): FrameLabel | null {
+  const l = v as Partial<FrameLabel> | null;
+  if (!l || typeof l !== 'object' || !isNum(l.step)) return null;
+  if (!KINDS.includes(l.kind as string) || !SIDES.includes(l.hand as string)) return null;
+  if (!ORIENTS.includes(l.orientation ?? null) || !FINGER_NAMES.includes(l.finger ?? null)) return null;
+  return { step: l.step, kind: l.kind!, hand: l.hand!, orientation: l.orientation ?? null, finger: l.finger ?? null };
+}
+
 /** Checks a parsed JSON value and returns a typed recording, or throws RecordingError. */
 export function parseRecording(json: unknown): LandmarkRecording {
   const r = json as Record<string, unknown> | null;
@@ -98,6 +114,8 @@ export function parseRecording(json: unknown): LandmarkRecording {
       hands: fr.hands.map((h: unknown, j) => parseHand(h, `frames[${i}].hands[${j}]`)),
     };
     if (isNum(fr.detectionMs)) frame.detectionMs = fr.detectionMs;
+    const label = parseLabel(fr.label);
+    if (label) frame.label = label;
     return frame;
   });
 
@@ -105,7 +123,17 @@ export function parseRecording(json: unknown): LandmarkRecording {
   if (isNum(s.frameRate)) source.frameRate = s.frameRate;
   if (s.delegate === 'GPU' || s.delegate === 'CPU') source.delegate = s.delegate;
   if (s.thread === 'worker' || s.thread === 'main') source.thread = s.thread;
-  return { format: RECORDING_FORMAT, version: RECORDING_VERSION, recordedAt: r.recordedAt, source, frames };
+  const out: LandmarkRecording = { format: RECORDING_FORMAT, version: RECORDING_VERSION, recordedAt: r.recordedAt, source, frames };
+  const pt = r.pinchTest as Partial<PinchTestInfo> | undefined;
+  if (pt && pt.version === 1 && isNum(pt.speed) && Array.isArray(pt.steps)) {
+    const steps = pt.steps.flatMap((x) => {
+      const l = parseLabel(x);
+      const q = x as { startMs?: unknown; endMs?: unknown };
+      return l && isNum(q.startMs) && isNum(q.endMs) ? [{ ...l, startMs: q.startMs, endMs: q.endMs }] : [];
+    });
+    out.pinchTest = { version: 1, speed: pt.speed, steps };
+  }
+  return out;
 }
 
 /**

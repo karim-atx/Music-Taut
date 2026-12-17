@@ -1,14 +1,56 @@
 /** Gesture thresholds (PLAN.md, Gesture system). Starting values, to be tuned on recorded data. */
 export const GESTURES = {
+  /**
+   * Pinch detection (PLAN.md, Gesture system: Pinch detection). Every
+   * distance is relative to the hand's own size, so nothing is in cm.
+   * Starting values: Round 2 tunes them on the pinch-test recordings.
+   */
   pinch: {
-    /** A finger joins the pinch below this thumb-tip distance, in metres (world landmarks). */
-    onM: 0.02,
-    /** … and leaves above this. */
-    offM: 0.032,
-    /** Extra slack for ring and pinky, which track less accurately. */
-    weakFingerExtraM: 0.005,
-    /** The pinch set must stay the same this long before it counts. */
+    /** A finger's score must reach this to start a pinch… */
+    on: 0.55,
+    /** … and the pinch is released when it falls below this. */
+    off: 0.38,
+    /** Ring and pinky track less accurately: both thresholds are this much lower for them. */
+    weakFingerSlack: 0.05,
+    /** The best finger must beat the next one by this much to start a pinch (no index/middle flicker). */
+    margin: 0.12,
+    /** The chosen finger must stay the same this long before it counts. */
     stableMs: 120,
+    /** Fist: every fingertip closer to the wrist than this × its knuckle. */
+    fistFold: 1.25,
+    /** A held pinch is released after its score stays below `off` this long. */
+    releaseMs: 80,
+    /**
+     * Distance signals: 1 at or below `touch`, 0 at or above `apart`, in hand
+     * sizes. World depth is learned and noisy (pinched fingers in the fixtures
+     * read 0.4–0.9 hand sizes apart in world space but 0.1–0.26 in the image),
+     * so the world range is looser than the image range.
+     */
+    worldTouch: 0.3,
+    worldApart: 0.8,
+    imageTouch: 0.15,
+    imageApart: 0.6,
+    /** Curl: bend of the finger's two end joints, degrees: 0 at `straight`, 1 at `bent`. */
+    curlStraightDeg: 15,
+    curlBentDeg: 70,
+    /** Motion: how much the thumb–finger gap closed in the last `motionWindowMs`, in hand sizes, for a full signal. */
+    motionWindowMs: 300,
+    motionClose: 0.35,
+    /** How long a closing movement keeps counting after it stops. */
+    motionHoldMs: 450,
+    /** Signal weights by orientation; blended by how much the palm or back faces the camera. */
+    weights: {
+      palm: { world: 0.25, image: 0.3, pad: 0.2, curl: 0.1, motion: 0.15 },
+      side: { world: 0.12, image: 0.34, pad: 0.14, curl: 0.22, motion: 0.18 },
+      back: { world: 0.08, image: 0.34, pad: 0.12, curl: 0.26, motion: 0.2 },
+    },
+    /** Orientation: |facing| at or above this is palm or back, below it side-on (with ±`facingBand` hysteresis). */
+    facingPalm: 0.5,
+    facingBand: 0.08,
+    /** Frames in the running medians of hand size. */
+    sizeWindow: 15,
+    /** In-play ring: shown from this score up, filling towards `on`. */
+    ringFrom: 0.3,
   },
   string: {
     /** Both hands must start their pinches within this time to make a string. */

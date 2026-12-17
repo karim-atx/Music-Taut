@@ -181,3 +181,40 @@ export function twoPeopleScenario(totalMs = 6000, dt = 33): LandmarkFrame[] {
   }
   return frames;
 }
+
+/**
+ * The hand turned about its vertical axis by `yawDeg` (0 = as recorded, palm
+ * to the camera; 90 = side-on; 180 = back to the camera). World landmarks
+ * are rotated; image landmarks are re-projected from them (straight-on
+ * projection at the hand's own image scale), so both stay consistent.
+ */
+export function rotated(h: HandFrame, yawDeg: number, aspect = 4 / 3): HandFrame {
+  const c = clone(h);
+  const a = (yawDeg * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  // Image units per metre, from the least foreshortened rigid bone.
+  let scale = 0;
+  for (const [i, j] of [[0, 5], [0, 9], [0, 17], [5, 17], [5, 6], [9, 10]] as const) {
+    const w = Math.hypot(h.worldLandmarks[i]!.x - h.worldLandmarks[j]!.x, h.worldLandmarks[i]!.y - h.worldLandmarks[j]!.y, h.worldLandmarks[i]!.z - h.worldLandmarks[j]!.z);
+    const im = Math.hypot((h.landmarks[i]!.x - h.landmarks[j]!.x) * aspect, h.landmarks[i]!.y - h.landmarks[j]!.y);
+    scale = Math.max(scale, im / w);
+  }
+  c.worldLandmarks = h.worldLandmarks.map((p) => ({ x: p.x * cos - p.z * sin, y: p.y, z: p.x * sin + p.z * cos }));
+  const w0 = c.worldLandmarks[LM.WRIST]!;
+  const i0 = h.landmarks[LM.WRIST]!;
+  c.landmarks = c.worldLandmarks.map((p, i) => ({
+    x: i0.x + ((p.x - w0.x) * scale) / aspect,
+    y: i0.y + (p.y - w0.y) * scale,
+    z: h.landmarks[i]!.z,
+  }));
+  return c;
+}
+
+/** Pushes one landmark's world depth by `dz` metres (learned depth going wrong), image unchanged. */
+export function depthError(h: HandFrame, index: number, dz: number): HandFrame {
+  const c = clone(h);
+  const p = c.worldLandmarks[index]!;
+  c.worldLandmarks[index] = { ...p, z: p.z + dz };
+  return c;
+}

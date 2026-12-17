@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HandPinch, PinchTracker, isFist, pinchDistance, pinchPoint } from '../../src/gestures/pinch';
+import { combine, thresholds, weightsFor } from '../../src/gestures/pinchScore';
 import { HandPersistence } from '../../src/tracking/coasting';
-import { OPEN_HAND, loadRecording, pinching, withGap } from '../helpers/synthetic';
+import { OPEN_HAND, depthError, loadRecording, pinching, rotated } from '../helpers/synthetic';
 
 /** Feeds the same hand for `ms` at 30 fps; returns the last state. */
 function hold(p: HandPinch, hand: typeof OPEN_HAND, from: number, ms: number, status: 'tracked' | 'coasting' = 'tracked') {
@@ -10,36 +11,99 @@ function hold(p: HandPinch, hand: typeof OPEN_HAND, from: number, ms: number, st
   return s;
 }
 
-describe('pinch thresholds (world landmarks)', () => {
-  it('the open test hand is far from pinching', () => {
+const ASPECT = 4 / 3;
+
+describe('pinch score', () => {
+  it('the open test hand scores near 0 for every finger', () => {
     for (const f of ['index', 'middle', 'ring', 'pinky'] as const) expect(pinchDistance(OPEN_HAND, f)).toBeGreaterThan(0.06);
+    const s = hold(new HandPinch(), OPEN_HAND, 0, 300);
+    for (const v of Object.values(s.scores)) expect(v).toBeLessThan(0.1);
+    expect(s.finger).toBeNull();
   });
 
-  it('joins below 2.0 cm and leaves above 3.2 cm (index and middle)', () => {
+  it('a pinched finger scores high and is the only one chosen, for every finger', () => {
+    for (const f of ['index', 'middle', 'ring', 'pinky'] as const) {
+      const s = hold(new HandPinch(), pinching(OPEN_HAND, f), 0, 300);
+      expect(s.finger, f).toBe(f);
+      expect(s.scores[f]).toBeGreaterThan(0.7);
+    }
+  });
+
+  it('thresholds: on above off (hysteresis), ring and pinky a little lower', () => {
+    const i = thresholds('index');
+    const r = thresholds('ring');
+    expect(i.on).toBeGreaterThan(i.off);
+    expect(r.on).toBeLessThan(i.on);
+    expect(r.off).toBeLessThan(i.off);
+  });
+
+  it('weights trust world distance most facing the camera, and the image, curl and motion more side-on or back-on', () => {
+    const palm = weightsFor(1);
+    const side = weightsFor(0);
+    const back = weightsFor(-1);
+    expect(palm.world).toBeGreaterThan(side.world);
+    expect(side.world).toBeGreaterThan(back.world);
+    for (const k of ['image', 'curl', 'motion'] as const) {
+      expect(side[k]).toBeGreaterThanOrEqual(palm[k]);
+      expect(back[k]).toBeGreaterThanOrEqual(side[k]);
+    }
+    expect(combine({ world: 1, image: 1, pad: 1, curl: 1, motion: 1 }, palm)).toBeCloseTo(1, 9);
+  });
+
+  it('a 2D distance that looks touching but a hand that is wide open in 3D is not a pinch (palm-on)', () => {
+    // The thumb tip drawn over the index tip in the image, but 6 cm away in depth.
+    const fake = depthError(OPEN_HAND, 4, 0);
+    const h = structuredClone(fake);
+    h.landmarks[4] = { ...h.landmarks[8]! };
+    expect(hold(new HandPinch(), h, 0, 400).finger).toBeNull();
+  });
+});
+
+describe('pinch at any hand angle (synthetic rotations of a real hand)', () => {
+  /** Open for 300 ms, then the finger closes on the thumb over 150 ms and holds. */
+  function closeAndHold(p: HandPinch, f: (typeof FINGERS_)[number], deg: number, mutate = (h: typeof OPEN_HAND) => h) {
+    let s = p.update(mutate(rotated(OPEN_HAND, deg, ASPECT)), 'tracked', 0, ASPECT);
+    for (let t = 33; t < 300; t += 33) s = p.update(mutate(rotated(OPEN_HAND, deg, ASPECT)), 'tracked', t, ASPECT);
+    for (let t = 300; t <= 900; t += 33) {
+      const k = Math.min(1, (t - 300) / 150);
+      const gapM = 0.09 * (1 - k) + 0.008 * k;
+      s = p.update(mutate(rotated(pinching(OPEN_HAND, f, gapM), deg, ASPECT)), 'tracked', t, ASPECT);
+    }
+    return s;
+  }
+  const FINGERS_ = ['index', 'middle', 'ring', 'pinky'] as const;
+
+  for (const deg of [0, 45, 90, 135, 180]) {
+    it(`${deg}°: each finger's pinch is found, and an open hand turning in place never pinches`, () => {
+      for (const f of FINGERS_) expect(closeAndHold(new HandPinch(), f, deg).finger, `${f} at ${deg}°`).toBe(f);
+      const p = new HandPinch();
+      let s = p.update(rotated(OPEN_HAND, deg, ASPECT), 'tracked', 0, ASPECT);
+      for (let t = 33; t < 2000; t += 33) s = p.update(rotated(OPEN_HAND, deg + 20 * Math.sin(t / 300), ASPECT), 'tracked', t, ASPECT);
+      expect(s.finger).toBeNull();
+      expect(s.serial).toBe(0);
+    });
+  }
+
+  it('side-on with the learned depth of the fingertip 4 cm wrong: still found (image, curl and motion carry it)', () => {
+    const wrong = (h: typeof OPEN_HAND) => depthError(h, 8, 0.04);
+    expect(closeAndHold(new HandPinch(), 'index', 90, wrong).finger).toBe('index');
+  });
+
+  it('orientation is reported with the pinch state', () => {
+    expect(hold(new HandPinch(), rotated(OPEN_HAND, 0, ASPECT), 0, 200).orientation).toBe('palm');
     const p = new HandPinch();
-    expect(hold(p, withGap(OPEN_HAND, 'index', 0.021), 0, 300).finger).toBeNull();
-    expect(hold(p, withGap(OPEN_HAND, 'index', 0.019), 300, 300).finger).toBe('index');
-    // Between the thresholds: still pinching (no flicker at the edge).
-    expect(hold(p, withGap(OPEN_HAND, 'index', 0.028), 600, 300).finger).toBe('index');
-    expect(hold(p, withGap(OPEN_HAND, 'index', 0.033), 900, 300).finger).toBeNull();
+    let s = p.update(rotated(OPEN_HAND, 180, ASPECT), 'tracked', 0, ASPECT);
+    for (let t = 33; t < 300; t += 33) s = p.update(rotated(OPEN_HAND, 180, ASPECT), 'tracked', t, ASPECT);
+    expect(s.orientation).toBe('back');
   });
+});
 
-  it('gives ring and pinky 0.5 cm more slack', () => {
-    const p = new HandPinch();
-    expect(hold(p, withGap(OPEN_HAND, 'ring', 0.024), 0, 300).finger).toBe('ring');
-    expect(hold(p, withGap(OPEN_HAND, 'ring', 0.036), 300, 300).finger).toBe('ring');
-    expect(hold(p, withGap(OPEN_HAND, 'ring', 0.038), 600, 300).finger).toBeNull();
-    const q = new HandPinch();
-    expect(hold(q, withGap(OPEN_HAND, 'pinky', 0.024), 0, 300).finger).toBe('pinky');
-    const m = new HandPinch();
-    expect(hold(m, withGap(OPEN_HAND, 'middle', 0.024), 0, 300).finger).toBeNull();
-  });
-
-  it('counts only after the pinch has held for 120 ms', () => {
+describe('pinch timing and rules', () => {
+  it('counts only after the best finger has held for 120 ms, and shows it as pending meanwhile', () => {
     const p = new HandPinch();
     const pinched = pinching(OPEN_HAND, 'middle');
     expect(p.update(pinched, 'tracked', 0).finger).toBeNull();
-    expect(p.update(pinched, 'tracked', 100).finger).toBeNull();
+    expect(p.update(pinched, 'tracked', 100).pending?.finger).toBe('middle');
     expect(p.update(pinched, 'tracked', 125).finger).toBe('middle');
     expect(p.state.since).toBe(125);
   });
@@ -53,7 +117,15 @@ describe('pinch thresholds (world landmarks)', () => {
     expect(p.state.serial).toBe(0);
   });
 
-  it('Simple mode: a multi-finger pinch never starts a pinch, but a held finger stays held', () => {
+  it('releases once the score stays under off for 80 ms', () => {
+    const p = new HandPinch();
+    hold(p, pinching(OPEN_HAND, 'index'), 0, 300);
+    expect(p.update(OPEN_HAND, 'tracked', 333).finger).toBe('index');
+    expect(p.update(OPEN_HAND, 'tracked', 366).finger).toBe('index');
+    expect(p.update(OPEN_HAND, 'tracked', 420).finger).toBeNull();
+  });
+
+  it('Simple mode: two fingers on the thumb together fail the margin and start nothing; a held finger stays held', () => {
     const p = new HandPinch();
     expect(hold(p, pinching(OPEN_HAND, ['index', 'middle']), 0, 400).finger).toBeNull();
     const q = new HandPinch();
@@ -70,7 +142,6 @@ describe('pinch thresholds (world landmarks)', () => {
     const tracker = new PinchTracker();
     for (let t = 0; t <= 300; t += 33) tracker.update([{ id: 1, hand: pinching(OPEN_HAND, 'index'), status: 'tracked' }], t);
     expect(tracker.update([{ id: 1, hand: OPEN_HAND, status: 'coasting' }], 333).get(1)!.finger).toBe('index');
-    // Gone from the list: released; coming back is a new hand.
     tracker.update([], 366);
     expect(tracker.update([{ id: 1, hand: OPEN_HAND, status: 'tracked' }], 400).get(1)!.finger).toBeNull();
   });
@@ -88,11 +159,19 @@ describe('pinches in the recordings', () => {
     const hp = new HandPersistence({ imageSize: () => rec.source });
     const tracker = new PinchTracker();
     const fingers = new Set<string>();
+    let pinchedFrames = 0;
+    let handFrames = 0;
     for (const f of rec.frames) {
       const view = hp.update(f.hands, f.t);
-      for (const s of tracker.update(view.map((h) => ({ id: h.id, hand: h.hand, status: h.status })), f.t).values()) if (s.finger) fingers.add(s.finger);
+      for (const s of tracker.update(view.map((h) => ({ id: h.id, hand: h.hand, status: h.status })), f.t, rec.source.width / rec.source.height).values()) {
+        handFrames++;
+        if (s.finger) {
+          fingers.add(s.finger);
+          pinchedFrames++;
+        }
+      }
     }
-    return fingers;
+    return Object.assign(fingers, { share: pinchedFrames / handFrames });
   };
 
   it('a still open hand never pinches (still.json)', () => {
@@ -105,6 +184,15 @@ describe('pinches in the recordings', () => {
 
   it('the index pinch in stretch.json is found', () => {
     expect(run('stretch').has('index')).toBe(true);
+  });
+
+  it('closing into a fist and opening again is (almost) never a pinch (fist-palm.json; the old detector: 28% of frames)', () => {
+    expect(run('fist-palm').share).toBeLessThan(0.08);
+  });
+
+  it('the ring and pinky pinches in their recordings are found', () => {
+    expect(run('pinch-ring').has('ring')).toBe(true);
+    expect(run('pinch-pinky').has('pinky')).toBe(true);
   });
 });
 

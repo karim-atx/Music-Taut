@@ -84,6 +84,11 @@ export class PlayEngine {
   private lastPoseT = -Infinity;
   private poseFresh = false;
 
+  /** Per-finger signals of one hand's pinch detector (dev view). */
+  pinchSignals(handId: number) {
+    return this.pinches.get(handId)?.signals ?? {};
+  }
+
   /** People on camera right now. */
   get persons(): readonly Person[] {
     return this.people.list;
@@ -106,6 +111,7 @@ export class PlayEngine {
     const pinch = this.pinches.update(
       input.hands.map((h) => ({ id: h.id, hand: h.hand, status: h.status })),
       t,
+      size.width / size.height,
     );
 
     // 2. People and the main player.

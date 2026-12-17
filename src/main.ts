@@ -14,6 +14,10 @@ import { AdaptiveResolution } from './camera/adaptiveResolution';
 import { AudioEngine } from './audio/engine';
 import { TICK, TWANG, VOICING } from './audio/voicing';
 import { PlayEngine, pinchTips, type EngineOutput } from './gestures/engine';
+import { pinchPoint } from './gestures/pinch';
+import { thresholds } from './gestures/pinchScore';
+import { GESTURES } from './gestures/config';
+import { FINGERS, instrumentForSingleFinger, type Finger } from './model/instruments';
 import { personAt } from './model/players';
 import { midiToHz, noteName } from './model/pitch';
 import type { StringEvent, TautString } from './model/strings';
@@ -27,7 +31,24 @@ import type { PoseFrame } from './tracking/workerProtocol';
 import { FrameStats, formatDebug } from './dev/debugOverlay';
 import { LandmarkRecorder, downloadRecording } from './dev/recorder';
 import { Replayer, loadRecordingFile } from './dev/replayer';
-import { VideoLayer, drawHandOverlay, drawStrings, drawTag, mixToCss, onThemeChange, readTheme, type DrawableString, type OverlayHand } from './render';
+import { PinchTestRunner } from './dev/pinchTestUi';
+import {
+  PULSE_MS,
+  VideoLayer,
+  drawHandOverlay,
+  drawPinchBars,
+  drawPinchRings,
+  drawStrings,
+  drawTag,
+  mixToCss,
+  onThemeChange,
+  readTheme,
+  type BarHand,
+  type DrawableString,
+  type OverlayHand,
+  type PinchPulse,
+  type PinchRing,
+} from './render';
 import { coverTransform, type HandFrame, type SourceInfo, type ViewTransform } from './tracking';
 import type { Tracker } from './tracking/handLandmarker';
 
@@ -65,6 +86,8 @@ const stringCount = $<HTMLOutputElement>('string-count');
 const confirmEl = $<HTMLElement>('confirm');
 const confirmSwitch = $<HTMLButtonElement>('confirm-switch');
 const confirmCancel = $<HTMLButtonElement>('confirm-cancel');
+const pinchTestButton = $<HTMLButtonElement>('pinch-test-button');
+const pinchBars = $<HTMLCanvasElement>('pinch-bars');
 
 type Mode = 'idle' | 'starting' | 'live' | 'replay';
 
@@ -334,12 +357,94 @@ function draw(now: number): void {
     }
   });
 
+  drawPinchFeedback(shown, playHands, overlay, view, dpr, now);
   stats.addDraw(performance.now() - t0);
+  if (devMode && devDetails.open) drawDevBars(shown, playHands);
+  pinchTest.tick(now);
   if (state.mode === 'live') cameraFpsHintEl.hidden = !cameraFpsHint.update(now);
   updateDebug(now);
   requestAnimationFrame(draw);
 }
 requestAnimationFrame(draw);
+
+// ---------- pinch feedback: a ring that fills as a pinch builds, a pulse when it triggers ----------
+
+const ringFill = new Map<number, number>();
+/** Counts of drawn rings and pulses (read by the browser tests). */
+const feedback = { rings: 0, pulses: 0, ringsSeen: 0, pulsesSeen: 0 };
+const lastSerial = new Map<number, number>();
+const pulses = new Map<number, PinchPulse & { t0: number }>();
+
+type ShownHand = ReturnType<typeof persistence.view>[number];
+type PlayHand = EngineOutput['hands'][number];
+const fingerColour = (f: Finger) => theme.instrument[instrumentForSingleFinger(f)];
+
+function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, PlayHand>, overlay: readonly OverlayHand[], view: ViewTransform, dpr: number, now: number): void {
+  const rings: PinchRing[] = [];
+  const seen = new Set<number>();
+  shown.forEach((h, i) => {
+    const ph = playHands.get(h.id);
+    if (!ph || overlay[i]!.other) return;
+    seen.add(h.id);
+    const p = ph.pinch;
+    // A new pinch: one short pulse at the pinch point.
+    const before = lastSerial.get(h.id);
+    lastSerial.set(h.id, p.serial);
+    if (before !== undefined && p.serial > before && p.finger) {
+      const at = toCanvasPt(pinchPoint(h.hand, p.finger), view);
+      pulses.set(h.id, { ...at, colour: fingerColour(p.finger), age: 0, t0: now });
+    }
+    // Building up: the best finger's score from `ringFrom` up to its `on` threshold.
+    let target = 0;
+    let finger: Finger | null = null;
+    if (!p.finger && h.status === 'tracked') {
+      finger = p.pending?.finger ?? p.best;
+      if (finger) {
+        const on = thresholds(finger).on;
+        target = p.pending ? 1 : Math.max(0, Math.min(1, (p.scores[finger] - GESTURES.pinch.ringFrom) / (on - GESTURES.pinch.ringFrom)));
+      }
+    }
+    const shownFill = (ringFill.get(h.id) ?? 0) * 0.6 + target * 0.4;
+    ringFill.set(h.id, shownFill);
+    if (finger && shownFill > 0.04) {
+      rings.push({ ...toCanvasPt(pinchPoint(h.hand, finger), view), fill: shownFill, colour: fingerColour(finger), alpha: h.opacity * Math.min(1, shownFill * 3) });
+    }
+  });
+  for (const id of [...ringFill.keys()]) if (!seen.has(id)) ringFill.delete(id);
+  const live: PinchPulse[] = [];
+  for (const [id, q] of pulses) {
+    const age = now - q.t0;
+    if (age > PULSE_MS) pulses.delete(id);
+    else live.push({ ...q, age });
+  }
+  feedback.rings = rings.length;
+  feedback.pulses = live.length;
+  if (rings.length) feedback.ringsSeen++;
+  if (live.length) feedback.pulsesSeen++;
+  drawPinchRings(ctx, rings, live, theme, dpr, reducedMotion.matches);
+}
+
+/** Dev view: live pinch scores of the hands in view, left to right. */
+function drawDevBars(shown: readonly ShownHand[], playHands: Map<number, PlayHand>): void {
+  const hands: BarHand[] = [];
+  const sorted = [...shown].sort((a, b) => (a.hand.landmarks[0]!.x - b.hand.landmarks[0]!.x) * (state.source?.mirrored === false ? 1 : -1));
+  sorted.forEach((h) => {
+    const ph = playHands.get(h.id);
+    if (!ph) return;
+    const p = ph.pinch;
+    hands.push({
+      name: `HAND ${String.fromCharCode(65 + hands.length)}${ph.main ? '' : ' (other)'}`,
+      orientation: p.orientation,
+      facing: p.facing,
+      scores: p.scores,
+      thresholds: Object.fromEntries(FINGERS.map((f) => [f, thresholds(f)])) as Record<Finger, { on: number; off: number }>,
+      held: p.finger,
+      pending: p.pending?.finger ?? null,
+      colours: Object.fromEntries(FINGERS.map((f) => [f, fingerColour(f)])) as Record<Finger, string>,
+    });
+  });
+  drawPinchBars(pinchBars, hands.slice(0, 4), dprNow());
+}
 
 function toCanvasPt(p: { x: number; y: number }, view: ViewTransform): Pt {
   const nx = view.mirrored ? 1 - p.x : p.x;
@@ -381,6 +486,8 @@ function updateDebug(now: number): void {
     if (s.thread) info.thread = s.thread;
   }
   info.people = engine.persons.filter((p) => p.handIds.length > 0).length;
+  const orients = (state.play?.hands ?? []).map((h, i) => `${String.fromCharCode(65 + i)} ${h.pinch.orientation} ${h.pinch.facing >= 0 ? '+' : ''}${h.pinch.facing.toFixed(2)}`);
+  if (orients.length && devMode) info.orient = orients.join(' ');
   debugReadout.textContent = formatDebug(info);
   if (recorder.isRecording) {
     devStatus.textContent = `Recording… ${(recorder.elapsed(performance.now()) / 1000).toFixed(1)} s, ${recorder.frameCount} frames`;
@@ -521,6 +628,7 @@ function enterLive(): void {
   hud.hidden = false;
   lookingEl.hidden = state.foundHand;
   recordButton.disabled = false;
+  pinchTestButton.disabled = false;
   state.stopFrameLoop?.();
   state.stopFrameLoop = onEachVideoFrame(video, (now) => {
     if (state.mode !== 'live') return;
@@ -616,6 +724,36 @@ window.addEventListener('keydown', (e) => {
   lastDebugUpdate = 0;
 });
 
+const pinchTest = new PinchTestRunner(
+  {
+    card: $('pinch-test'),
+    count: $('pt-count'),
+    title: $('pt-title'),
+    detail: $('pt-detail'),
+    seconds: $('pt-seconds'),
+    progress: $<HTMLProgressElement>('pt-progress'),
+    stop: $<HTMLButtonElement>('pt-stop'),
+  },
+  recorder,
+  (message) => {
+    devStatus.textContent = message;
+    pinchTestButton.disabled = state.mode !== 'live';
+    recordButton.disabled = state.mode !== 'live';
+  },
+);
+
+pinchTestButton.addEventListener('click', () => {
+  if (state.mode !== 'live' || !state.source || recorder.isRecording) return;
+  // A clean start: no strings to pluck by accident while moving around.
+  const now = performance.now();
+  audio?.stop(150);
+  handleStringEvents(engine.clear(now), now);
+  pinchTestButton.disabled = true;
+  recordButton.disabled = true;
+  devStatus.textContent = 'Pinch test running…';
+  pinchTest.start(state.source, now);
+});
+
 recordButton.addEventListener('click', () => {
   if (!recorder.isRecording) {
     if (state.mode !== 'live' || !state.source) return;
@@ -659,6 +797,7 @@ loadInput.addEventListener('change', async () => {
     lookingEl.hidden = true;
     hud.hidden = false;
     recordButton.disabled = true;
+    pinchTestButton.disabled = true;
     stopReplayButton.hidden = false;
     devStatus.textContent = `Replaying ${file.name}: ${recording.frames.length} frames, ${(state.replayer.duration / 1000).toFixed(1)} s, looping.`;
   } catch (err) {
@@ -727,6 +866,9 @@ if (devMode) {
             screen: seg ? seg.map((p) => ({ x: p.x / dpr, y: p.y / dpr })) : null,
           };
         }),
+        pinches: (state.play?.hands ?? []).map((h) => ({ id: h.id, finger: h.pinch.finger, best: h.pinch.best, scores: h.pinch.scores, orientation: h.pinch.orientation, facing: h.pinch.facing, serial: h.pinch.serial })),
+        pinchTestRunning: pinchTest.isRunning,
+        pinchFeedback: { ...feedback },
         handColours: (state.play?.hands ?? []).map((h) => ({ id: h.id, main: h.main, personId: h.personId, finger: h.pinch.finger, tag: h.tag, colour: mixToCss(engine.colourAt(h.id, now), theme) })),
         instrumentColours: theme.instrument,
         inkColour: theme.ink,
@@ -745,6 +887,10 @@ if (devMode) {
     pluckAll: () => {
       const now = performance.now();
       for (const s of engine.board.strings) if (s.state === 'pinned') vibrationFor(s).excite(now, 1, 0.3);
+    },
+    /** Runs the pinch test faster (for the browser tests). */
+    pinchTestSpeed: (speed: number) => {
+      pinchTest.speed = speed;
     },
     /** Shows a message (for the layout tests). */
     toast: (text: string) => showToast(text),

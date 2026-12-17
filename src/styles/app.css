@@ -622,6 +622,140 @@ button[aria-pressed='true'] {
   }
 }
 
+
+/* ---------- Pinch test (dev tools) ---------- */
+
+.pinch-testing .dev-panel,
+.pinch-testing .hud,
+.pinch-testing .looking {
+  display: none !important;
+}
+
+/* Bottom centre, within thumb reach; the readout and hints stay visible at the top. */
+.pinch-test {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 24px));
+  padding: 16px 20px 18px;
+  background: var(--memphis-paper);
+  color: var(--memphis-ink);
+  border: 3px solid var(--memphis-ink);
+  border-radius: 22px;
+  box-shadow: 7px 7px 0 var(--memphis-cobalt);
+  text-align: center;
+  z-index: 5;
+}
+
+.pinch-test h2 {
+  margin: 4px 0 6px;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: clamp(1.5rem, 5vw, 2.3rem);
+  line-height: 1.1;
+}
+
+.pinch-test .pt-count,
+.pinch-test .pt-detail {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.pinch-test .pt-count {
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
+}
+
+.pinch-test .pt-timer {
+  margin: 8px 0;
+}
+
+.pinch-test #pt-seconds {
+  display: inline-grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 3px solid var(--memphis-ink);
+  background: var(--memphis-sun);
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 2rem;
+}
+
+.pinch-test[data-kind='pinch'] {
+  box-shadow: 7px 7px 0 var(--memphis-coral);
+}
+.pinch-test[data-kind='pinch'] #pt-seconds {
+  background: var(--memphis-coral);
+}
+.pinch-test[data-kind='move'] #pt-seconds {
+  background: var(--memphis-mint);
+}
+
+.pinch-test progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin: 0 0 12px;
+  accent-color: var(--memphis-cobalt);
+}
+
+.pinch-test button {
+  --shadow: var(--memphis-coral);
+  font-size: 0.85rem;
+  min-height: 40px;
+}
+
+/* ---------- Pinch score bars (dev panel) ---------- */
+
+.dev-panel .pinch-scores h3 {
+  margin: 0 0 4px;
+  font-family: var(--font-heading);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dev-panel .pinch-scores canvas {
+  display: block;
+  width: 100%;
+  height: 96px;
+  border: 2px solid var(--ui-outline);
+  border-radius: 10px;
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  /* On the right, so the hands in the middle of the view stay visible. */
+  .pinch-test {
+    left: auto;
+    right: max(12px, env(safe-area-inset-right));
+    transform: none;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    width: min(300px, 38vw);
+    padding: 8px 12px 10px;
+    border-radius: 18px;
+  }
+  .pinch-test h2 {
+    font-size: 1.2rem;
+  }
+  .pinch-test .pt-detail {
+    font-size: 0.8rem;
+  }
+  .pinch-test .pt-timer {
+    margin: 4px 0;
+  }
+  .pinch-test #pt-seconds {
+    width: 40px;
+    height: 40px;
+    font-size: 1.3rem;
+  }
+  .pinch-test progress {
+    margin-bottom: 8px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hint,
   .looking-dot {

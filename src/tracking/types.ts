@@ -30,6 +30,18 @@ export interface LandmarkFrame {
   /** How long hand detection took for this frame, in ms (if measured). */
   detectionMs?: number;
   hands: HandFrame[];
+  /** What the person was asked to do at this moment (pinch test recordings only). */
+  label?: FrameLabel;
+}
+
+/** One instruction of the guided pinch test (dev/pinchTest.ts). */
+export interface FrameLabel {
+  /** Index of the step in the test. */
+  step: number;
+  kind: 'intro' | 'get-ready' | 'open' | 'pinch' | 'release' | 'move';
+  hand: 'right' | 'left' | 'both';
+  orientation: 'palm' | 'side' | 'back' | null;
+  finger: 'index' | 'middle' | 'ring' | 'pinky' | null;
 }
 
 /** The camera image the landmarks refer to. */
