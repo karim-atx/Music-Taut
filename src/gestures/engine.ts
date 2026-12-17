@@ -1,0 +1,258 @@
+/**
+ * The play engine: turns tracked hands into string, pluck and player events
+ * (PLAN.md, Frame pipeline steps 4–5). Pure: no DOM, camera, canvas or audio.
+ * The app feeds it every detection result (live or replayed) and acts on
+ * what comes out (sound, drawing, messages).
+ *
+ * Per frame:
+ * 1. Pinch state for every hand (pinch.ts).
+ * 2. Hands grouped into people; the main player chosen (model/players.ts).
+ * 3. Only the main player's hands make, pin (model/strings.ts) and pluck
+ *    (pluck.ts) strings.
+ * 4. Skeleton colours (model/handColour.ts).
+ */
+import { HandColours, colourTargets, type ColourKey, type ColourMix, type ColourTarget } from '../model/handColour';
+import { FINGERS, type Finger } from '../model/instruments';
+import { MainPlayer, People, type HandObs, type Person, type PlayerEvent, type PoseObs } from '../model/players';
+import { StringBoard, type StringEvent, type StringHand, type TautString } from '../model/strings';
+import type { TrackedHand } from '../tracking/coasting';
+import { dist, toSpace, type Pt } from '../tracking/space';
+import { FINGERTIPS, LM, type HandFrame } from '../tracking/types';
+import type { PoseFrame } from '../tracking/workerProtocol';
+import { PinchTracker, TIP, isFist, pinchPoint, type PinchState } from './pinch';
+import { PluckDetector, type Pluck, type PluckHand } from './pluck';
+
+export interface EngineInput {
+  t: number;
+  /** Hands from HandPersistence (tracked and coasting). */
+  hands: readonly TrackedHand[];
+  /** Camera image size (for camera space). */
+  size: { width: number; height: number };
+  /** The image is shown mirrored (for stereo pan: left on screen = left in the mix). */
+  mirrored: boolean;
+  /** A fresh pose result (normalised image coordinates), or null. */
+  poses: readonly PoseFrame[] | null;
+  /**
+   * The part of a string that is on screen, in camera space (strings pushed
+   * off-screen by a rotation are clipped to the edge). Defaults to the whole string.
+   */
+  visible?: (s: TautString) => [Pt, Pt] | null;
+}
+
+export interface HandView {
+  id: number;
+  personId: number | null;
+  main: boolean;
+  pinch: PinchState;
+  colour: ColourMix;
+  tag: string | null;
+  /** Colour of the tag (the target colour). */
+  tagKey: ColourKey;
+  /** Pinch point in normalised image coordinates (for placing the tag). */
+  tagAt: { x: number; y: number } | null;
+}
+
+export interface EngineOutput {
+  strings: StringEvent[];
+  plucks: (Pluck & { string: TautString; pan: number })[];
+  player: PlayerEvent[];
+  hands: HandView[];
+}
+
+export function palmLength(hand: HandFrame, size: { width: number; height: number }): number {
+  return dist(toSpace(hand.landmarks[LM.WRIST]!, size), toSpace(hand.landmarks[LM.MIDDLE_MCP]!, size));
+}
+
+function toPose(p: PoseFrame, size: { width: number; height: number }): PoseObs {
+  const a = toSpace({ x: p.box.x0, y: p.box.y0 }, size);
+  const b = toSpace({ x: p.box.x1, y: p.box.y1 }, size);
+  return {
+    wrists: p.wrists.map((w) => (w ? toSpace(w, size) : null)),
+    centre: toSpace(p.centre, size),
+    box: { x0: a.x, y0: a.y, x1: b.x, y1: b.y },
+  };
+}
+
+export class PlayEngine {
+  readonly board = new StringBoard();
+  readonly people = new People();
+  readonly player = new MainPlayer();
+  private readonly pinches = new PinchTracker();
+  private readonly plucker = new PluckDetector();
+  private readonly colours = new HandColours();
+  private lastSerial = new Map<number, number>();
+  private lastPoseT = -Infinity;
+  private poseFresh = false;
+
+  /** People on camera right now. */
+  get persons(): readonly Person[] {
+    return this.people.list;
+  }
+
+  /** True while more than 2 hands are in view and a pose result is due (at about `fps` per second). */
+  wantsPose(t: number, fps: number, handsInView: number): boolean {
+    return handsInView > 2 && t - this.lastPoseT >= 1000 / fps;
+  }
+
+  update(input: EngineInput): EngineOutput {
+    const { t, size } = input;
+    const out: EngineOutput = { strings: [], plucks: [], player: [], hands: [] };
+    if (input.poses) {
+      this.lastPoseT = t;
+      this.poseFresh = true;
+    }
+
+    // 1. Pinches for every hand in view.
+    const pinch = this.pinches.update(
+      input.hands.map((h) => ({ id: h.id, hand: h.hand, status: h.status })),
+      t,
+    );
+
+    // 2. People and the main player.
+    const obs: HandObs[] = input.hands.map((h) => {
+      const pts = h.hand.landmarks.map((p) => toSpace(p, size));
+      return {
+        id: h.id,
+        wrist: pts[LM.WRIST]!,
+        palm: palmLength(h.hand, size),
+        box: {
+          x0: Math.min(...pts.map((p) => p.x)),
+          y0: Math.min(...pts.map((p) => p.y)),
+          x1: Math.max(...pts.map((p) => p.x)),
+          y1: Math.max(...pts.map((p) => p.y)),
+        },
+      };
+    });
+    const poses = input.poses && this.poseFresh ? input.poses.map((p) => toPose(p, size)) : null;
+    this.poseFresh = false;
+    const persons = this.people.update(obs, poses, t, this.player.id);
+    const pinchedPeople: number[] = [];
+    for (const h of input.hands) {
+      const p = pinch.get(h.id)!;
+      const before = this.lastSerial.get(h.id);
+      if (p.finger && p.serial !== before) {
+        const who = this.people.personOf(h.id);
+        if (who !== null) pinchedPeople.push(who);
+      }
+      this.lastSerial.set(h.id, p.serial);
+    }
+    const stringsOnScreen = this.board.strings.filter((s) => s.state !== 'removing').length;
+    out.player = this.player.update(persons, pinchedPeople, stringsOnScreen, t);
+    for (const e of out.player) if (e.type === 'reset') out.strings.push(...this.resetAll(t));
+
+    const mainId = this.player.confirming ? null : this.player.id;
+    const isMain = (id: number) => mainId !== null && this.people.personOf(id) === mainId;
+    const mainHands = input.hands.filter((h) => isMain(h.id));
+
+    // 3. Strings and plucks: the main player only.
+    const stringHands: StringHand[] = mainHands.map((h) => {
+      const p = pinch.get(h.id)!;
+      return {
+        id: h.id,
+        finger: p.finger,
+        pinchSince: p.since,
+        pinchSerial: p.serial,
+        point: p.finger ? toSpace(pinchPoint(h.hand, p.finger), size) : toSpace(h.hand.landmarks[LM.WRIST]!, size),
+        palm: palmLength(h.hand, size),
+      };
+    });
+    out.strings.push(...this.board.update(stringHands, t));
+
+    const pluckHands: PluckHand[] = mainHands.map((h) => {
+      const p = pinch.get(h.id)!;
+      return {
+        id: h.id,
+        tips: FINGERTIPS.map((i) => toSpace(h.hand.landmarks[i]!, size)),
+        palm: palmLength(h.hand, size),
+        blocked: h.status !== 'tracked' || p.finger !== null || p.touching.length > 0 || isFist(h.hand),
+      };
+    });
+    const byId = new Map(this.board.strings.map((s) => [s.id, s]));
+    const geometry = this.board.strings.map((s) => {
+      const seg = input.visible ? input.visible(s) : ([s.a, s.b] as [Pt, Pt]);
+      return { id: s.id, a: seg?.[0] ?? s.a, b: seg?.[1] ?? s.b, pluckable: seg !== null && this.board.pluckable(s, t) };
+    });
+    for (const p of this.plucker.update(pluckHands, geometry, t)) {
+      const s = byId.get(p.stringId)!;
+      const g = geometry.find((x) => x.id === s.id)!;
+      const x = g.a.x + (g.b.x - g.a.x) * p.position;
+      const pan = Math.max(-1, Math.min(1, (input.mirrored ? -x : x) / 0.9));
+      out.plucks.push({ ...p, string: s, pan });
+    }
+
+    // 4. Skeleton colours.
+    const live = this.board.live;
+    const targets: Map<number, ColourTarget> = colourTargets(
+      // Before anyone is the main player, everyone's hands preview colours (anyone may pinch first).
+      input.hands.map((h) => ({ id: h.id, finger: pinch.get(h.id)!.finger, main: mainId === null || isMain(h.id) })),
+      live ? { instrument: live.instrument, handIds: [live.aHand, live.bHand].filter((x): x is number => x !== null) } : null,
+    );
+    this.colours.update(targets, t);
+
+    for (const h of input.hands) {
+      const p = pinch.get(h.id)!;
+      const target = targets.get(h.id)!;
+      out.hands.push({
+        id: h.id,
+        personId: this.people.personOf(h.id),
+        main: isMain(h.id),
+        pinch: p,
+        colour: this.colours.mix(h.id, t),
+        tag: target.tag,
+        tagKey: target.key,
+        tagAt: p.finger ? pinchPoint(h.hand, p.finger) : null,
+      });
+    }
+    return out;
+  }
+
+  /** Colour mixes change with time (fades), so the renderer asks again each screen frame. */
+  colourAt(handId: number, t: number): ColourMix {
+    return this.colours.mix(handId, t);
+  }
+
+  requestSwitch(personId: number, t: number): { player: PlayerEvent[]; strings: StringEvent[] } {
+    const player = this.player.requestSwitch(personId, this.board.strings.filter((s) => s.state !== 'removing').length, t);
+    const strings = player.some((e) => e.type === 'reset') ? this.resetAll(t) : [];
+    return { player, strings };
+  }
+
+  confirm(accept: boolean, t: number): { player: PlayerEvent[]; strings: StringEvent[] } {
+    const player = this.player.confirm(accept, t);
+    const strings = player.some((e) => e.type === 'reset') ? this.resetAll(t) : [];
+    return { player, strings };
+  }
+
+  /** Clear all strings (the Clear all button). */
+  clear(t: number): StringEvent[] {
+    return this.board.clear(t);
+  }
+
+  /** Everything back to the start (new camera session or replay). */
+  reset(): void {
+    this.board.clear(0);
+    this.people.reset();
+    this.player.reset();
+    this.pinches.reset();
+    this.plucker.reset();
+    this.colours.reset();
+    this.board.resetHands();
+    this.lastSerial.clear();
+  }
+
+  private resetAll(t: number): StringEvent[] {
+    const events = this.board.clear(t);
+    this.pinches.reset();
+    this.plucker.reset();
+    this.board.resetHands();
+    this.lastSerial.clear();
+    return events;
+  }
+}
+
+/** Landmark indices of the fingers in a pinch (thumb + finger), for filling their rings. */
+export function pinchTips(finger: Finger | null): number[] {
+  return finger ? [LM.THUMB_TIP, TIP[finger]] : [];
+}
+
+export { FINGERS };

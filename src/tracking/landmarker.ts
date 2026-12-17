@@ -17,24 +17,49 @@ export const HAND_CONFIDENCE = TRACKING.confidence;
  * `useModule`: the worker is an ES module worker, where MediaPipe loads its
  * wasm glue with import(), so it needs the ES-module build of that file.
  */
-async function create(delegate: Delegate, useModule: boolean): Promise<HandLandmarker> {
+async function create(delegate: Delegate, useModule: boolean, maxHands: number): Promise<HandLandmarker> {
   const fileset = await FilesetResolver.forVisionTasks(`${base}wasm`, useModule);
   return HandLandmarker.createFromOptions(fileset, {
     baseOptions: { modelAssetPath: `${base}models/hand_landmarker.task`, delegate },
     runningMode: 'VIDEO',
-    numHands: 2,
+    numHands: maxHands,
     ...HAND_CONFIDENCE,
   });
 }
 
 /** Tries the GPU delegate first and falls back to CPU. */
-export async function createLandmarker(useModule: boolean): Promise<{ landmarker: HandLandmarker; delegate: Delegate }> {
+export async function createLandmarker(
+  useModule: boolean,
+  maxHands = TRACKING.maxHands,
+): Promise<{ landmarker: HandLandmarker; delegate: Delegate }> {
   try {
-    return { landmarker: await create('GPU', useModule), delegate: 'GPU' };
+    return { landmarker: await create('GPU', useModule, maxHands), delegate: 'GPU' };
   } catch (err) {
     console.warn('GPU hand tracking unavailable, using CPU.', err);
-    return { landmarker: await create('CPU', useModule), delegate: 'CPU' };
+    return { landmarker: await create('CPU', useModule, maxHands), delegate: 'CPU' };
   }
+}
+
+/**
+ * Runs one detection on a blank frame, so the first real camera frame does
+ * not pay for loading the model onto the GPU and compiling its shaders.
+ * Returns the time it took, in ms.
+ */
+export function warmUp(landmarker: HandLandmarker, timestampMs: number): number {
+  const t0 = performance.now();
+  const canvas = new OffscreenCanvas(640, 480);
+  const c = canvas.getContext('2d');
+  if (c) {
+    c.fillStyle = '#404040';
+    c.fillRect(0, 0, 640, 480);
+  }
+  const image = canvas.transferToImageBitmap();
+  try {
+    landmarker.detectForVideo(image, timestampMs);
+  } finally {
+    image.close();
+  }
+  return performance.now() - t0;
 }
 
 export function toHandFrames(result: HandLandmarkerResult): HandFrame[] {

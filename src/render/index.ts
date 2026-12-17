@@ -3,3 +3,5 @@
 export * from './theme';
 export * from './videoLayer';
 export * from './handOverlay';
+export * from './strings';
+export * from './tags';

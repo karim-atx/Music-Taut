@@ -25,8 +25,16 @@ export interface CameraSession {
   lowerResolution(): Promise<void>;
   /** What the camera reports right now (track.getSettings()). */
   settings(): { width?: number; height?: number; frameRate?: number };
-  /** Frame rate measured at startup at the first resolution tried, if it was too slow and the camera switched down. */
+  /** Set when the camera was too slow at 1280×720 and switched down (see checkFrameRate). */
   startupNote?: string;
+  /**
+   * Asks the camera for a portrait or landscape image to match the screen
+   * (phones and tablets), without stopping the stream. Width and height
+   * update when the camera has switched.
+   */
+  setOrientation(portrait: boolean): Promise<void>;
+  /** True if the image is taller than wide. */
+  readonly portrait: boolean;
   stop(): void;
 }
 
@@ -40,13 +48,21 @@ export function prefersLowFrameRate(): boolean {
  * Phones and tablets ask for 30 fps (PLAN.md: phones stay at 30 to save power and heat).
  * `strict: false` drops the 30 fps minimum, for cameras that cannot reach it.
  */
-export function videoConstraints(lowFrameRate: boolean, strict = true): MediaTrackConstraints {
+export function videoConstraints(lowFrameRate: boolean, strict = true, portrait = false, size: { width: number; height: number } = { width: 1280, height: 720 }): MediaTrackConstraints {
+  const long = Math.max(size.width, size.height);
+  const short = Math.min(size.width, size.height);
   return {
     facingMode: 'user',
-    width: { ideal: 1280 },
-    height: { ideal: 720 },
+    width: { ideal: portrait ? short : long },
+    height: { ideal: portrait ? long : short },
+    aspectRatio: { ideal: portrait ? short / long : long / short },
     frameRate: lowFrameRate ? { ideal: 30 } : strict ? { ideal: 60, min: 30 } : { ideal: 60 },
   };
+}
+
+/** True when a phone or tablet screen is taller than wide (the camera should match it). */
+export function screenIsPortrait(): boolean {
+  return prefersLowFrameRate() && window.matchMedia('(orientation: portrait)').matches;
 }
 
 /** True if the camera's measured frame rate at 1280×720 is too low to keep (under 15 fps). */
@@ -80,13 +96,15 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
   }
   let stream: MediaStream;
   const low = prefersLowFrameRate();
+  let portrait = screenIsPortrait();
+  let size: { width: number; height: number } = { width: 1280, height: 720 };
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low), audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, true, portrait), audio: false });
   } catch (err) {
     // A camera that cannot do 30 fps rejects the minimum: try again without it.
     if (!(err instanceof DOMException && err.name === 'OverconstrainedError')) throw toCameraError(err);
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, false), audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, false, portrait), audio: false });
     } catch (err2) {
       throw toCameraError(err2);
     }
@@ -99,6 +117,12 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
     await new Promise<void>((resolve) => video.addEventListener('loadedmetadata', () => resolve(), { once: true }));
   }
   const settings = stream.getVideoTracks()[0]?.getSettings() ?? {};
+  const waitForResize = () =>
+    new Promise<void>((resolve) => {
+      const done = () => resolve();
+      video.addEventListener('resize', done, { once: true });
+      setTimeout(done, 1000);
+    });
   const session: CameraSession = {
     video,
     stream,
@@ -112,20 +136,25 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
       if (typeof s.frameRate === 'number') out.frameRate = s.frameRate;
       return out;
     },
+    get portrait() {
+      return session.height > session.width;
+    },
+    async setOrientation(wantPortrait) {
+      const track = stream.getVideoTracks()[0];
+      if (!track || wantPortrait === portrait) return;
+      portrait = wantPortrait;
+      await track.applyConstraints(videoConstraints(low, false, portrait, size));
+      await waitForResize();
+      session.width = video.videoWidth;
+      session.height = video.videoHeight;
+    },
     async lowerResolution() {
       const track = stream.getVideoTracks()[0];
       if (!track) return;
-      await track.applyConstraints({
-        ...videoConstraints(low, false),
-        width: { ideal: LOW_RESOLUTION.width },
-        height: { ideal: LOW_RESOLUTION.height },
-      });
+      size = { ...LOW_RESOLUTION };
+      await track.applyConstraints(videoConstraints(low, false, portrait, size));
       // The video element reports the new size once the next frame arrives.
-      await new Promise<void>((resolve) => {
-        const done = () => resolve();
-        video.addEventListener('resize', done, { once: true });
-        setTimeout(done, 1000);
-      });
+      await waitForResize();
       session.width = video.videoWidth;
       session.height = video.videoHeight;
       const s = track.getSettings();
@@ -137,20 +166,25 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
     },
   };
   if (typeof settings.frameRate === 'number') session.frameRate = settings.frameRate;
-
-  // Some webcams only manage 8–10 fps at 1280×720 (uncompressed over USB 2.0)
-  // but 30 fps at 640×480. Measure what the camera really delivers, and if
-  // 1280×720 is under 15 fps, switch to 640×480 straight away.
-  if (session.width >= 1280) {
-    const fps = await measureFrameRate(video);
-    if (shouldStartLower(fps)) {
-      await session.lowerResolution();
-      const lowFps = await measureFrameRate(video);
-      session.startupNote = `1280×720 gave ${fps.toFixed(1)} fps, switched to ${session.width}×${session.height} (${lowFps.toFixed(1)} fps)`;
-      console.info(`Camera: ${session.startupNote}.`);
-    }
-  }
   return session;
+}
+
+/**
+ * Some webcams only manage 8–10 fps at 1280×720 (uncompressed over USB 2.0)
+ * but 30 fps at 640×480. Measures what the camera really delivers and, if
+ * 1280×720 is under 15 fps, switches to 640×480. Runs in the background after
+ * the app has started, so it never delays the first hand. Returns true if it
+ * switched.
+ */
+export async function checkFrameRate(session: CameraSession): Promise<boolean> {
+  if (Math.max(session.width, session.height) < 1280) return false;
+  const fps = await measureFrameRate(session.video);
+  if (!shouldStartLower(fps)) return false;
+  await session.lowerResolution();
+  const lowFps = await measureFrameRate(session.video);
+  session.startupNote = `1280×720 gave ${fps.toFixed(1)} fps, switched to ${session.width}×${session.height} (${lowFps.toFixed(1)} fps)`;
+  console.info(`Camera: ${session.startupNote}.`);
+  return true;
 }
 
 /** Counts new camera frames for `ms` after a short settling time; returns frames per second. */

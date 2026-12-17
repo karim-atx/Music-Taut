@@ -2,7 +2,10 @@
  * Hand tracking overlay (PLAN.md, Visuals: "Hand tracking overlay"):
  * 21 joints, lines along each finger and across the palm, fingertip rings,
  * corner brackets around the hand and a small label.
- * Pinch highlighting in the instrument colour arrives with gestures in Phase 1.
+ *
+ * The skeleton's shape and line style never change; its colour shows the
+ * instrument about to be made (model/handColour.ts). Other people's hands
+ * are drawn faded and grey.
  */
 import { toCanvas, type ViewTransform } from '../tracking/coords';
 import { FINGERTIPS, FINGER_CONNECTIONS, PALM_CONNECTIONS, type HandFrame } from '../tracking/types';
@@ -13,13 +16,29 @@ interface Pt {
   y: number;
 }
 
+export interface OverlayHand {
+  hand: HandFrame;
+  /** 0..1: coasting hands fade out. */
+  opacity: number;
+  /** Colour of fingers, joints and rings (CSS); defaults to the theme ink. */
+  colour?: string;
+  /** Colour of the palm lines and brackets; defaults to the theme's muted colour. */
+  palmColour?: string;
+  /** Another person's hand: faded and grey. */
+  other?: boolean;
+  /** Label suffix, e.g. "INDEX PINCH". */
+  pinch?: string | null;
+  /** Fingertips (landmark indices) taking part in a pinch: their rings are filled. */
+  pinchTips?: readonly number[];
+}
+
 /** Hands sorted left to right on screen, so "Hand A" is the one on the left. */
-export function orderHandsOnScreen(
-  hands: readonly HandFrame[],
+export function orderHandsOnScreen<T extends { hand: HandFrame }>(
+  hands: readonly T[],
   view: ViewTransform,
-): { hand: HandFrame; pts: Pt[]; index: number }[] {
+): { item: T; pts: Pt[]; index: number }[] {
   return hands
-    .map((hand, index) => ({ hand, index, pts: hand.landmarks.map((p) => toCanvas(p, view)) }))
+    .map((item, index) => ({ item, index, pts: item.hand.landmarks.map((p) => toCanvas(p, view)) }))
     .sort((a, b) => (a.pts[0]?.x ?? 0) - (b.pts[0]?.x ?? 0));
 }
 
@@ -44,48 +63,64 @@ function brackets(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: num
   ctx.stroke();
 }
 
+export interface HandBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** Draws the hands; returns each hand's bracket box (same order as `hands`), for placing tags. */
 export function drawHandOverlay(
   ctx: CanvasRenderingContext2D,
-  hands: readonly HandFrame[],
+  hands: readonly OverlayHand[],
   view: ViewTransform,
   theme: CanvasTheme,
   dpr: number,
-  /** Per-hand opacity (same order as `hands`), 0..1. Coasting hands fade out. */
-  opacities?: readonly number[],
-): void {
+): HandBox[] {
+  const boxes: HandBox[] = new Array(hands.length);
   const ordered = orderHandsOnScreen(hands, view);
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  ordered.forEach(({ hand, pts, index }, i) => {
-    const a = opacities?.[index] ?? 1;
-    // Palm lines (muted) and finger lines (ink).
-    ctx.strokeStyle = theme.muted;
+  let letter = 0;
+  for (const { item, pts, index } of ordered) {
+    const fade = item.other ? 0.35 : 1;
+    const a = item.opacity * fade;
+    const ink = item.other ? theme.muted : (item.colour ?? theme.ink);
+    const palm = item.other ? theme.muted : (item.palmColour ?? theme.muted);
+    // Palm lines and finger lines.
+    ctx.strokeStyle = palm;
     ctx.globalAlpha = 0.8 * a;
     ctx.lineWidth = 1.25 * dpr;
     line(ctx, pts, PALM_CONNECTIONS);
-    ctx.strokeStyle = theme.ink;
+    ctx.strokeStyle = ink;
     ctx.globalAlpha = 0.7 * a;
     line(ctx, pts, FINGER_CONNECTIONS);
 
-    // Joints, rings, brackets and label.
+    // Joints.
     ctx.globalAlpha = a;
-    ctx.fillStyle = theme.ink;
+    ctx.fillStyle = ink;
     for (const p of pts) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, 2.25 * dpr, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Fingertip rings.
-    ctx.strokeStyle = theme.ink;
+    // Fingertip rings; filled for fingers in a pinch.
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 1.25 * dpr;
     for (const idx of FINGERTIPS) {
       const p = pts[idx];
       if (!p) continue;
       ctx.beginPath();
       ctx.arc(p.x, p.y, 6 * dpr, 0, Math.PI * 2);
+      if (item.pinchTips?.includes(idx)) {
+        ctx.globalAlpha = 0.45 * a;
+        ctx.fill();
+        ctx.globalAlpha = a;
+      }
       ctx.stroke();
     }
 
@@ -97,17 +132,20 @@ export function drawHandOverlay(
     const y0 = Math.min(...ys) - pad;
     const x1 = Math.max(...xs) + pad;
     const y1 = Math.max(...ys) + pad;
-    ctx.strokeStyle = theme.muted;
+    ctx.strokeStyle = palm;
     ctx.lineWidth = 1.5 * dpr;
     brackets(ctx, x0, y0, x1, y1, Math.min(16 * dpr, (x1 - x0) / 3, (y1 - y0) / 3));
+    boxes[index] = { x0, y0, x1, y1 };
 
-    // Label, e.g. "HAND A · 98%".
-    const letter = String.fromCharCode(65 + i);
-    const label = `HAND ${letter} · ${Math.round(hand.handedness.score * 100)}%`;
+    // Label, e.g. "HAND A · INDEX PINCH · 98%". Other people's hands get no letter.
+    const name = item.other ? 'HAND' : `HAND ${String.fromCharCode(65 + letter++)}`;
+    const label = [name, item.pinch, `${Math.round(item.hand.handedness.score * 100)}%`].filter(Boolean).join(' · ');
     ctx.font = `500 ${11 * dpr}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
     ctx.textBaseline = 'bottom';
-    ctx.fillStyle = theme.ink;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = ink;
     ctx.fillText(label, x0, y0 - 4 * dpr);
-  });
+  }
   ctx.restore();
+  return boxes;
 }

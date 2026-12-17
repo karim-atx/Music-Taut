@@ -3,9 +3,10 @@
 //
 // - wasm: copied from the installed @mediapipe/tasks-vision package into
 //   public/wasm/ (git-ignored), so the wasm always matches the JS version.
-// - model: public/models/hand_landmarker.task is committed to the repo. It is
-//   not part of the npm package. This script only checks its checksum, and
-//   downloads it from Google's official URL if it is missing.
+// - models: public/models/hand_landmarker.task and
+//   public/models/pose_landmarker_lite.task are committed to the repo. They are
+//   not part of the npm package. This script only checks their checksums, and
+//   downloads a missing one from Google's official URL.
 //
 // Runs automatically before `npm run dev`, `npm run build` and `npm run test:e2e`.
 
@@ -27,10 +28,22 @@ const WASM_FILES = [
   'vision_wasm_module_internal.wasm',
 ];
 
-const MODEL_PATH = join(root, 'public/models/hand_landmarker.task');
-const MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-const MODEL_SHA256 = 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1';
+// Both models are committed to the repo (not part of the npm package). This
+// script checks their checksums, and downloads a missing one from Google's
+// official URL.
+const MODELS = [
+  {
+    path: join(root, 'public/models/hand_landmarker.task'),
+    url: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+    sha256: 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1',
+  },
+  {
+    // Pose Landmarker (lite): tells whose hands are whose when several people are on camera.
+    path: join(root, 'public/models/pose_landmarker_lite.task'),
+    url: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+    sha256: '59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a',
+  },
+];
 
 function sha256(buf) {
   return createHash('sha256').update(buf).digest('hex');
@@ -47,22 +60,24 @@ for (const file of WASM_FILES) {
 }
 console.log(`MediaPipe wasm copied to public/wasm (${WASM_FILES.length} files).`);
 
-if (!existsSync(MODEL_PATH)) {
-  console.log(`Model missing, downloading from ${MODEL_URL}`);
-  const res = await fetch(MODEL_URL);
-  if (!res.ok) {
-    console.error(`Download failed: HTTP ${res.status}`);
+for (const model of MODELS) {
+  if (!existsSync(model.path)) {
+    console.log(`Model missing, downloading from ${model.url}`);
+    const res = await fetch(model.url);
+    if (!res.ok) {
+      console.error(`Download failed: HTTP ${res.status}`);
+      process.exit(1);
+    }
+    mkdirSync(dirname(model.path), { recursive: true });
+    writeFileSync(model.path, Buffer.from(await res.arrayBuffer()));
+  }
+  const actual = sha256(readFileSync(model.path));
+  if (actual !== model.sha256) {
+    console.error(
+      `${model.path} has an unexpected checksum.\n  expected ${model.sha256}\n  got      ${actual}\n` +
+        'If you replaced the model on purpose, update its sha256 here and in THIRD_PARTY.md.',
+    );
     process.exit(1);
   }
-  mkdirSync(dirname(MODEL_PATH), { recursive: true });
-  writeFileSync(MODEL_PATH, Buffer.from(await res.arrayBuffer()));
 }
-const actual = sha256(readFileSync(MODEL_PATH));
-if (actual !== MODEL_SHA256) {
-  console.error(
-    `public/models/hand_landmarker.task has an unexpected checksum.\n  expected ${MODEL_SHA256}\n  got      ${actual}\n` +
-      'If you replaced the model on purpose, update MODEL_SHA256 here and THIRD_PARTY.md.',
-  );
-  process.exit(1);
-}
-console.log('Hand Landmarker model OK.');
+console.log('MediaPipe models OK.');
