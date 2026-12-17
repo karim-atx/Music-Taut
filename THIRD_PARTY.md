@@ -34,9 +34,18 @@ following third-party parts.
 
 ## Fonts
 
-Space Grotesk, Inter and JetBrains Mono (SIL Open Font License 1.1) are named
-in the design but not bundled yet; until they are (Phase 3), the app uses
-system fonts. They will be served from this site, never from a font CDN.
+- Space Grotesk (Bold), Inter (Regular, SemiBold) and JetBrains Mono (Medium),
+  Latin subset only, bundled from the Fontsource npm packages
+  `@fontsource/space-grotesk`, `@fontsource/inter` and
+  `@fontsource/jetbrains-mono` and served from this site.
+- Licence: SIL Open Font License 1.1 (see each package's `LICENSE` file).
+
+## Brand artwork and illustrations
+
+The logo, favicon, wordmarks (`public/*.svg`) and the illustrations in
+`public/illustrations/` were commissioned for Taut (see "Art direction" in
+`docs/PLAN.md`). Their licence for reuse outside this project is still to be
+stated by the owner.
 
 ## Development-only tools
 

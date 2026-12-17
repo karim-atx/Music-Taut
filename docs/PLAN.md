@@ -13,9 +13,28 @@ Taut is a browser app for laptops, desktops and phones. It uses your webcam to l
 - Tagline: *Pull music out of thin air.*
 - Repository: [github.com/karim-atx/Music-Taut](https://github.com/karim-atx/Music-Taut), published at karim-atx.github.io/Music-Taut.
 
-**Logo:** the mark is two engraved eighth notes (♫) in near-black ink on an ivory tile. Their beam is the string: a gold bar with a fine bright highlight and a soft glow, pulled taut between the two stems, which stand for the two pinches. Nothing else, for a quiet, premium feel. The tile stays light in both light and dark mode; at favicon size the glow is dropped. The wordmark is “taut” in lowercase monoline letters, where one glowing string forms the crossbars of both t’s and rests on top of the a and u, like a string over a bridge.
+**Logo:** the mark is a beamed note (♫) on a cream tile with a thick ink border. Two illustrated corporate-Memphis hands (traced to vector from the commissioned hand illustration; one lilac, one recoloured peach) each pinch a note head from the outside, pulling the beam, drawn as a glowing gold string, taut. Memphis confetti fills the corners; the small version (favicon) drops it. The wordmark is “taut” in lowercase monoline letters, where one glowing string forms the crossbars of both t’s and rests on top of the a and u, like a string over a bridge.
 
-**Look:** a dark concert-stage feel. The camera feed is dimmed and desaturated, so the neon strings and your fingertips carry all the colour.
+**Look:** a calm camera view framed by playful Memphis controls. The camera feed is dimmed and desaturated, so the neon strings and your fingertips carry all the colour.
+
+**Art direction: Memphis and corporate Memphis.** Everything except the strings and the hand-tracking overlay follows this style:
+
+- **Colour:** flat bold accents (Cobalt #3D5AFE, Coral #FF6B5B, Sun #FFC93C, Mint #22C3A6, Lilac #9B7BFF, Pink #FF8FB8) on Paper #FFF4E2 (light mode) or deep indigo #15132B (dark mode), with Ink #1D1B3A outlines.
+- **Shapes:** buttons and panels have 2–3 px ink outlines, rounded corners and a hard offset shadow in an accent colour; the selected instrument chip fills with its colour.
+- **Confetti:** squiggles, zigzags, triangles, rings, half circles, dot grids and plus signs, kept to the edges of the camera view so they never cover the playing area.
+- **People:** flat corporate-Memphis figures with small heads, long limbs and non-realistic skin colours (lilac, peach, brown) appear on the welcome screen, the help screens and the README, usually stretching a glowing string.
+- **Type:** Space Grotesk Bold for headings and buttons, Inter for body text, JetBrains Mono for note readouts.
+- **Welcome screen:** a large illustration of a person stretching a string, the three steps (Pinch, Stretch, Flick) as outlined cards, and a coral “Start playing” button.
+
+**Illustrations** (in `public/illustrations/`, WebP, each under 100 KB):
+
+| File | Used on |
+| --- | --- |
+| welcome-hero.webp | Welcome screen, left side |
+| step-pinch.webp, step-stretch.webp, step-flick.webp | The three step cards on the welcome screen and in help |
+| problem-camera-blocked.webp, problem-too-dark.webp, problem-show-hands.webp | Problem screens (camera blocked, too dark, hands not both visible) |
+| people-lineup.webp | Help and about screens |
+| readme-banner.webp | Top of the README and the GitHub social preview |
 
 | Token | Value | Use |
 | --- | --- | --- |
@@ -30,7 +49,7 @@ Taut is a browser app for laptops, desktops and phones. It uses your webcam to l
 
 Each instrument has its own string colour, listed with the instruments below. All six share the same lightness and glow recipe, so no instrument looks louder than another.
 
-**Light and dark mode.** The app has both, following the device setting by default, with a sun/moon switch in the top bar. The table above is dark mode. Light mode uses a pale camera wash and deeper string colours with a softer glow and no white core, so strings stay crisp on a bright background.
+**Light and dark mode.** The app has both, following the device setting by default, with a sun/moon switch in the top bar. The table above holds the camera-view and string colours for dark mode; buttons and panels use the Memphis palette. Light mode uses a pale camera wash and deeper string colours with a softer glow and no white core, so strings stay crisp on a bright background.
 
 | Light-mode token | Value |
 | --- | --- |

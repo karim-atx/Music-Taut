@@ -4,6 +4,7 @@
  *
  * Dev tools show in `npm run dev`, or on any build with `?dev` in the URL.
  */
+import './styles/fonts';
 import './styles/app.css';
 import { CameraError, onEachVideoFrame, startCamera, type CameraSession } from './camera';
 import { FrameStats, formatDebug } from './dev/debugOverlay';

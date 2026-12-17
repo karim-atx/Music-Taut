@@ -1,11 +1,19 @@
 /*
- * Colour tokens from docs/PLAN.md ("Concept and brand").
+ * Design tokens from docs/PLAN.md.
+ *
+ * Two groups:
+ * 1. Camera view and strings ("Concept and brand" tables). The canvas, the
+ *    hand-tracking overlay and the strings read these. Keep them as they are.
+ * 2. Interface ("Art direction: Memphis"). Buttons, panels and text on top of
+ *    the camera view use these.
+ *
  * Dark mode is the default; light mode follows the device setting.
  * (The sun/moon switch arrives with the HUD in Phase 3.)
  */
 :root {
   color-scheme: dark light;
 
+  /* ---- 1. Camera view and strings (dark) ---- */
   --color-bg: #07070b; /* Night */
   --color-surface: #111119;
   --color-line: #24242f;
@@ -14,7 +22,6 @@
   --color-core: #fff8e7; /* white-hot string centre (dark mode only) */
   --color-record: #ff3b30;
 
-  /* String colours per instrument */
   --string-guitar: #ffc24b; /* Solar */
   --string-violin: #ff4f7b; /* Rose */
   --string-harp: #5ce1ff; /* Glacier */
@@ -25,6 +32,30 @@
   /* Camera darkened to about 35% */
   --camera-wash: rgb(7 7 11 / 0.65);
 
+  /* ---- 2. Interface: Memphis palette ---- */
+  --memphis-cobalt: #3d5afe;
+  --memphis-coral: #ff6b5b;
+  --memphis-sun: #ffc93c;
+  --memphis-mint: #22c3a6;
+  --memphis-lilac: #9b7bff;
+  --memphis-pink: #ff8fb8;
+  --memphis-ink: #1d1b3a;
+  --memphis-paper: #fff4e2;
+  --memphis-indigo: #15132b;
+
+  /* Interface roles (dark): deep indigo panels, paper text and outlines */
+  --ui-panel: var(--memphis-indigo);
+  --ui-button: var(--memphis-indigo);
+  --ui-text: var(--memphis-paper);
+  --ui-text-muted: #c9c1e6;
+  --ui-outline: var(--memphis-paper);
+  /* Text on accent-filled buttons is always ink */
+  --ui-on-accent: var(--memphis-ink);
+  /* Hard offset shadow under the main button */
+  --ui-shadow-strong: #000;
+  --ui-outline-width: 2.5px;
+  --ui-shadow-offset: 3px;
+
   --font-heading: 'Space Grotesk', system-ui, sans-serif;
   --font-ui: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -32,6 +63,7 @@
 
 @media (prefers-color-scheme: light) {
   :root {
+    /* ---- 1. Camera view and strings (light) ---- */
     --color-bg: #f6f5f1;
     --color-surface: #ffffff;
     --color-line: #dedcd5;
@@ -50,5 +82,13 @@
 
     /* Pale camera wash */
     --camera-wash: rgb(246 245 241 / 0.6);
+
+    /* ---- 2. Interface (light): paper panels, ink text and outlines ---- */
+    --ui-panel: var(--memphis-paper);
+    --ui-button: #ffffff;
+    --ui-text: var(--memphis-ink);
+    --ui-text-muted: #4d4970;
+    --ui-outline: var(--memphis-ink);
+    --ui-shadow-strong: var(--memphis-ink);
   }
 }

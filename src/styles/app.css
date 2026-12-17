@@ -1,5 +1,12 @@
 @import './tokens.css';
 
+/*
+ * Interface styles: Memphis art direction (docs/PLAN.md, "Art direction").
+ * Outlined, rounded controls with a hard offset shadow in an accent colour.
+ * The camera canvas, the hand-tracking overlay and the strings are drawn on
+ * the canvas and do not use these styles.
+ */
+
 *,
 *::before,
 *::after {
@@ -11,7 +18,7 @@ body {
   margin: 0;
   height: 100%;
   background: var(--color-bg);
-  color: var(--color-ink);
+  color: var(--ui-text);
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
 }
@@ -38,139 +45,287 @@ body {
   white-space: nowrap;
 }
 
+/* ---------- Top bar ---------- */
+
 .topbar {
   position: fixed;
-  top: max(12px, env(safe-area-inset-top));
+  top: max(14px, env(safe-area-inset-top));
   left: max(16px, env(safe-area-inset-left));
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   pointer-events: none;
 }
 
 .topbar img.logo {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: 40px;
+  height: 40px;
 }
 
 .topbar img.wordmark {
-  height: 30px;
+  height: 34px;
   width: auto;
 }
+
+/* ---------- Confetti (decorative, kept to the edges) ---------- */
+
+.confetti {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.confetti svg {
+  position: absolute;
+  overflow: visible;
+}
+
+/* Positions live here, not in style attributes: the security policy blocks inline styles. */
+.confetti .c1 {
+  left: 3%;
+  top: 14%;
+}
+
+.confetti .c2 {
+  left: 21%;
+  top: 13%;
+}
+
+.confetti .c3 {
+  left: 66%;
+  top: 11%;
+}
+
+.confetti .c4 {
+  left: 84%;
+  top: 12%;
+}
+
+.confetti .c5 {
+  right: 3%;
+  top: 18%;
+}
+
+.confetti .c6 {
+  left: 4%;
+  top: 48%;
+}
+
+.confetti .c7 {
+  left: 3%;
+  top: 76%;
+}
+
+.confetti .c8 {
+  right: 3%;
+  top: 52%;
+}
+
+/* ---------- Cards and panels ---------- */
 
 .card {
   position: fixed;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(420px, calc(100vw - 32px));
-  padding: 24px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 16px;
+  width: min(440px, calc(100vw - 32px));
+  padding: 28px 24px 24px;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  border: 3px solid var(--ui-outline);
+  border-radius: 20px;
+  box-shadow: 6px 6px 0 var(--memphis-mint);
   text-align: center;
 }
 
 .card h1 {
   font-family: var(--font-heading);
-  font-weight: 600;
-  font-size: 1.4rem;
-  margin: 0 0 8px;
+  font-weight: 700;
+  font-size: clamp(1.5rem, 4vw, 1.9rem);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  margin: 0 0 10px;
 }
 
 .card p {
-  color: var(--color-muted);
+  color: var(--ui-text-muted);
   line-height: 1.5;
-  margin: 0 0 16px;
+  margin: 0 0 20px;
 }
 
 .card .error {
-  color: var(--color-record);
+  color: var(--ui-text);
+  background: color-mix(in srgb, var(--memphis-coral) 22%, transparent);
+  border: 2px solid var(--memphis-coral);
+  border-radius: 12px;
+  padding: 8px 12px;
 }
 
+/* ---------- Buttons ---------- */
+
 button {
-  font: inherit;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 0.95rem;
   min-height: 44px;
   padding: 0 18px;
   border-radius: 999px;
-  border: 1px solid var(--color-line);
-  background: var(--color-surface);
-  color: var(--color-ink);
+  border: var(--ui-outline-width) solid var(--ui-outline);
+  background: var(--ui-button);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-offset) var(--ui-shadow-offset) 0 var(--shadow, var(--memphis-cobalt));
   cursor: pointer;
+  transition:
+    transform 80ms ease-out,
+    box-shadow 80ms ease-out;
 }
 
+button:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: calc(var(--ui-shadow-offset) + 1px) calc(var(--ui-shadow-offset) + 1px) 0 var(--shadow, var(--memphis-cobalt));
+}
+
+button:active:not(:disabled) {
+  transform: translate(var(--ui-shadow-offset), var(--ui-shadow-offset));
+  box-shadow: 0 0 0 var(--shadow, var(--memphis-cobalt));
+}
+
+/* Main call to action: coral fill, ink text, hard shadow. */
 button.primary {
-  background: var(--color-ink);
-  color: var(--color-bg);
-  border-color: var(--color-ink);
-  font-weight: 600;
+  --shadow: var(--ui-shadow-strong);
+  background: var(--memphis-coral);
+  color: var(--ui-on-accent);
+  border-color: var(--memphis-ink);
+  font-size: 1.05rem;
+  min-height: 48px;
+  padding: 0 26px;
+  box-shadow: 4px 4px 0 var(--shadow);
 }
 
 button:focus-visible {
-  outline: 2px solid var(--string-harp);
-  outline-offset: 2px;
+  outline: 3px solid var(--memphis-sun);
+  outline-offset: 3px;
 }
 
 button:disabled {
   opacity: 0.5;
   cursor: default;
+  box-shadow: none;
 }
 
+/* Toggle buttons that are on (e.g. recording) fill with coral. */
 button[aria-pressed='true'] {
-  border-color: var(--color-record);
-  color: var(--color-record);
+  --shadow: var(--ui-shadow-strong);
+  background: var(--memphis-coral);
+  color: var(--ui-on-accent);
+  border-color: var(--memphis-ink);
 }
+
+/* ---------- Dev panel ---------- */
 
 .dev-panel {
   position: fixed;
   right: max(12px, env(safe-area-inset-right));
   bottom: max(12px, env(safe-area-inset-bottom));
-  width: min(360px, calc(100vw - 24px));
-  padding: 12px;
+  width: min(380px, calc(100vw - 24px));
+  padding: 14px;
   display: grid;
-  gap: 8px;
-  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
+  gap: 10px;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  border: var(--ui-outline-width) solid var(--ui-outline);
+  border-radius: 16px;
+  box-shadow: 4px 4px 0 var(--memphis-lilac);
   font-size: 0.85rem;
 }
 
 .dev-panel h2 {
   margin: 0;
-  font-size: 0.75rem;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 0.8rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--color-muted);
 }
 
 .dev-panel .row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
+}
+
+.dev-panel .row button {
+  font-size: 0.85rem;
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+#record-button {
+  --shadow: var(--memphis-coral);
+}
+
+#load-button {
+  --shadow: var(--memphis-mint);
+}
+
+#stop-replay-button {
+  --shadow: var(--memphis-sun);
 }
 
 .dev-panel output {
   font-family: var(--font-mono);
+  font-weight: 500;
   font-size: 0.75rem;
-  color: var(--color-muted);
+  color: var(--ui-text-muted);
   min-height: 1.2em;
 }
 
+/* ---------- Debug readout ---------- */
+
 .debug-readout {
   position: fixed;
-  top: max(12px, env(safe-area-inset-top));
+  top: max(14px, env(safe-area-inset-top));
   right: max(12px, env(safe-area-inset-right));
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--color-surface) 80%, transparent);
-  border: 1px solid var(--color-line);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--ui-panel);
+  border: 2px solid var(--ui-outline);
+  box-shadow: 3px 3px 0 var(--memphis-cobalt);
   font-family: var(--font-mono);
+  font-weight: 500;
   font-size: 0.75rem;
-  color: var(--color-ink);
+  color: var(--ui-text);
   pointer-events: none;
+}
+
+/* Small screens: put the readout under the logo instead of beside it. */
+@media (max-width: 640px) {
+  .debug-readout {
+    top: calc(max(14px, env(safe-area-inset-top)) + 52px);
+    left: max(16px, env(safe-area-inset-left));
+    right: auto;
+    max-width: calc(100vw - 32px);
+    border-radius: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+  button:hover:not(:disabled),
+  button:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 [hidden] {
   display: none !important;
+}
+
+/* Small screens: the debug readout sits under the logo, so the top row of confetti moves down. */
+@media (max-width: 640px) {
+  .confetti .top-row {
+    margin-top: 48px;
+  }
 }
