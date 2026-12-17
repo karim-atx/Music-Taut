@@ -1,0 +1,127 @@
+/**
+ * The JSON file the landmark recorder writes and the replayer reads.
+ * Pure logic (no DOM), so it is unit-tested.
+ */
+import { LANDMARKS_PER_HAND, type HandFrame, type LandmarkFrame, type Point3, type SourceInfo } from '../tracking/types';
+
+export const RECORDING_FORMAT = 'taut-landmarks';
+export const RECORDING_VERSION = 1;
+
+export interface LandmarkRecording {
+  format: typeof RECORDING_FORMAT;
+  version: typeof RECORDING_VERSION;
+  /** When the recording started (ISO 8601, local time with offset). */
+  recordedAt: string;
+  /** Camera resolution, mirroring and frame rate at recording time. */
+  source: SourceInfo;
+  /** Frames in order; `t` is ms since the first frame of the recording. */
+  frames: LandmarkFrame[];
+}
+
+/** e.g. taut-recording-2026-12-17-0215.json (local time). */
+export function recordingFileName(date: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return (
+    `taut-recording-${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}` +
+    `-${p(date.getHours())}${p(date.getMinutes())}.json`
+  );
+}
+
+/** ISO 8601 timestamp in local time with the UTC offset, e.g. 2026-12-17T02:15:04+01:00. */
+export function localIsoString(date: Date): string {
+  const p = (n: number) => String(Math.floor(Math.abs(n))).padStart(2, '0');
+  const off = -date.getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  return (
+    `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}` +
+    `T${p(date.getHours())}:${p(date.getMinutes())}:${p(date.getSeconds())}` +
+    `${sign}${p(off / 60)}:${p(off % 60)}`
+  );
+}
+
+export class RecordingError extends Error {}
+
+function fail(msg: string): never {
+  throw new RecordingError(msg);
+}
+
+function isNum(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function parsePoints(v: unknown, where: string): Point3[] {
+  if (!Array.isArray(v) || v.length !== LANDMARKS_PER_HAND) {
+    fail(`${where}: expected ${LANDMARKS_PER_HAND} points`);
+  }
+  return v.map((p: unknown, i) => {
+    const q = p as Partial<Point3> | null;
+    if (!q || !isNum(q.x) || !isNum(q.y) || !isNum(q.z)) fail(`${where}[${i}]: not a point`);
+    return { x: q.x, y: q.y, z: q.z };
+  });
+}
+
+function parseHand(v: unknown, where: string): HandFrame {
+  const h = v as Partial<Record<keyof HandFrame, unknown>> | null;
+  if (!h || typeof h !== 'object') fail(`${where}: not a hand`);
+  const hd = h.handedness as { label?: unknown; score?: unknown } | undefined;
+  if (!hd || typeof hd.label !== 'string' || !isNum(hd.score)) fail(`${where}.handedness: missing label or score`);
+  return {
+    landmarks: parsePoints(h.landmarks, `${where}.landmarks`),
+    worldLandmarks: parsePoints(h.worldLandmarks, `${where}.worldLandmarks`),
+    handedness: { label: hd.label, score: hd.score },
+  };
+}
+
+/** Checks a parsed JSON value and returns a typed recording, or throws RecordingError. */
+export function parseRecording(json: unknown): LandmarkRecording {
+  const r = json as Record<string, unknown> | null;
+  if (!r || typeof r !== 'object') fail('Not a JSON object');
+  if (r.format !== RECORDING_FORMAT) fail('Not a Taut landmark recording');
+  if (r.version !== RECORDING_VERSION) fail(`Unsupported recording version ${String(r.version)}`);
+  if (typeof r.recordedAt !== 'string') fail('recordedAt missing');
+  const s = r.source as Partial<SourceInfo> | undefined;
+  if (!s || !isNum(s.width) || !isNum(s.height) || s.width <= 0 || s.height <= 0) {
+    fail('source.width and source.height must be positive numbers');
+  }
+  if (typeof s.mirrored !== 'boolean') fail('source.mirrored missing');
+  if (!Array.isArray(r.frames)) fail('frames missing');
+
+  let lastT = -Infinity;
+  const frames = r.frames.map((f: unknown, i): LandmarkFrame => {
+    const fr = f as Partial<Record<keyof LandmarkFrame, unknown>> | null;
+    if (!fr || !isNum(fr.t)) fail(`frames[${i}].t missing`);
+    if (fr.t < lastT) fail(`frames[${i}].t goes backwards`);
+    lastT = fr.t;
+    if (!Array.isArray(fr.hands)) fail(`frames[${i}].hands missing`);
+    const frame: LandmarkFrame = {
+      t: fr.t,
+      hands: fr.hands.map((h: unknown, j) => parseHand(h, `frames[${i}].hands[${j}]`)),
+    };
+    if (isNum(fr.detectionMs)) frame.detectionMs = fr.detectionMs;
+    return frame;
+  });
+
+  const source: SourceInfo = { width: s.width, height: s.height, mirrored: s.mirrored };
+  if (isNum(s.frameRate)) source.frameRate = s.frameRate;
+  return { format: RECORDING_FORMAT, version: RECORDING_VERSION, recordedAt: r.recordedAt, source, frames };
+}
+
+/**
+ * Index of the frame to show at `elapsedMs` into a replay: the last frame whose
+ * timestamp is not after `elapsedMs`. Returns -1 before the first frame.
+ */
+export function frameIndexAt(frames: readonly LandmarkFrame[], elapsedMs: number): number {
+  let lo = 0;
+  let hi = frames.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid]!.t <= elapsedMs) {
+      ans = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return ans;
+}

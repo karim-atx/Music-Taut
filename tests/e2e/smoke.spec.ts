@@ -1,0 +1,80 @@
+import { expect, test, type Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+
+const FIXTURE = fileURLToPath(new URL('../fixtures/synthetic-two-hands.json', import.meta.url));
+
+interface TautState {
+  mode: string;
+  hands: number;
+  source: { width: number; height: number; mirrored: boolean } | null;
+  fps: number;
+  replayFrameIndex: number;
+}
+
+function tautState(page: Page): Promise<TautState> {
+  return page.evaluate(() => (window as unknown as { __taut: { state(): TautState } }).__taut.state());
+}
+
+/** Fails the test if the page talks to any server other than the app's own. */
+function watchForeignRequests(page: Page, baseURL: string): string[] {
+  const origin = new URL(baseURL).origin;
+  const foreign: string[] = [];
+  page.on('request', (req) => {
+    const url = req.url();
+    if (/^(data|blob):/.test(url)) return;
+    if (new URL(url).origin !== origin) foreign.push(url);
+  });
+  return foreign;
+}
+
+test('home page loads with the start button and a strict content security policy', async ({ page }) => {
+  await page.goto('./');
+  await expect(page).toHaveTitle(/Taut/);
+  await expect(page.getByRole('button', { name: 'Start camera' })).toBeVisible();
+  // Dev tools are hidden without ?dev.
+  await expect(page.getByRole('complementary', { name: 'Developer tools' })).toBeHidden();
+  const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+  expect(policy).toContain("connect-src 'self'");
+  expect(policy).not.toContain('googleapis');
+});
+
+test('replays a landmark recording and draws both hands', async ({ page, baseURL }) => {
+  const foreign = watchForeignRequests(page, baseURL!);
+  await page.goto('./?dev');
+  await expect(page.getByRole('complementary', { name: 'Developer tools' })).toBeVisible();
+
+  await page.locator('#load-input').setInputFiles(FIXTURE);
+  await expect(page.locator('#dev-status')).toContainText('Replaying synthetic-two-hands.json: 15 frames');
+
+  await expect.poll(async () => (await tautState(page)).hands).toBe(2);
+  const s = await tautState(page);
+  expect(s.mode).toBe('replay');
+  // The replay uses the recording's own camera size and mirroring.
+  expect(s.source).toEqual({ width: 1280, height: 720, mirrored: true, frameRate: 30 });
+  await expect.poll(async () => (await tautState(page)).replayFrameIndex).toBeGreaterThan(3);
+  expect(foreign).toEqual([]);
+});
+
+test('starts the (fake) camera and runs hand tracking on it', async ({ page, baseURL }) => {
+  const foreign = watchForeignRequests(page, baseURL!);
+  const cspViolations: string[] = [];
+  page.on('console', (msg) => {
+    if (/Content Security Policy/i.test(msg.text())) cspViolations.push(msg.text());
+  });
+
+  await page.goto('./?dev');
+  await page.getByRole('button', { name: 'Start camera' }).click();
+
+  // Model + wasm load from this site, then detection runs once per camera frame.
+  await expect.poll(async () => (await tautState(page)).mode, { timeout: 45_000 }).toBe('live');
+  await expect.poll(async () => (await tautState(page)).fps, { timeout: 15_000 }).toBeGreaterThan(0);
+  const s = await tautState(page);
+  expect(s.source?.mirrored).toBe(true);
+  expect(s.source?.width).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: 'Record landmarks' })).toBeEnabled();
+  await expect(page.locator('#debug-readout')).toContainText(/LIVE · \d+ fps · detect \d+\.\d ms/);
+
+  expect(foreign).toEqual([]);
+  // Only the blocked MediaPipe usage logger may show up as a CSP report.
+  expect(cspViolations.filter((v) => !v.includes('odml.pa.googleapis.com'))).toEqual([]);
+});
