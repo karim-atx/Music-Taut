@@ -36,6 +36,12 @@ export interface TrackedHand {
   status: HandStatus;
   /** Landmarks to show now: detected (and smoothed), or predicted while coasting. */
   hand: HandFrame;
+  /**
+   * The same hand lightly smoothed (TRACKING.oneEuroContact), for the pinch,
+   * point and fist detectors: the shape of the fingers now, without the
+   * display smoothing's lag. Predicted (the same as `hand`) while coasting.
+   */
+  contact: HandFrame;
   /** 1 while tracked; falls linearly to 0 over the coasting window. */
   opacity: number;
   /** Time since the hand was last accepted, in ms (0 while tracked). */
@@ -79,6 +85,9 @@ interface Track {
   id: number;
   /** Last accepted (smoothed) hand. */
   last: HandFrame;
+  /** Last accepted hand, lightly smoothed. */
+  contact: HandFrame;
+  contactSmoother: HandSmoother;
   lastSeenMs: number;
   /** Image-space velocity per landmark, in normalised units per ms. */
   velocity: Point3[] | null;
@@ -207,6 +216,11 @@ export class HandPersistence {
       const track: Track = {
         id: this.nextId++,
         last: raw,
+        contact: raw,
+        contactSmoother: new HandSmoother(
+          () => TRACKING.oneEuroContact.image,
+          () => TRACKING.oneEuroContact.world,
+        ),
         lastSeenMs: nowMs,
         velocity: null,
         checker: new FrameChecker(this.opts.imageSize),
@@ -218,7 +232,10 @@ export class HandPersistence {
         missingSinceMs: 0,
       };
       if (this.opts.reject) track.checker.check(raw, nowMs);
-      if (this.opts.smooth) track.last = track.smoother.smooth(raw, nowMs);
+      if (this.opts.smooth) {
+        track.last = track.smoother.smooth(raw, nowMs);
+        track.contact = track.contactSmoother.smooth(raw, nowMs);
+      }
       this.tracks.push(track);
     });
     return this.view(nowMs);
@@ -227,27 +244,34 @@ export class HandPersistence {
   /**
    * The hands to show at `nowMs` (for example on every screen refresh):
    * accepted hands as they are, lost or rejected hands predicted and fading,
-   * and hands gone for longer than the coasting window removed.
+   * and hands gone for longer than the coasting window left out.
+   *
+   * It changes nothing: only `update` (a detection result) removes a track.
+   * Live, the screen runs ahead of the detection results by the detection
+   * time (40–100 ms), so a view that removed tracks made hands expire sooner
+   * live than in a replay of the same frames (recognition audit, parity).
    */
   view(nowMs: number): TrackedHand[] {
     const window = this.coastMs;
-    this.tracks = this.tracks.filter((t) => nowMs - t.lastSeenMs <= window);
+    const tracks = this.tracks.filter((t) => nowMs - t.lastSeenMs <= window);
     // A hand with no new result for this long counts as lost even before a frame says so.
     const overdueMs = this.intervalMs * 1.5 + 50;
-    return this.tracks.map((track) => {
+    return tracks.map((track) => {
       const since = Math.max(0, nowMs - track.lastSeenMs);
       if (!track.missing && since <= overdueMs) {
         // Still the latest accepted frame; the next one has not arrived yet.
-        return { id: track.id, status: 'tracked', hand: track.last, opacity: 1, sinceSeenMs: 0 };
+        return { id: track.id, status: 'tracked', hand: track.last, contact: track.contact, opacity: 1, sinceSeenMs: 0 };
       }
       // Fade from full opacity when the loss is noticed to zero at the end of the window.
       const fadeStart = track.missing ? track.missingSinceMs : track.lastSeenMs + overdueMs;
       const end = track.lastSeenMs + window;
       const opacity = end > fadeStart ? Math.min(1, Math.max(0, (end - nowMs) / (end - fadeStart))) : 0;
+      const predicted = this.predict(track, nowMs);
       return {
         id: track.id,
         status: 'coasting',
-        hand: this.predict(track, nowMs),
+        hand: predicted,
+        contact: predicted,
         opacity,
         sinceSeenMs: since,
       };
@@ -256,6 +280,7 @@ export class HandPersistence {
 
   private accept(track: Track, raw: HandFrame, nowMs: number): void {
     const hand = this.opts.smooth ? track.smoother.smooth(raw, nowMs) : raw;
+    track.contact = this.opts.smooth ? track.contactSmoother.smooth(raw, nowMs) : raw;
     const dt = nowMs - track.lastSeenMs;
     track.velocity =
       dt > 0 && dt <= this.opts.maxVelocityGapMs

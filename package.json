@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "eval:pinch": "vitest run --config scripts/vitest.config.ts eval-pinch",
+    "audit:pinch": "vitest run --config scripts/vitest.config.ts audit-pinch",
     "train:pinch": "vitest run --config scripts/vitest.config.ts train-pinch",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

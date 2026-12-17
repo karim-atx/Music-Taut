@@ -140,6 +140,8 @@ export class HandPinch {
   }
   /** Last signals per finger (for the dev view and the tests). */
   signals: Partial<Record<Finger, Signals>> = {};
+  /** The classifier's input on the last tracked frame (FEATURE_NAMES order), for the decision log; null with the 'score' detector. */
+  lastFeatures: Float64Array | null = null;
 
   constructor(opts: PinchOptions = {}) {
     const cfg = (this.cfg = opts.cfg ?? GESTURES.pinch);
@@ -163,7 +165,8 @@ export class HandPinch {
     const w = weightsFor(pose.facing, this.cfg);
     const pointing = this.point.update(hand, pose, aspect, t, this.finger === null);
     this.updateSpeed(hand, pose.scale * pose.size, aspect, t);
-    const learned = this.cfg.detector === 'model' ? fingerScores(predict(this.model, this.features.update(hand, pose, aspect, t))) : null;
+    this.lastFeatures = this.cfg.detector === 'model' ? this.features.update(hand, pose, aspect, t) : null;
+    const learned = this.lastFeatures ? fingerScores(predict(this.model, this.lastFeatures)) : null;
     for (const f of FINGERS) {
       const s = { ...staticSignals(hand, f, pose, aspect, this.cfg), motion: this.motion[f].update(gap(hand, f, pose, aspect), t) };
       this.signals[f] = s;
@@ -250,6 +253,19 @@ export class HandPinch {
   }
 }
 
+/** A hand as the pinch tracker gets it: display landmarks, and (optionally) the lightly smoothed contact landmarks. */
+export interface PinchInput {
+  id: number;
+  hand: HandFrame;
+  contact?: HandFrame;
+  status: HandStatus;
+}
+
+/** The landmarks the detectors read (GESTURES.pinch.input). */
+export function pinchInputHand(h: { hand: HandFrame; contact?: HandFrame }, cfg = GESTURES.pinch): HandFrame {
+  return cfg.input === 'contact' && h.contact ? h.contact : h.hand;
+}
+
 /** Pinch states for all hands, keyed by the hand's track id. A hand that is gone is dropped (its pinch released). */
 export class PinchTracker {
   private hands = new Map<number, HandPinch>();
@@ -262,7 +278,7 @@ export class PinchTracker {
     this.hands.clear();
   }
 
-  update(hands: readonly { id: number; hand: HandFrame; status: HandStatus }[], t: number, aspect = 16 / 9): Map<number, PinchState> {
+  update(hands: readonly PinchInput[], t: number, aspect = 16 / 9): Map<number, PinchState> {
     const out = new Map<number, PinchState>();
     const seen = new Set<number>();
     for (const h of hands) {
@@ -272,7 +288,7 @@ export class PinchTracker {
         p = new HandPinch(this.opts);
         this.hands.set(h.id, p);
       }
-      out.set(h.id, p.update(h.hand, h.status, t, aspect));
+      out.set(h.id, p.update(pinchInputHand(h, this.opts.cfg), h.status, t, aspect));
     }
     for (const id of [...this.hands.keys()]) if (!seen.has(id)) this.hands.delete(id);
     return out;

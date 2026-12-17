@@ -26,6 +26,19 @@ export const TRACKING = {
     image: { minCutoff: 0.5, beta: 12, dCutoff: 1 } as OneEuroParams,
     world: { minCutoff: 0.5, beta: 12, dCutoff: 1 } as OneEuroParams,
   },
+  /**
+   * Light smoothing for the pinch, point and fist detectors ("contact"
+   * landmarks). The display smoothing above settles slowly once a hand is
+   * still (0.5 Hz): after a thumb touches a finger, the smoothed gap took
+   * 133 ms (laptop) and 267 ms (phone) to settle, against 65 ms raw
+   * (recognition audit), so quick pinches in real play were read late or not
+   * at all. Contact features need the shape now, with only frame-to-frame
+   * noise removed.
+   */
+  oneEuroContact: {
+    image: { minCutoff: 2.5, beta: 20, dCutoff: 1 } as OneEuroParams,
+    world: { minCutoff: 2.5, beta: 20, dCutoff: 1 } as OneEuroParams,
+  },
 
   /**
    * Most hands the tracker looks for while several people are on camera (up

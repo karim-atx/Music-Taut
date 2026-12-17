@@ -18,6 +18,7 @@
 import type { LandmarkRecording } from '../../src/dev/recordingFormat';
 import { HandPoseTracker } from '../../src/gestures/handPose';
 import { PinchFeatureTracker } from '../../src/gestures/pinchFeatures';
+import { pinchInputHand } from '../../src/gestures/pinch';
 import { CLASSES, type PinchClass } from '../../src/gestures/pinchModel';
 import { gap } from '../../src/gestures/pinchScore';
 import { HandPersistence } from '../../src/tracking/coasting';
@@ -53,12 +54,13 @@ export function samples(rec: LandmarkRecording): Sample[] {
       let ft = feats.get(h.id);
       if (!ft) feats.set(h.id, (ft = new PinchFeatureTracker()));
       if (h.status !== 'tracked') continue;
-      const pose = p.update(h.hand, aspect);
+      const hand = pinchInputHand(h);
+      const pose = p.update(hand, aspect);
       if (!(pose.size > 0) || !(pose.scale > 0)) continue;
-      const x = ft.update(h.hand, pose, aspect, f.t);
+      const x = ft.update(hand, pose, aspect, f.t);
       const l = f.label;
       if (h !== act || !l) continue;
-      const g = l.finger ? gap(h.hand, l.finger, pose, aspect) : NaN;
+      const g = l.finger ? gap(hand, l.finger, pose, aspect) : NaN;
       rows.push({ x, t: f.t, step: l.step, kind: l.kind, finger: l.finger, where: l.far ? 'far' : (l.orientation ?? 'none'), g });
     }
     for (const id of [...poses.keys()]) if (!hands.some((h) => h.id === id)) (poses.delete(id), feats.delete(id));

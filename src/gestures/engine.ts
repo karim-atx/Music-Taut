@@ -104,6 +104,11 @@ export class PlayEngine {
     return this.pinches.get(handId)?.signals ?? {};
   }
 
+  /** The classifier's input features of one hand on its last tracked frame (decision log), or null. */
+  pinchFeatures(handId: number): Float64Array | null {
+    return this.pinches.get(handId)?.lastFeatures ?? null;
+  }
+
   /** People on camera right now. */
   get persons(): readonly Person[] {
     return this.people.list;
@@ -135,7 +140,7 @@ export class PlayEngine {
 
     // 1. Pinches for every hand in view.
     const pinch = this.pinches.update(
-      input.hands.map((h) => ({ id: h.id, hand: h.hand, status: h.status })),
+      input.hands.map((h) => ({ id: h.id, hand: h.hand, contact: h.contact, status: h.status })),
       t,
       size.width / size.height,
     );

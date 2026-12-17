@@ -34,7 +34,7 @@ export interface DetectorState {
   pointing?: boolean;
 }
 export interface Detector {
-  update(hands: readonly { id: number; hand: HandFrame; status: HandStatus }[], t: number, aspect: number): Map<number, DetectorState>;
+  update(hands: readonly { id: number; hand: HandFrame; contact?: HandFrame; status: HandStatus }[], t: number, aspect: number): Map<number, DetectorState>;
 }
 
 export interface Cell {
@@ -81,7 +81,7 @@ export function replay(rec: LandmarkRecording, detector: Detector, frames: reado
   return frames.map((f) => {
     const hands = hp.update(f.hands, f.t);
     const states = detector.update(
-      hands.map((h) => ({ id: h.id, hand: h.hand, status: h.status })),
+      hands.map((h) => ({ id: h.id, hand: h.hand, contact: h.contact, status: h.status })),
       f.t,
       aspect,
     );

@@ -19,6 +19,12 @@ export const GESTURES = {
      * 'score' (the hand-tuned score below). Both use the temporal rules.
      */
     detector: 'model' as 'model' | 'score',
+    /**
+     * Which landmarks the detectors read: 'contact' (lightly smoothed, no lag
+     * at the moment of contact) or 'display' (the smoothed landmarks drawn on
+     * screen). See TRACKING.oneEuroContact.
+     */
+    input: 'contact' as 'contact' | 'display',
     /** Levels for the classifier's probabilities (the score's levels are `on`, `off`, `margin`). */
     model: { on: 0.6, off: 0.3, margin: 0.2, weakFingerSlack: 0 },
     /** The chosen finger must stay the same for this many processed frames and this long, whichever is longer. */
