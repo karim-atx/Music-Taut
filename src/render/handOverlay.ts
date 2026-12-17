@@ -14,9 +14,12 @@ interface Pt {
 }
 
 /** Hands sorted left to right on screen, so "Hand A" is the one on the left. */
-export function orderHandsOnScreen(hands: readonly HandFrame[], view: ViewTransform): { hand: HandFrame; pts: Pt[] }[] {
+export function orderHandsOnScreen(
+  hands: readonly HandFrame[],
+  view: ViewTransform,
+): { hand: HandFrame; pts: Pt[]; index: number }[] {
   return hands
-    .map((hand) => ({ hand, pts: hand.landmarks.map((p) => toCanvas(p, view)) }))
+    .map((hand, index) => ({ hand, index, pts: hand.landmarks.map((p) => toCanvas(p, view)) }))
     .sort((a, b) => (a.pts[0]?.x ?? 0) - (b.pts[0]?.x ?? 0));
 }
 
@@ -47,24 +50,27 @@ export function drawHandOverlay(
   view: ViewTransform,
   theme: CanvasTheme,
   dpr: number,
+  /** Per-hand opacity (same order as `hands`), 0..1. Coasting hands fade out. */
+  opacities?: readonly number[],
 ): void {
   const ordered = orderHandsOnScreen(hands, view);
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  ordered.forEach(({ hand, pts }, i) => {
+  ordered.forEach(({ hand, pts, index }, i) => {
+    const a = opacities?.[index] ?? 1;
     // Palm lines (muted) and finger lines (ink).
     ctx.strokeStyle = theme.muted;
-    ctx.globalAlpha = 0.8;
+    ctx.globalAlpha = 0.8 * a;
     ctx.lineWidth = 1.25 * dpr;
     line(ctx, pts, PALM_CONNECTIONS);
     ctx.strokeStyle = theme.ink;
-    ctx.globalAlpha = 0.7;
+    ctx.globalAlpha = 0.7 * a;
     line(ctx, pts, FINGER_CONNECTIONS);
 
-    // Joints.
-    ctx.globalAlpha = 1;
+    // Joints, rings, brackets and label.
+    ctx.globalAlpha = a;
     ctx.fillStyle = theme.ink;
     for (const p of pts) {
       ctx.beginPath();

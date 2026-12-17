@@ -14,7 +14,7 @@
   color-scheme: dark light;
 
   /* ---- 1. Camera view and strings (dark) ---- */
-  --color-bg: #07070b; /* Night */
+  --color-bg: #15132b; /* deep indigo (Memphis), behind the camera image */
   --color-surface: #111119;
   --color-line: #24242f;
   --color-ink: #f4f2ec;
@@ -29,8 +29,8 @@
   --string-bass: #3df0a0; /* Jade */
   --string-sitar: #ff7a3d; /* Ember */
 
-  /* Camera darkened to about 35% */
-  --camera-wash: rgb(7 7 11 / 0.65);
+  /* Camera darkened to about 35%, tinted towards the indigo background */
+  --camera-wash: rgb(21 19 43 / 0.65);
 
   /* ---- 2. Interface: Memphis palette ---- */
   --memphis-cobalt: #3d5afe;
@@ -64,7 +64,7 @@
 @media (prefers-color-scheme: light) {
   :root {
     /* ---- 1. Camera view and strings (light) ---- */
-    --color-bg: #f6f5f1;
+    --color-bg: #fff4e2; /* Paper (Memphis), behind the camera image */
     --color-surface: #ffffff;
     --color-line: #dedcd5;
     --color-ink: #16161d;
@@ -80,8 +80,8 @@
     --string-bass: #00a36a;
     --string-sitar: #e0561a;
 
-    /* Pale camera wash */
-    --camera-wash: rgb(246 245 241 / 0.6);
+    /* Pale camera wash, tinted towards Paper */
+    --camera-wash: rgb(255 244 226 / 0.6);
 
     /* ---- 2. Interface (light): paper panels, ink text and outlines ---- */
     --ui-panel: var(--memphis-paper);
