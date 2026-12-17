@@ -272,6 +272,35 @@ button[aria-pressed='true'] {
   --shadow: var(--memphis-sun);
 }
 
+.dev-panel .sliders {
+  margin: 0;
+  padding: 6px 10px;
+  border: 2px solid var(--ui-outline);
+  border-radius: 12px;
+}
+
+.dev-panel .sliders summary {
+  cursor: pointer;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+
+.dev-panel .sliders .slider {
+  margin-top: 6px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 8px;
+  font-size: 0.8rem;
+}
+
+.dev-panel .sliders input[type='range'] {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: var(--memphis-cobalt);
+}
+
 .dev-panel output {
   font-family: var(--font-mono);
   font-weight: 500;
@@ -280,16 +309,26 @@ button[aria-pressed='true'] {
   min-height: 1.2em;
 }
 
-/* ---------- "Move your hand back a little" hint ---------- */
+/* ---------- Hints ("Move your hand back a little", "Your camera is slowing down") ---------- */
 
-.hint {
+.hints {
   position: fixed;
   left: 50%;
   top: calc(max(14px, env(safe-area-inset-top)) + 58px);
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.hint {
   margin: 0;
   padding: 10px 20px;
-  max-width: calc(100vw - 32px);
   background: var(--memphis-sun);
   color: var(--memphis-ink);
   border: var(--ui-outline-width) solid var(--memphis-ink);
@@ -299,24 +338,33 @@ button[aria-pressed='true'] {
   font-weight: 700;
   font-size: 1rem;
   text-align: center;
-  pointer-events: none;
-  z-index: 2;
   animation: hint-in 180ms ease-out;
+}
+
+.hint[hidden] {
+  display: none;
+}
+
+#camera-fps-hint {
+  background: var(--memphis-mint);
+  box-shadow: 4px 4px 0 var(--memphis-lilac);
 }
 
 @keyframes hint-in {
   from {
     opacity: 0;
-    transform: translate(-50%, -6px);
+    transform: translateY(-6px);
   }
 }
 
 @media (max-width: 640px) {
-  .hint {
+  .hints {
     /* Below the logo and the two-line debug readout. */
     top: calc(max(14px, env(safe-area-inset-top)) + 140px);
+  }
+  .hint {
     font-size: 0.95rem;
-    white-space: nowrap;
+    border-radius: 22px;
   }
 }
 

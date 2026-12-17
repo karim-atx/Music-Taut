@@ -113,16 +113,19 @@ describe('formatDebug', () => {
         lagMs: 26,
         drawMs: 3.21,
         hands: 2,
+        rejected: 3,
         source: '1280×720 @30 mirrored',
         delegate: 'GPU',
         thread: 'worker',
       }),
-    ).toBe('LIVE · 30 fps · cam 30 fps · detect 21.4 ms · lag 26.0 ms · draw 3.2 ms · hands 2 · 1280×720 @30 mirrored · GPU worker');
+    ).toBe(
+      'LIVE · cam 30 fps · processed 30 fps · detect 21.4 ms · lag 26.0 ms · render 3.2 ms · hands 2 · rejected 3 · 1280×720 @30 mirrored · GPU worker',
+    );
   });
 
   it('leaves out what it does not know', () => {
     expect(formatDebug({ mode: 'idle', fps: 0, detectionMs: null, drawMs: null, hands: 0 })).toBe(
-      'IDLE · 0 fps · detect – · draw – · hands 0',
+      'IDLE · processed 0 fps · detect – · render – · hands 0',
     );
   });
 });

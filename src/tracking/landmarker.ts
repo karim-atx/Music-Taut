@@ -5,21 +5,13 @@
  */
 import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Delegate } from './workerProtocol';
+import { TRACKING } from './config';
 import type { HandFrame } from './types';
 
 const base = import.meta.env.BASE_URL;
 
-/**
- * Confidence thresholds (MediaPipe default 0.5 each). Lower values keep hands
- * that are close to the camera, partly cut off or blurred by fast motion.
- * Below ~0.3 false hands start to appear; the fake-camera e2e test checks
- * that a scene with no hands still gives none.
- */
-export const HAND_CONFIDENCE = {
-  minHandDetectionConfidence: 0.35,
-  minHandPresenceConfidence: 0.35,
-  minTrackingConfidence: 0.35,
-} as const;
+/** Confidence thresholds: see TRACKING.confidence in config.ts. */
+export const HAND_CONFIDENCE = TRACKING.confidence;
 
 /**
  * `useModule`: the worker is an ES module worker, where MediaPipe loads its

@@ -107,16 +107,19 @@ export class FrameStats {
 
 export interface DebugInfo {
   mode: string;
-  /** Hand tracking results per second. */
+  /** Processed frames per second: frames that got a hand tracking result. */
   fps: number;
-  /** Camera frames per second (live only). */
+  /** Camera frames per second, counted with requestVideoFrameCallback (live only). */
   cameraFps?: number;
+  /** Hand frames rejected as bad since start. */
+  rejected?: number;
   detectionMs: number | null;
   lagMs?: number | null;
   drawMs?: number | null;
   hands: number;
   /** Hands shown that are coasting (briefly lost, predicted). */
   coasting?: number;
+  /** Image size and frame rate: what the camera reports (live) or the recording's source (replay). */
   source?: string;
   delegate?: string;
   /** Where detection runs: 'worker' or 'main'. */
@@ -127,18 +130,24 @@ const ms = (v: number | null) => (v === null ? '–' : `${v.toFixed(1)} ms`);
 
 /**
  * One line, e.g.
- * `LIVE · 30 fps · cam 30 fps · detect 21.4 ms · lag 26.0 ms · draw 3.2 ms · hands 2 · 1280×720 @30 mirrored · GPU worker`
+ * `LIVE · cam 30 fps · processed 30 fps · detect 21.4 ms · lag 26.0 ms · render 3.2 ms · hands 2 · rejected 0 · 1280×720 @30 mirrored · GPU worker`
+ *
+ * - cam: new camera frames per second.
+ * - processed: frames that got a hand tracking result per second.
+ * - detect: time MediaPipe takes per frame; lag: camera frame to hands ready.
+ * - render: time to draw one screen frame.
  */
 export function formatDebug(info: DebugInfo): string {
   const where = [info.delegate, info.thread].filter(Boolean).join(' ');
   return [
     `${info.mode.toUpperCase()}`,
-    `${info.fps} fps`,
     info.cameraFps !== undefined ? `cam ${info.cameraFps} fps` : '',
+    `processed ${info.fps} fps`,
     `detect ${ms(info.detectionMs)}`,
     info.lagMs !== undefined ? `lag ${ms(info.lagMs)}` : '',
-    info.drawMs !== undefined ? `draw ${ms(info.drawMs)}` : '',
+    info.drawMs !== undefined ? `render ${ms(info.drawMs)}` : '',
     info.coasting ? `hands ${info.hands} (${info.coasting} coasting)` : `hands ${info.hands}`,
+    info.rejected !== undefined ? `rejected ${info.rejected}` : '',
     info.source,
     where,
   ]

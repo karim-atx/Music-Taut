@@ -71,6 +71,8 @@ async function createWorkerTracker(): Promise<Tracker> {
   });
 
   let nextId = 1;
+  let useVideoFrame = typeof VideoFrame === 'function';
+  let sentVideoFrame = false;
   let pending: { id: number; resolve: (r: DetectResult) => void; reject: (e: Error) => void } | null = null;
   worker.onmessage = (e: MessageEvent<FromWorker>) => {
     const msg = e.data;
@@ -78,7 +80,14 @@ async function createWorkerTracker(): Promise<Tracker> {
     const p = pending;
     pending = null;
     if (msg.type === 'result') p.resolve({ hands: msg.hands, detectionMs: msg.detectionMs });
-    else if (msg.type === 'error') p.reject(new Error(msg.message));
+    else if (msg.type === 'error') {
+      // Some browsers cannot read a VideoFrame in the worker: use ImageBitmap from now on.
+      if (sentVideoFrame && useVideoFrame) {
+        useVideoFrame = false;
+        console.warn('Detection worker could not use VideoFrame; using ImageBitmap.', msg.message);
+      }
+      p.reject(new Error(msg.message));
+    }
   };
 
   return {
@@ -92,11 +101,17 @@ async function createWorkerTracker(): Promise<Tracker> {
       const id = nextId++;
       const result = new Promise<DetectResult>((resolve, reject) => (pending = { id, resolve, reject }));
       try {
-        // Copies the current camera frame (on the GPU where possible) and hands it to the worker.
-        const image = await createImageBitmap(video);
+        // Hands the newest camera frame to the worker. A VideoFrame wraps the
+        // camera's own buffer (no pixel copy); ImageBitmap is the fallback.
+        const image = useVideoFrame ? new VideoFrame(video, { timestamp: Math.round(timestampMs * 1000) }) : await createImageBitmap(video);
+        sentVideoFrame = !(image instanceof ImageBitmap);
         send({ type: 'frame', id, image, timestampMs }, [image]);
       } catch (err) {
         pending = null;
+        if (useVideoFrame) {
+          useVideoFrame = false;
+          console.warn('VideoFrame unavailable for detection; using ImageBitmap.', err);
+        }
         throw err;
       }
       return result;

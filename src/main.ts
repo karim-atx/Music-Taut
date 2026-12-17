@@ -11,6 +11,8 @@ import { CameraError, onEachVideoFrame, startCamera, type CameraSession } from '
 import { AdaptiveResolution } from './camera/adaptiveResolution';
 import { HandPersistence } from './tracking/coasting';
 import { DistanceHint } from './tracking/distanceHint';
+import { CameraFpsHint } from './tracking/cameraFpsHint';
+import { TRACKING } from './tracking/config';
 import { FrameStats, formatDebug } from './dev/debugOverlay';
 import { LandmarkRecorder, downloadRecording } from './dev/recorder';
 import { Replayer, loadRecordingFile } from './dev/replayer';
@@ -40,6 +42,7 @@ const loadInput = $<HTMLInputElement>('load-input');
 const stopReplayButton = $<HTMLButtonElement>('stop-replay-button');
 const devStatus = $<HTMLOutputElement>('dev-status');
 const distanceHintEl = $<HTMLElement>('distance-hint');
+const cameraFpsHintEl = $<HTMLElement>('camera-fps-hint');
 
 type Mode = 'idle' | 'starting' | 'live' | 'replay';
 
@@ -58,16 +61,19 @@ const state = {
 };
 
 const stats = new FrameStats();
-/** Keeps briefly lost hands on screen for up to 200 ms (see tracking/coasting.ts). */
-const persistence = new HandPersistence();
+/** Hand identity, bad-frame rejection, smoothing and coasting (see tracking/coasting.ts). */
+const persistence = new HandPersistence({
+  imageSize: () => ({ width: state.source?.width ?? 1280, height: state.source?.height ?? 720 }),
+});
 const distanceHint = new DistanceHint();
+const cameraFpsHint = new CameraFpsHint();
 let adaptive = new AdaptiveResolution();
 
 /** Feeds one detection result (live or replayed) to coasting and the distance hint. */
 function onHands(hands: HandFrame[], nowMs: number): void {
   state.hands = hands;
   persistence.update(hands, nowMs);
-  distanceHintEl.hidden = !distanceHint.update(hands, nowMs);
+  distanceHintEl.hidden = !distanceHint.update(hands, nowMs, persistence.justLost);
 }
 
 function resetHands(): void {
@@ -75,6 +81,8 @@ function resetHands(): void {
   persistence.reset();
   distanceHint.reset();
   distanceHintEl.hidden = true;
+  cameraFpsHint.reset();
+  cameraFpsHintEl.hidden = true;
 }
 const recorder = new LandmarkRecorder();
 const videoLayer = new VideoLayer();
@@ -123,6 +131,7 @@ function draw(now: number): void {
     shown.map((h) => h.opacity),
   );
   stats.addDraw(performance.now() - t0);
+  if (state.mode === 'live') cameraFpsHintEl.hidden = !cameraFpsHint.update(now);
   updateDebug(now);
   requestAnimationFrame(draw);
 }
@@ -140,8 +149,14 @@ function updateDebug(now: number): void {
     drawMs: stats.drawMs,
     hands: state.shown,
     coasting: state.coasting,
+    rejected: persistence.rejectedFrames,
   };
   if (s) info.source = `${s.width}×${s.height}${s.frameRate ? ` @${Math.round(s.frameRate)}` : ''}${s.mirrored ? ' mirrored' : ''}`;
+  if (state.mode === 'live' && state.camera) {
+    // What the camera says it is doing right now (track.getSettings()).
+    const cs = state.camera.settings();
+    info.source = `${cs.width ?? '?'}×${cs.height ?? '?'}${cs.frameRate ? ` @${Math.round(cs.frameRate)}` : ''} mirrored`;
+  }
   if (state.mode === 'live') {
     info.cameraFps = stats.cameraFps;
     info.lagMs = stats.lagMs;
@@ -209,6 +224,7 @@ function enterLive(): void {
   state.stopFrameLoop = onEachVideoFrame(video, (now) => {
     if (state.mode !== 'live') return;
     stats.addCameraFrame(now);
+    cameraFpsHint.frame(now);
     videoLayer.markDirty();
     // One frame at a time: while the tracker is busy, newer camera frames are
     // skipped rather than queued, so the hands shown are never stale.
@@ -247,6 +263,25 @@ startButton.addEventListener('click', () => void startLive());
 if (devMode) {
   devPanel.hidden = false;
   debugReadout.hidden = false;
+  setUpFilterSliders();
+}
+
+/** Dev panel sliders for the One Euro filter; they change TRACKING.oneEuro live. */
+function setUpFilterSliders(): void {
+  for (const input of devPanel.querySelectorAll<HTMLInputElement>('input[data-param]')) {
+    const [space, key] = (input.dataset.param ?? '').split('.') as ['image' | 'world', 'minCutoff' | 'beta'];
+    const out = devPanel.querySelector<HTMLOutputElement>(`output[data-for="${input.dataset.param}"]`);
+    const show = () => {
+      if (out) out.value = String(TRACKING.oneEuro[space][key]);
+    };
+    input.value = String(TRACKING.oneEuro[space][key]);
+    show();
+    input.addEventListener('input', () => {
+      // Replace the object so every filter reads the new value on its next frame.
+      TRACKING.oneEuro[space] = { ...TRACKING.oneEuro[space], [key]: Number(input.value) };
+      show();
+    });
+  }
 }
 
 // D shows or hides the debug readout (fps, detect time, GPU/CPU, worker/main) on any build.
@@ -325,6 +360,10 @@ if (devMode) {
       detectedHands: state.hands.length,
       coasting: state.coasting,
       distanceHint: !distanceHintEl.hidden,
+      cameraFpsHint: !cameraFpsHintEl.hidden,
+      rejected: persistence.rejectedFrames,
+      cameraSettings: state.camera?.settings() ?? null,
+      oneEuro: TRACKING.oneEuro,
       readout: !debugReadout.hidden,
       source: state.source,
       fps: stats.fps,

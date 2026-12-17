@@ -1,20 +1,28 @@
 /**
- * Hand persistence ("coasting"). Pure logic: no DOM, camera or canvas.
+ * Hand persistence: identity, bad-frame rejection, smoothing and coasting.
+ * Pure logic: no DOM, camera or canvas.
  *
- * MediaPipe sometimes loses a hand for a frame or two: when it is close to the
- * camera, partly out of frame, or moving fast. Instead of dropping it at once,
- * a lost hand keeps being shown for up to `coastMs`, moved along its last
- * velocity and fading out. If it is detected again in that time, it picks up
- * where it left off with the same id.
+ * For each detection result:
+ * 1. Hands are matched to the hands already on screen by wrist position
+ *    (PLAN.md, Frame pipeline, step 2), never by MediaPipe's left/right label.
+ *    The assignment with the smallest total distance wins, so two hands
+ *    cannot swap identity just because MediaPipe listed them the other way.
+ * 2. Each matched hand is checked (frameCheck.ts). A bad frame is not shown
+ *    and not fed to the filter; the hand coasts instead.
+ * 3. Good frames are smoothed with the One Euro filter (oneEuro.ts).
+ * 4. A hand that is lost (or whose frame was rejected) keeps being shown for
+ *    a short time ("coasting"), moved along its last velocity and fading out.
+ *    The window is 3 processed frames or 200 ms, whichever is longer, capped
+ *    at 400 ms (config.ts).
  *
  * Contract for gestures (Phase 1), see `canStartGesture` and `holdsGesture`:
  * - A coasting hand is uncertain: no new pinch or pluck may start from it.
  * - An existing pinch is not released while the hand coasts; only when the
- *   hand is really gone (removed from the list after `coastMs`).
- *
- * Hands are matched between frames by wrist position (PLAN.md, Frame pipeline,
- * step 2), never by MediaPipe's left/right label.
+ *   hand is really gone (removed from the list).
  */
+import { TRACKING, coastWindowMs } from './config';
+import { FrameChecker } from './frameCheck';
+import { HandSmoother } from './oneEuro';
 import { LM, type HandFrame, type Point3 } from './types';
 
 export type HandStatus = 'tracked' | 'coasting';
@@ -23,30 +31,38 @@ export interface TrackedHand {
   /** Stable id for as long as the hand is tracked or coasting. */
   id: number;
   status: HandStatus;
-  /** Landmarks to show now: detected, or predicted while coasting. */
+  /** Landmarks to show now: detected (and smoothed), or predicted while coasting. */
   hand: HandFrame;
   /** 1 while tracked; falls linearly to 0 over the coasting window. */
   opacity: number;
-  /** Time since the hand was last detected, in ms (0 while tracked). */
+  /** Time since the hand was last accepted, in ms (0 while tracked). */
   sinceSeenMs: number;
 }
 
-export interface CoastingOptions {
-  /** How long a lost hand keeps being shown, in ms. */
-  coastMs: number;
+export interface PersistenceOptions {
+  /** Fixed coasting window in ms. Omit to use config.ts (3 frames or 200 ms, max 400 ms). */
+  coastMs?: number;
   /** Largest wrist move between two frames that still counts as the same hand (normalised image units). */
   maxMatchDistance: number;
-  /** Velocities are only trusted between detections closer than this, in ms. */
+  /** Velocities are only trusted between accepted frames closer than this, in ms. */
   maxVelocityGapMs: number;
+  /** Reject bad frames (frameCheck.ts). */
+  reject: boolean;
+  /** Smooth landmarks with the One Euro filter. */
+  smooth: boolean;
+  /** Camera image size in pixels, for the jump check. */
+  imageSize: () => { width: number; height: number };
 }
 
-export const DEFAULT_COASTING: CoastingOptions = {
-  coastMs: 200,
+export const DEFAULT_PERSISTENCE: PersistenceOptions = {
   maxMatchDistance: 0.3,
-  maxVelocityGapMs: 250,
+  maxVelocityGapMs: 450,
+  reject: true,
+  smooth: true,
+  imageSize: () => ({ width: 1280, height: 720 }),
 };
 
-/** A new pinch or pluck may only start from a hand detected in this frame. */
+/** A new pinch or pluck may only start from a hand detected (and accepted) in this frame. */
 export function canStartGesture(h: TrackedHand): boolean {
   return h.status === 'tracked';
 }
@@ -58,10 +74,17 @@ export function holdsGesture(h: TrackedHand | undefined): boolean {
 
 interface Track {
   id: number;
+  /** Last accepted (smoothed) hand. */
   last: HandFrame;
   lastSeenMs: number;
   /** Image-space velocity per landmark, in normalised units per ms. */
   velocity: Point3[] | null;
+  checker: FrameChecker;
+  smoother: HandSmoother;
+  /** True if the last update rejected or missed this hand. */
+  missing: boolean;
+  /** When the hand was found missing (or rejected), in ms. */
+  missingSinceMs: number;
 }
 
 function wristDistance(a: HandFrame, b: HandFrame): number {
@@ -71,17 +94,74 @@ function wristDistance(a: HandFrame, b: HandFrame): number {
   return Math.hypot(p.x - q.x, p.y - q.y);
 }
 
+/** All one-to-one pairings of tracks and hands (small n: at most 2 hands). */
+function bestAssignment(cost: number[][], maxCost: number): [number, number][] {
+  const nT = cost.length;
+  const nH = cost[0]?.length ?? 0;
+  let best: [number, number][] = [];
+  let bestScore = -Infinity;
+  const used = new Set<number>();
+  const pairs: [number, number][] = [];
+  const walk = (t: number, total: number) => {
+    if (t === nT) {
+      // Prefer more matches, then the smallest total distance.
+      const score = pairs.length * 1e6 - total;
+      if (score > bestScore) {
+        bestScore = score;
+        best = [...pairs];
+      }
+      return;
+    }
+    walk(t + 1, total); // track t unmatched
+    for (let h = 0; h < nH; h++) {
+      const c = cost[t]![h]!;
+      if (used.has(h) || c > maxCost) continue;
+      used.add(h);
+      pairs.push([t, h]);
+      walk(t + 1, total + c);
+      pairs.pop();
+      used.delete(h);
+    }
+  };
+  walk(0, 0);
+  return best;
+}
+
 export class HandPersistence {
   private tracks: Track[] = [];
   private nextId = 1;
-  private readonly opts: CoastingOptions;
+  private readonly opts: PersistenceOptions;
+  private lastUpdateMs: number | null = null;
+  /** Running mean time between processed frames, in ms. */
+  private intervalMs = 33;
+  private rejected = 0;
+  private lostNow: HandFrame[] = [];
 
-  constructor(options: Partial<CoastingOptions> = {}) {
-    this.opts = { ...DEFAULT_COASTING, ...options };
+  constructor(options: Partial<PersistenceOptions> = {}) {
+    this.opts = { ...DEFAULT_PERSISTENCE, ...options };
   }
 
   reset(): void {
     this.tracks = [];
+    this.lastUpdateMs = null;
+    this.intervalMs = 33;
+    this.rejected = 0;
+    this.lostNow = [];
+  }
+
+  /** Frames rejected as bad since the last reset (one per hand per frame). */
+  get rejectedFrames(): number {
+    return this.rejected;
+  }
+
+  /** Hands that were tracked before the last update and are missing (or rejected) now. */
+  get justLost(): readonly HandFrame[] {
+    return this.lostNow;
+  }
+
+  /** Current coasting window in ms. */
+  get coastMs(): number {
+    return this.opts.coastMs ?? coastWindowMs(this.intervalMs);
   }
 
   /**
@@ -89,68 +169,114 @@ export class HandPersistence {
    * taken at `nowMs`. Returns the hands to show at that moment.
    */
   update(hands: readonly HandFrame[], nowMs: number): TrackedHand[] {
-    // A hand lost for longer than the coasting window is gone for good.
-    this.tracks = this.tracks.filter((t) => nowMs - t.lastSeenMs <= this.opts.coastMs);
-    // Greedy matching: closest wrist pairs first.
-    const pairs: { t: number; h: number; d: number }[] = [];
-    this.tracks.forEach((track, t) =>
-      hands.forEach((hand, h) => {
-        const d = wristDistance(this.predict(track, nowMs), hand);
-        if (d <= this.opts.maxMatchDistance) pairs.push({ t, h, d });
-      }),
-    );
-    pairs.sort((a, b) => a.d - b.d);
-    const usedTracks = new Set<number>();
-    const usedHands = new Set<number>();
-    for (const { t, h } of pairs) {
-      if (usedTracks.has(t) || usedHands.has(h)) continue;
-      usedTracks.add(t);
-      usedHands.add(h);
-      const track = this.tracks[t]!;
-      const hand = hands[h]!;
-      const dt = nowMs - track.lastSeenMs;
-      track.velocity =
-        dt > 0 && dt <= this.opts.maxVelocityGapMs
-          ? hand.landmarks.map((p, i) => {
-              const q = track.last.landmarks[i] ?? p;
-              return { x: (p.x - q.x) / dt, y: (p.y - q.y) / dt, z: (p.z - q.z) / dt };
-            })
-          : null;
-      track.last = hand;
-      track.lastSeenMs = nowMs;
+    if (this.lastUpdateMs !== null) {
+      const dt = nowMs - this.lastUpdateMs;
+      if (dt > 0 && dt < 1000) this.intervalMs += 0.2 * (dt - this.intervalMs);
     }
-    hands.forEach((hand, h) => {
-      if (!usedHands.has(h)) this.tracks.push({ id: this.nextId++, last: hand, lastSeenMs: nowMs, velocity: null });
+    this.lastUpdateMs = nowMs;
+
+    // A hand lost for longer than the coasting window is gone for good.
+    this.tracks = this.tracks.filter((t) => nowMs - t.lastSeenMs <= this.coastMs);
+
+    const cost = this.tracks.map((t) => hands.map((h) => wristDistance(this.predict(t, nowMs), h)));
+    const pairs = bestAssignment(cost, this.opts.maxMatchDistance);
+    const matchedTracks = new Set<number>();
+    const matchedHands = new Set<number>();
+    this.lostNow = [];
+
+    for (const [ti, hi] of pairs) {
+      matchedTracks.add(ti);
+      matchedHands.add(hi);
+      const track = this.tracks[ti]!;
+      const raw = hands[hi]!;
+      if (this.opts.reject && !track.checker.check(raw, nowMs).ok) {
+        this.rejected++;
+        this.markMissing(track, nowMs);
+        continue;
+      }
+      this.accept(track, raw, nowMs);
+    }
+    this.tracks.forEach((track, ti) => {
+      if (!matchedTracks.has(ti)) this.markMissing(track, nowMs);
+    });
+    hands.forEach((raw, hi) => {
+      if (matchedHands.has(hi)) return;
+      const track: Track = {
+        id: this.nextId++,
+        last: raw,
+        lastSeenMs: nowMs,
+        velocity: null,
+        checker: new FrameChecker(this.opts.imageSize),
+        smoother: new HandSmoother(
+          () => TRACKING.oneEuro.image,
+          () => TRACKING.oneEuro.world,
+        ),
+        missing: false,
+        missingSinceMs: 0,
+      };
+      if (this.opts.reject) track.checker.check(raw, nowMs);
+      if (this.opts.smooth) track.last = track.smoother.smooth(raw, nowMs);
+      this.tracks.push(track);
     });
     return this.view(nowMs);
   }
 
   /**
    * The hands to show at `nowMs` (for example on every screen refresh):
-   * detected hands as they are, lost hands predicted and fading, and hands
-   * lost for longer than `coastMs` removed.
+   * accepted hands as they are, lost or rejected hands predicted and fading,
+   * and hands gone for longer than the coasting window removed.
    */
   view(nowMs: number): TrackedHand[] {
-    this.tracks = this.tracks.filter((t) => nowMs - t.lastSeenMs <= this.opts.coastMs);
+    const window = this.coastMs;
+    this.tracks = this.tracks.filter((t) => nowMs - t.lastSeenMs <= window);
+    // A hand with no new result for this long counts as lost even before a frame says so.
+    const overdueMs = this.intervalMs * 1.5 + 50;
     return this.tracks.map((track) => {
       const since = Math.max(0, nowMs - track.lastSeenMs);
-      if (since === 0) {
+      if (!track.missing && since <= overdueMs) {
+        // Still the latest accepted frame; the next one has not arrived yet.
         return { id: track.id, status: 'tracked', hand: track.last, opacity: 1, sinceSeenMs: 0 };
       }
+      // Fade from full opacity when the loss is noticed to zero at the end of the window.
+      const fadeStart = track.missing ? track.missingSinceMs : track.lastSeenMs + overdueMs;
+      const end = track.lastSeenMs + window;
+      const opacity = end > fadeStart ? Math.min(1, Math.max(0, (end - nowMs) / (end - fadeStart))) : 0;
       return {
         id: track.id,
         status: 'coasting',
         hand: this.predict(track, nowMs),
-        opacity: Math.max(0, 1 - since / this.opts.coastMs),
+        opacity,
         sinceSeenMs: since,
       };
     });
   }
 
+  private accept(track: Track, raw: HandFrame, nowMs: number): void {
+    const hand = this.opts.smooth ? track.smoother.smooth(raw, nowMs) : raw;
+    const dt = nowMs - track.lastSeenMs;
+    track.velocity =
+      dt > 0 && dt <= this.opts.maxVelocityGapMs
+        ? hand.landmarks.map((p, i) => {
+            const q = track.last.landmarks[i] ?? p;
+            return { x: (p.x - q.x) / dt, y: (p.y - q.y) / dt, z: (p.z - q.z) / dt };
+          })
+        : null;
+    track.last = hand;
+    track.lastSeenMs = nowMs;
+    track.missing = false;
+  }
+
+  private markMissing(track: Track, nowMs: number): void {
+    if (track.missing) return;
+    track.missing = true;
+    track.missingSinceMs = nowMs;
+    this.lostNow.push(track.last);
+  }
+
   /** The track's landmarks moved along its last velocity to `nowMs`. */
   private predict(track: Track, nowMs: number): HandFrame {
     const v = track.velocity;
-    const dt = Math.min(Math.max(0, nowMs - track.lastSeenMs), this.opts.coastMs);
+    const dt = Math.min(Math.max(0, nowMs - track.lastSeenMs), this.coastMs);
     if (!v || dt === 0) return track.last;
     return {
       ...track.last,

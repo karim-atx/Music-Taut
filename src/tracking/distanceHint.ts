@@ -5,6 +5,12 @@
  * edges. When a detected hand's bounding box covers more than ~60% of the
  * frame, or several of its landmarks sit at the frame edge, Taut shows a
  * friendly hint. Small delays on both sides stop it flickering.
+ *
+ * At low frame rates the tracker often loses a hand before it gets that big.
+ * So the hint also shows:
+ * - at once, when a hand is lost right after it was large (over ~35% of the
+ *   frame) or touching the frame edge, and
+ * - when a hand is both large (over ~35%) and touching the edge.
  */
 import type { HandFrame } from './types';
 
@@ -19,6 +25,10 @@ export interface DistanceHintOptions {
   showAfterMs: number;
   /** The hint stays this long after the condition clears, in ms. */
   hideAfterMs: number;
+  /** "Large": more than this share of the frame (used with the edge rule and for lost hands). */
+  lostAreaShare: number;
+  /** "Touching the edge": at least this many landmarks at the edge. */
+  lostEdgeLandmarks: number;
 }
 
 export const DEFAULT_DISTANCE_HINT: DistanceHintOptions = {
@@ -27,6 +37,8 @@ export const DEFAULT_DISTANCE_HINT: DistanceHintOptions = {
   minEdgeLandmarks: 4,
   showAfterMs: 250,
   hideAfterMs: 1000,
+  lostAreaShare: 0.35,
+  lostEdgeLandmarks: 2,
 };
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -46,7 +58,13 @@ export function edgeLandmarkCount(hand: HandFrame, margin = DEFAULT_DISTANCE_HIN
 
 /** True if this hand is too close to the camera or cut off by the frame edge. */
 export function isTooClose(hand: HandFrame, opts: DistanceHintOptions = DEFAULT_DISTANCE_HINT): boolean {
-  return handAreaShare(hand) > opts.maxAreaShare || edgeLandmarkCount(hand, opts.edgeMargin) >= opts.minEdgeLandmarks;
+  const area = handAreaShare(hand);
+  const edges = edgeLandmarkCount(hand, opts.edgeMargin);
+  return (
+    area > opts.maxAreaShare ||
+    edges >= opts.minEdgeLandmarks ||
+    (area > opts.lostAreaShare && edges >= opts.lostEdgeLandmarks)
+  );
 }
 
 export class DistanceHint {
@@ -69,8 +87,20 @@ export class DistanceHint {
     this.shown = false;
   }
 
-  /** Feed the detected hands of each camera frame; returns whether the hint should show. */
-  update(hands: readonly HandFrame[], nowMs: number): boolean {
+  /**
+   * Feed the detected hands of each camera frame, and the hands that were just
+   * lost (from HandPersistence.justLost). Returns whether the hint should show.
+   */
+  update(hands: readonly HandFrame[], nowMs: number, justLost: readonly HandFrame[] = []): boolean {
+    const lostWhileClose = justLost.some(
+      (h) => handAreaShare(h) > this.opts.lostAreaShare || edgeLandmarkCount(h, this.opts.edgeMargin) >= this.opts.lostEdgeLandmarks,
+    );
+    if (lostWhileClose) {
+      this.shown = true;
+      this.since = null;
+      this.clearSince = nowMs;
+      return true;
+    }
     const close = hands.some((h) => isTooClose(h, this.opts));
     if (close) {
       this.clearSince = null;

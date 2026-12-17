@@ -5,7 +5,7 @@ export type Delegate = 'GPU' | 'CPU';
 
 export type ToWorker =
   | { type: 'init' }
-  | { type: 'frame'; id: number; image: ImageBitmap; timestampMs: number }
+  | { type: 'frame'; id: number; image: ImageBitmap | VideoFrame; timestampMs: number }
   | { type: 'close' };
 
 export type FromWorker =
