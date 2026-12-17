@@ -11,9 +11,12 @@
  * - the index is straight: little bend at its two finger joints and at the
  *   knuckle (MediaPipe reads a straight finger as 30–45° at its most bent
  *   joint, so the limit is not 0);
- * - middle, ring and pinky are curled or relaxed: their total bend over
- *   three joints is large on average, each is clearly bent, and they bend
- *   much more than the index;
+ * - middle, ring and pinky are curled: their total bend over three joints is
+ *   large on average, each is clearly bent, and they bend much more than the
+ *   index (half-bent fingers would collide with a middle-finger pinch, where
+ *   the index stays straight);
+ * - the thumb is not touching any fingertip (if it clearly touches one, that
+ *   is a pinch of that finger, and the pinch wins);
  * - the thumb is not touching the index: the thumb tip is away from the
  *   index between its middle joint and tip, in 3D or in the image (side-on
  *   the thumb overlaps the index in the image without touching it). The

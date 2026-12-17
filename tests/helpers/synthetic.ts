@@ -44,9 +44,18 @@ export function pinching(h: HandFrame, fingers: Finger | Finger[], gapM = 0.01, 
     const w = c.worldLandmarks[i]!;
     const d = Math.hypot(w.x - thumbW.x, w.y - thumbW.y, w.z - thumbW.z) || 1;
     const k = gapM / d;
-    c.worldLandmarks[i] = { x: thumbW.x + (w.x - thumbW.x) * k, y: thumbW.y + (w.y - thumbW.y) * k, z: thumbW.z + (w.z - thumbW.z) * k };
+    const tipW = { x: thumbW.x + (w.x - thumbW.x) * k, y: thumbW.y + (w.y - thumbW.y) * k, z: thumbW.z + (w.z - thumbW.z) * k };
     const p = c.landmarks[i]!;
-    c.landmarks[i] = { x: thumbI.x + (p.x - thumbI.x) * imageK, y: thumbI.y + (p.y - thumbI.y) * imageK, z: p.z };
+    const tipI = { x: thumbI.x + (p.x - thumbI.x) * imageK, y: thumbI.y + (p.y - thumbI.y) * imageK, z: p.z };
+    // The finger bends towards the thumb: its end and middle joints follow part of the tip's move, as in a real pinch.
+    for (const [j, share] of [[i - 1, 0.6], [i - 2, 0.25]] as const) {
+      const a = c.worldLandmarks[j]!;
+      c.worldLandmarks[j] = { x: a.x + (tipW.x - w.x) * share, y: a.y + (tipW.y - w.y) * share, z: a.z + (tipW.z - w.z) * share };
+      const b = c.landmarks[j]!;
+      c.landmarks[j] = { x: b.x + (tipI.x - p.x) * share, y: b.y + (tipI.y - p.y) * share, z: b.z };
+    }
+    c.worldLandmarks[i] = tipW;
+    c.landmarks[i] = tipI;
   }
   return c;
 }
@@ -281,8 +290,8 @@ export function folded(h: HandFrame, fingers: Finger[], deg: [number, number, nu
 /** Pointing: index straight, middle, ring and pinky closed (`relaxed`: only half bent), thumb resting on the middle finger. */
 export function pointingHand(h: HandFrame = OPEN_HAND, relaxed = false): HandFrame {
   const p = folded(h, ['middle', 'ring', 'pinky'], relaxed ? [30, 40, 25] : [70, 90, 60]);
-  // Thumb tip onto the curled middle finger (as in a natural point).
-  const mid = LM.MIDDLE_MCP + 2;
+  // Thumb tip onto the curled middle finger's middle joint (as in a natural point), away from every fingertip.
+  const mid = LM.MIDDLE_MCP + 1;
   p.worldLandmarks[LM.THUMB_TIP] = { ...p.worldLandmarks[mid]! };
   p.landmarks[LM.THUMB_TIP] = { ...p.landmarks[mid]! };
   return p;

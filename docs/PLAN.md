@@ -107,27 +107,69 @@ A new string is made only when **both hands pinch at the same time**. One-hand g
 **Gesture grammar: pinch = choose, point = play.**
 
 - **Pinch** (the thumb touching a finger) chooses the instrument and makes a string.
-- **Point** (index straight; middle, ring and pinky curled or relaxed; thumb not touching the index) is your pick for plucking. While a hand points, its index pinch score is forced to zero and no new pinch can start. Pinches are also held off while the hand is close to the point shape, so a hand closing into a point never passes through a pinch on the way. A glowing sun-yellow pick dot sits on the pointing fingertip, and that fingertip has the most sensitive pluck detection (see Playing).
+- **Point** (index straight; middle, ring and pinky curled; the thumb away from every fingertip) is your pick for plucking. While a hand points, its index pinch score is forced to zero and no new pinch can start. Pinches are also held off while the hand is close to the point shape, so a hand closing into a point never passes through a pinch on the way.
+- **A pinch wins over a point when the thumb clearly touches a fingertip.** A middle-finger pinch with the index straight (the natural way to pinch the middle finger, for Violin) is a pinch, not a point. A glowing sun-yellow pick dot sits on the pointing fingertip, and that fingertip has the most sensitive pluck detection (see Playing).
 - **How pointing is detected** (`src/gestures/point.ts`), from world landmarks, so it works at any hand angle:
   - **Index straight:** the most bent of its two finger joints under 50°, and the knuckle under 45°. MediaPipe reads a straight finger as 30–45° at its most bent joint, so the limit is not 0.
-  - **Other fingers curled or relaxed:** middle, ring and pinky together average at least 95° of total bend (knuckle plus two joints), each at least 65°, and on average 40° more than the index.
-  - **Thumb not touching the index:** the thumb tip is at least 0.3 hand sizes from the index between its middle joint and tip, in 3D or in the image. Side-on, the thumb overlaps the index in the image without touching it, so either measure is enough. The thumb may rest on the curled middle finger, as in a natural point.
-  - **Hysteresis:** to keep pointing, looser limits (60°, 55°, 85°, 55°, 30°, 0.22) must fail for 150 ms; the strict limits must hold for 60 ms to start.
+  - **Other fingers curled:** middle, ring and pinky together average at least 140° of total bend (knuckle plus two joints), each at least 110°, and on average 80° more than the index. On the Round 2 recordings a real point curls them 175–205° in total, and a middle-finger pinch bends them 65–72° (at most about 107°). Half-bent fingers are not enough, so a middle pinch with a straight index is never read as a point.
+  - **Thumb away from the index:** the thumb tip is at least 0.3 hand sizes from the index between its middle joint and tip, in 3D or in the image. Side-on, the thumb overlaps the index in the image without touching it, so either measure is enough.
+  - **Thumb away from every other fingertip:** at least 0.06 hand sizes from the middle, ring and pinky tips. In a natural point the thumb rests on the curled fingers, 0.09–0.2 hand sizes from the nearest tip; closer than that, it touches the tip, and the pinch wins.
+  - **Hysteresis:** to keep pointing, looser limits (60°, 55°, 125°, 95°, 65°, 0.22, 0.05) must fail for 150 ms; the strict limits must hold for 60 ms to start.
   - **A held pinch never turns into a point.**
-  - On the recorded fixtures, the two flick recordings (index pointed, the other fingers curled) now read as pointing 57% and 73% of the time and make no pinch. They used to read as a middle-finger pinch, which switched the instrument. No pinch, fist or open-hand recording reads as pointing.
+  - Measured: the pinch-test "point" and "point and flick" steps read as pointing 85% (laptop) and 89% (phone) of the time, with no pinch at all. The missed time is mostly frames where the other fingers were not curled yet. The older flick recordings make no pinch either. No pinch, fist or open-hand recording reads as pointing.
 
-**Pinch detection**
+**Pinch detection** (`src/gestures/pinch.ts`, `pinchFeatures.ts`, `pinchModel.ts`, `calibration.ts`; tuned in Round 2 on the pinch-test recordings)
 
-- A pinch is the thumb tip (landmark 4) touching one or more fingertips of the same hand: index (8), middle (12), ring (16), pinky (20).
-- Distances are measured in MediaPipe’s world landmarks, which are in metres and centred on the hand ([docs](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js)). A pinch therefore reads the same whether you sit close to the camera or far away.
-- *Being replaced (branch `pinch-robust`):* the fixed cm thresholds below fail when the hand is turned side-on or back-on, because the decision then rests on learned depth. The new detector gives each finger a pinch score from several signals relative to hand size, weighted by hand orientation. This section will be rewritten with the tuned method after the pinch-test recordings.
-- Starting thresholds, to be tuned on recorded data: a finger joins the pinch below 2.0 cm and leaves above 3.2 cm. The gap between the two values stops flicker at the edge.
-  - Phase 1a note: these values hold on the 15–20 fps recordings (`still`, `flick-fast`: pinched fingers read 1.5–2.4 cm). The older 7.5 fps recordings read 2.8–4.5 cm for pinched fingers, so they do not pinch at these values. The values are in `src/gestures/config.ts`; re-check them on new pinch recordings before changing them.
-- Ring and pinky get 0.5 cm more slack. Tracking is measurably less accurate for those two fingers (see Instruments and playing styles).
-- The pinch set (for example `{index}` or `{index, middle, ring}`) must stay the same for 120 ms before it counts. This skips passing touches and the in-between shapes while fingers close.
-- **Coasting:** a hand that is briefly lost (see Hand tracking) never starts a new pinch, and a pinch it already holds is kept until the hand is really gone. So a string being stretched survives a dropped frame.
-- **Simple mode** (Phase 1a, and the default for first-time users): only single-finger pinches start a pinch. A two-finger touch counts as one finger only when that finger clearly dominates: its pinch score beats the next finger's by the margin (0.12). If two fingers touch about equally, no pinch starts and no string is made. A finger already pinching stays pinched while another finger brushes the thumb. Phase 1b uses the same rule the other way round: fingers above the threshold and within the margin of the best one form the multi-finger set (for example index + middle), so the two modes never disagree about what was touched.
-- Two more hand shapes are recognised for tools: **fist** (all fingertips folded to the palm, no fingertip on the thumb) and **open palm** (all fingers straight).
+- A pinch is the thumb tip (landmark 4) touching a fingertip of the same hand: index (8), middle (12), ring (16), pinky (20). Fixed distance thresholds (the first version: 2.0 cm on, 3.2 cm off) fail when the hand is turned side-on or back-on, because hands differ and the decision then rests on learned depth. So each frame is read by a small learned classifier on hand-local features, and temporal rules on top decide when a pinch starts and ends.
+- **Hand-local features** (`pinchFeatures.ts`). The world landmarks (metres, centred on the hand) are expressed in the hand's own frame: origin at the wrist; y from the wrist to the middle knuckle; x from the index knuckle to the pinky knuckle; z the palm normal, turned the same way for left and right hands. Everything is divided by the hand size (four rigid palm bones, so it does not change when the hand turns). Turning or moving the hand then leaves these features unchanged, and only the fingers' shape changes them. Per finger:
+  - thumb tip to the fingertip, to the finger's pad (its end bone) and to its middle joint, in 3D;
+  - thumb tip to the fingertip and to the pad in the camera image, converted to hand sizes with the image scale (kept because learned depth is noisy, mostly side-on and back-on);
+  - the log of three of those distances;
+  - the bend of the finger's knuckle, middle and end joints;
+  - where the fingertip is from the thumb tip, in the hand frame;
+  - how much the thumb–finger gap closed in the last 300 ms.
+  For the hand: how much it faces the camera (+1 palm, 0 side-on, −1 back).
+- **The classifier** (`pinchModel.ts`, weights in `pinchModel.json`, bundled). Five classes: no pinch, or the thumb on the index, middle, ring or pinky. It is a "shared-weight" logistic regression: every finger is scored with the same weights on its own features, plus terms that let the weights change with how much the hand faces the camera, plus one bias per finger. The scores go through a softmax, so each finger gets a probability and they compete. Sharing the weights means every finger's pinches teach the same 45 weights, so it generalises from little data. A full model with separate weights per finger and class did better on the data it was trained on but worse on held-out data (it memorised). Pure TypeScript, under 300 multiply-adds, measured well under 0.2 ms per hand per frame; no runtime dependency.
+- **The hand-tuned score is kept as a fallback** (`GESTURES.pinch.detector = 'score'`, `pinchScore.ts`): distance, image, pad, curl and closing-speed signals, weighted by orientation. On held-out data the classifier is equal or better in every finger and orientation except one, and has the same or fewer false pinches.
+- **Temporal rules** (`pinch.ts`, the same for both):
+  - **Start:** the best finger's probability reaches **0.6** and beats the next finger by the margin **0.2** (no index/middle flicker), for at least **2 processed frames and 100 ms**, whichever is longer. So it is not sluggish at 30 fps (100 ms) or jumpy at 8 fps (2 frames, 125 ms).
+  - **Release:** the probability stays below **0.3** for 80 ms. The gap between on and off (hysteresis) stops flicker at the edge.
+  - **Fast motion:** no new pinch starts while the hand moves faster than **2.5 hand sizes per second** in the image (a swipe or flick blurs the fingers into fake pinches). On the recordings, pinches happened below 1.1 and swipes reached 3–7. A pinch already held stays held.
+  - **Pointing:** see above. While a hand points, no pinch starts. When the thumb clearly touches a fingertip, the hand is not pointing, and the pinch wins.
+  - **Fist:** all fingertips folded to the palm never starts a pinch and ends a held one.
+  - **Coasting:** a hand that is briefly lost (see Hand tracking) never starts a new pinch, and a pinch it already holds is kept until the hand is really gone. So a string being stretched survives a dropped frame.
+  - **A pinching hand never plucks,** even if its index points.
+- **Simple mode** (Phase 1a, and the default for first-time users): only single-finger pinches start a pinch. A two-finger touch counts as one finger only when that finger clearly dominates (the margin). If two fingers touch about equally, no pinch starts and no string is made. A finger already pinching stays pinched while another finger brushes the thumb. Phase 1b uses the same rule the other way round: fingers above the threshold and within the margin of the best one form the multi-finger set (for example index + middle), so the two modes never disagree about what was touched.
+- **Personal calibration** (optional, about 10 s; `calibration.ts`, `ui/calibrationUi.ts`). "Calibrate pinch" in the dev panel, and offered once after the first string is pinned. It asks for an open hand, then a pinch of each finger, 2 s each, and collects the main hand's probabilities after a 0.7 s reaction time. For each finger, `on` moves only as much as this person needs:
+  - **easier** if their pinch of that finger scores below `on` (it comes down to just under it);
+  - **harder** if that finger scores close to `on` while they do not pinch it (this wins).
+  `off` moves with it. The shift is limited to 0.15 easier and 0.1 harder, so a bad calibration can never make pinching impossible or constant. It is stored on the device (localStorage, every access wrapped, so blocked storage just means no calibration), and "Reset calibration" removes it. The app works the same without it. **Measured gain:** a model trained on the other device was calibrated on the first palm-on steps of each recording and tested on the rest. Phone: no change (nothing needed). Laptop: side-on index 6% → 13%, everything else unchanged. Calibration mostly protects people whose pinches score low; on these two recordings the model already separates palm-on pinches well.
+- **Two more hand shapes** are recognised for tools: **fist** (all fingertips folded to the palm, no fingertip on the thumb) and **open palm** (all fingers straight).
+- **Results** (pinch-test recordings, Round 2; laptop 640×480 at 11.7 fps, phone 1280×720 at 14.1 fps). Recall is the share of "pinch and hold" time, from contact plus 150 ms, where the right finger is held. "Held-out" means each half of a recording was tested with a model trained on the other device and the other half.
+
+  | Held-out recall | Index | Middle | Ring | Pinky |
+  | --- | --- | --- | --- | --- |
+  | Palm-on, laptop / phone | 100 / 100 | 100 / 100 | 100 / 100 | 100 / 100 |
+  | Side-on, laptop / phone | 13 / 100 | 35 / 0 | 60 / 45 | 100 / 45 |
+  | Back-on, laptop / phone | 100 / 100 | 100 / 100 | 100 / 100 | 100 / 97 |
+
+  - False pinches: 0.7 per minute on each device (one in an "open hand" step), none while pointing, flicking or swiping.
+  - Wrong finger under 5% except side-on.
+  - Delay from contact to detection: median 0–134 ms.
+  - **Side-on is the known limit.** There the tracked landmarks often do not show the contact at all: on the phone, side-on ring and pinky pinches never bring the tracked thumb within 0.7 hand sizes of the fingertip. A side-on middle pinch is tracked as touching the index, because the fingers hide each other. No classifier can recover what the landmarks do not show. More side-on recordings would help a little; turning the palm a little towards the camera helps most.
+  - At 1.5–2 m (hand about 10–15% of the frame tall) hands are found, but no pinch is seen: the tracked thumb stays 0.7 hand sizes from the fingertip.
+- **Recording more data and retraining:**
+  1. Record the pinch test (`?dev=1`, "Pinch test") on another device or person.
+  2. Save the file in `tests/fixtures/pinch-test/` and add its name to `DEVICES` in `scripts/train-pinch.script.ts`.
+  3. Run `npm run train:pinch`. It prints cross-device, within-device (halves) and held-out validation for both model kinds, plus the calibration gain, saves them to `scripts/train-pinch.last.txt`, and writes `src/gestures/pinchModel.json` trained on all recordings.
+  4. Run `npm run eval:pinch` for the full tables (old cm detector, score, classifier, tracking).
+  5. Update the numbers in `tests/unit/pinchRegression.test.ts` to the new results.
+
+  Labels come from the test's steps:
+  - "pinch and hold" from contact (the thumb–finger gap 75% of the way to its smallest value) to 200 ms before the step ends;
+  - "release" once the gap has opened half way back, plus 200 ms;
+  - open hand, moving, pointing and swiping steps, without their first and last 200 ms.
+  Only the hand doing the step (the highest one) is used.
 
 **Which hand is which.** Taut never uses MediaPipe’s left/right label. That label assumes a mirrored image and flips when the input is mirrored ([API reference](https://developers.google.com/edge/api/mediapipe/python/mp/tasks/vision/HandLandmarkerResult)). Every mapping in Taut works the same whichever hand does what. So the app only needs to keep the two hands apart from frame to frame, which it does by position.
 
@@ -148,7 +190,7 @@ A new string is made only when **both hands pinch at the same time**. One-hand g
 - **Direction** (down or up across the string) and **position along the string** (0 to 1) are kept; they shape the sound.
 - **Strum, not burst:** points of one hand crossing the same string one after another, each within 50 ms of the one before, count as one pluck. Its strength is that of the fastest point. Each string also ignores any new pluck for 50 ms after one, so a single flick never sounds twice.
 - Crossings slower than about 1 palm length per second make no sound, so hands can move slowly past strings and an open palm can settle on a string to mute it. The **pointing fingertip** (the pick) needs only 0.5 palm lengths per second: the most sensitive.
-- **Coasting:** when tracking is lost for a frame or two during a fast move, the hand's predicted path (its last velocity) still plucks. If tracking comes back and the path crosses straight back over that string within 300 ms, the prediction overshot, and that crossing is silent.
+- **Coasting:** when tracking is lost for a few frames during a fast move, the hand's predicted path (its last velocity) still plucks. If tracking comes back and the path crosses straight back over that string within 300 ms, the prediction overshot, and that crossing is silent.
 - A hand that is pinching or making a fist never plucks. So drawing a new string through old ones does not set them off. A hand that is only about to pinch (thumb near a finger, not yet a pinch) can pluck. That matters for a relaxed open hand, whose thumb often rests near the index.
 - **Bow** (violin, and any string in Drone style): a fingertip that stays on a string and slides along it bows it. The note lasts while the finger moves and gets louder when it moves faster.
 
@@ -434,11 +476,13 @@ Target: **under 100 ms from a flick to its sound.** About 100 ms is the usual li
 **Hand tracking reach: far hands and the back of the hand** (`src/tracking/zoom.ts`, `src/tracking/farHint.ts`)
 
 - **Far hands (zoomed-in crop):** MediaPipe's palm detector sees the whole frame shrunk to 192×192 pixels, so a far hand becomes too small to find.
-  - **When it zooms:** the pose tracker sees a far-away person (shoulders narrower than 24% of the frame width) and the full frame gives fewer than 2 hands.
+  - **When it zooms:** the pose tracker sees a far-away person (shoulders narrower than 17% of the frame width) and the full frame has found no hand at all for 0.6 s. Round 2 recordings: shoulders measure 21–25% of the frame width at normal phone distance and 18–20% at 1.5–2 m, where the full frame still found the hands.
+  - **Crop hands are used only while the full frame finds none,** and the zoom ends as soon as it finds one. (The first version zoomed in whenever fewer than 2 hands were found: on the phone it kept a phantom crop hand at normal distance, and skipping full frames made real hands flicker.) The crop tracker uses stricter confidence (0.6) so a phantom cannot persist.
   - **How:** the worker crops a pixel-square region around that person's wrists and upper body (3.4 shoulder widths, 20–70% of the frame width). It scales the crop to 320–640 pixels and runs a second hand tracker on it, in VIDEO mode so it follows the hands inside the crop. Found hands are mapped back to the full image.
   - **Keeping the crop steady:** it stays put while the hands are well inside it, so the tracker's frame-to-frame regions stay valid, and re-centres only when a hand nears its edge.
-  - **Cost:** while zoomed in, the full frame runs every other frame.
-  - **When it ends:** the person comes closer (full-frame hands at least 14% of the frame tall), or 1.5 s pass without a hand in the crop.
+  - **Cost:** while zoomed in, both the full frame and the crop run on every frame.
+  - **When it ends:** the full frame finds a hand, or 1.5 s pass without a hand in the crop.
+  - **Measured limit (Round 2):** at 1.5–2 m the full frame still found the hands (99–100% of frames; hands 10–15% of the frame tall), so the zoom was not needed. But at that size the finger landmarks are too coarse to see a pinch. The zoom cannot fix that: MediaPipe already reads the hand from the full-resolution image. What would help is more camera pixels on the hand (1080p instead of 720p/480p while the player is far, at some speed cost), or a larger gesture for far play.
   - **Not on the main thread:** the zoom runs only in the worker, and the second tracker loads the first time it is needed. `?zoom=1` (dev) keeps a centre crop on, for testing.
 - **"Come a bit closer":** a friendly Memphis hint. It shows when the pose tracker sees a body but no hand has been found for 2 s, or when every hand found is tiny (under 7% of the frame) for 1.5 s. It hides 0.8 s after that stops.
 - **Readout:** each hand's size as a share of the frame (`size A 14% B 3% zoom`), and the crop's width when zoomed in. Recordings mark hands found in the crop (`source: "zoom"`) and keep the pose results, so the distance range can be measured from the pinch test's "far" steps.
@@ -446,13 +490,14 @@ Target: **under 100 ms from a flick to its sound.** About 100 ms is the usual li
   - **Presence threshold:** that model's own "is the hand still there" score must stay above `minHandPresenceConfidence`, or the hand is dropped and must be found again by the palm detector. It is 0.3, lowered from the default 0.5, so a hand turning over is not dropped when the score dips.
   - **What catches bad frames:** broken landmarks that this lets through are caught by the bad-frame check.
   - **Other thresholds:** detection stays 0.35 (hands close to the camera), and tracking (box overlap with the last frame) stays 0.5.
+  - **Coasting window, tuned in Round 2:** 5 processed frames or 300 ms, whichever is longer, at most 450 ms (was 3 frames or 200 ms, at most 400 ms). At 12–14 fps the old window lost the hand 4–8 times while turning it over (each loss is a new hand, which drops its pinch) and 10–11 times per swipe step. The new window loses it 1–3 and 2–3 times. The confidence thresholds could not be re-tuned from recordings, because a recording holds only what MediaPipe returned; that needs a live check.
 
 ## Testing and quality checks
 
 Claude Code cannot see a webcam or hear sound, so the plan gives it tools that test the app without either. You record your hands once; after that, every change is checked automatically.
 
 1. **Landmark recorder:** a dev button saves your hand landmarks with timestamps to a JSON file while you perform. Record one set of fixtures covering every pinch shape on both hands, all seven styles, slow and fast plucks, mute, grab, delete, re-tune, a hand leaving the frame, and a dim room.
-   - **Pinch test** (`?dev=1`): a guided recording of 4 minutes, 106 steps, with the total time and step count on the first card. It covers:
+   - **Pinch test** (`?dev=1`): a guided recording of 4 minutes, 98 steps, with the total time and step count on the first card. It covers:
      - for each hand, each orientation (palm, side-on, back) and each finger: open hand 2 s, pinch and hold 2 s, release 1 s;
      - 10 s of moving around without pinching in each orientation;
      - "Point your index finger" and "Point and flick through the air", palm-on and side-on (no pinch should be detected);

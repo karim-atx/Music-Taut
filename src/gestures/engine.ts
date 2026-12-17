@@ -20,6 +20,7 @@ import { dist, toSpace, type Pt } from '../tracking/space';
 import { FINGERTIPS, LM, type HandFrame } from '../tracking/types';
 import type { PoseFrame } from '../tracking/workerProtocol';
 import { PinchTracker, TIP, isFist, pinchPoint, type PinchState } from './pinch';
+import type { PinchCalibration } from './calibration';
 import { PluckDetector, type Pluck, type PluckHand } from './pluck';
 
 export interface EngineInput {
@@ -87,6 +88,11 @@ export class PlayEngine {
   readonly people = new People();
   readonly player = new MainPlayer();
   private readonly pinches = new PinchTracker();
+
+  /** A personal pinch calibration (calibration.ts), or null for the trained levels. */
+  setCalibration(c: PinchCalibration | null): void {
+    this.pinches.setCalibration(c);
+  }
   private readonly plucker = new PluckDetector();
   private readonly colours = new HandColours();
   private lastSerial = new Map<number, number>();

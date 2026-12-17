@@ -1,16 +1,27 @@
 /**
  * Pinch detection (PLAN.md, Gesture system: Pinch detection). Pure.
  *
- * Each finger gets a pinch score, 0..1, from several signals weighted by the
- * hand's orientation (pinchScore.ts, handPose.ts). Every distance is
- * relative to the hand's own size, so the same pinch reads the same near or
- * far, palm-on or side-on.
+ * Each finger gets a pinch score, 0..1, on every frame, from one of two
+ * per-frame detectors (`cfg.detector`):
+ * - 'model' (default): the learned classifier (pinchModel.ts) on hand-local
+ *   features (pinchFeatures.ts); the score is the probability that the
+ *   thumb touches that finger.
+ * - 'score': the hand-tuned score, signals weighted by the hand's
+ *   orientation (pinchScore.ts, handPose.ts). Kept as the fallback.
+ * Every distance is relative to the hand's own size, so the same pinch reads
+ * the same near or far, palm-on or side-on.
  *
+ * Temporal rules on top (the same for both detectors):
  * - A pinch starts when the best finger's score reaches `on` and beats the
  *   next finger by `margin` (so index and middle never flicker), and the same
- *   finger stays best for 120 ms.
- * - It is released when that finger's score stays below `off` for 80 ms.
- *   `on` and `off` are apart (hysteresis), and lower for ring and pinky.
+ *   finger stays best for 2 processed frames and at least `stableMs`
+ *   (whichever is longer: not sluggish at 30 fps, not jumpy at 8 fps).
+ * - It is released when that finger's score stays below `off` for
+ *   `releaseMs`. `on` and `off` are apart (hysteresis); a personal
+ *   calibration (calibration.ts) can shift them a little.
+ * - Fast motion: no new pinch starts while the hand moves faster than
+ *   `fastHandSizesPerS` (a fast swipe or flick blurs the fingers into fake
+ *   pinches). A pinch already held stays held.
  * - Simple mode (Phase 1a): one finger at a time. Two fingers scoring alike
  *   (a multi-finger touch) fail the margin, so no pinch starts; a finger
  *   already pinching stays pinched while it scores above `off`.
@@ -28,9 +39,12 @@ import { FINGERS, type Finger } from '../model/instruments';
 import type { HandStatus } from '../tracking/coasting';
 import { LM, type HandFrame, type Point3 } from '../tracking/types';
 import { GESTURES } from './config';
-import { HandPoseTracker, type Facing } from './handPose';
+import { HandPoseTracker, d2, type Facing } from './handPose';
 import { PointDetector } from './point';
-import { MotionSignal, TIP, combine, gap, staticSignals, thresholds, weightsFor, type Signals } from './pinchScore';
+import { PinchFeatureTracker } from './pinchFeatures';
+import { PINCH_MODEL, fingerScores, predict, type PinchModel } from './pinchModel';
+import { MotionSignal, TIP, combine, gap, staticSignals, thresholds as scoreThresholds, weightsFor, type Signals } from './pinchScore';
+import { applyCalibration, type PinchCalibration } from './calibration';
 
 export { TIP };
 
@@ -75,6 +89,27 @@ export interface PinchState {
   orientation: Facing;
   /** The hand is pointing its index finger (a pick for plucking): no pinch starts. */
   pointing: boolean;
+  /** Start and release levels of each finger's score (after calibration). */
+  thresholds: Readonly<Record<Finger, { on: number; off: number }>>;
+  /** Hand speed, hand sizes per second (image). */
+  speed: number;
+}
+
+export interface PinchOptions {
+  cfg?: typeof GESTURES.pinch;
+  pointCfg?: typeof GESTURES.point;
+  /** The classifier ('model' detector); default: the bundled one. */
+  model?: PinchModel;
+  calibration?: PinchCalibration | null;
+}
+
+/** Start and release levels of a finger for a detector, before calibration. */
+export function baseThresholds(f: Finger, cfg = GESTURES.pinch): { on: number; off: number } {
+  if (cfg.detector === 'model') {
+    const slack = f === 'ring' || f === 'pinky' ? cfg.model.weakFingerSlack : 0;
+    return { on: cfg.model.on - slack, off: cfg.model.off - slack };
+  }
+  return scoreThresholds(f, cfg);
 }
 
 const ZERO: Record<Finger, number> = { index: 0, middle: 0, ring: 0, pinky: 0 };
@@ -85,6 +120,13 @@ export class HandPinch {
   private readonly motion: Record<Finger, MotionSignal>;
   private readonly touching = new Set<Finger>();
   private readonly point: PointDetector;
+  private readonly features = new PinchFeatureTracker();
+  private readonly cfg: typeof GESTURES.pinch;
+  private readonly model: PinchModel;
+  private readonly th: Record<Finger, { on: number; off: number }>;
+  private lastPalm: { x: number; y: number; t: number } | null = null;
+  private speed = 0;
+  private pendingFrames = 0;
   private scores: Record<Finger, number> = { ...ZERO };
   private best: Finger | null = null;
   private pending: { finger: Finger; since: number } | null = null;
@@ -99,9 +141,15 @@ export class HandPinch {
   /** Last signals per finger (for the dev view and the tests). */
   signals: Partial<Record<Finger, Signals>> = {};
 
-  constructor(private readonly cfg = GESTURES.pinch, pointCfg = GESTURES.point) {
+  constructor(opts: PinchOptions = {}) {
+    const cfg = (this.cfg = opts.cfg ?? GESTURES.pinch);
+    this.model = opts.model ?? PINCH_MODEL;
+    this.th = Object.fromEntries(FINGERS.map((f) => [f, applyCalibration(baseThresholds(f, cfg), f, opts.calibration ?? null, cfg)])) as Record<
+      Finger,
+      { on: number; off: number }
+    >;
     this.pose = new HandPoseTracker(cfg);
-    this.point = new PointDetector(pointCfg);
+    this.point = new PointDetector(opts.pointCfg ?? GESTURES.point);
     this.motion = { index: new MotionSignal(cfg), middle: new MotionSignal(cfg), ring: new MotionSignal(cfg), pinky: new MotionSignal(cfg) };
   }
 
@@ -114,11 +162,13 @@ export class HandPinch {
     if (!(pose.size > 0) || !(pose.scale > 0)) return this.state;
     const w = weightsFor(pose.facing, this.cfg);
     const pointing = this.point.update(hand, pose, aspect, t, this.finger === null);
+    this.updateSpeed(hand, pose.scale * pose.size, aspect, t);
+    const learned = this.cfg.detector === 'model' ? fingerScores(predict(this.model, this.features.update(hand, pose, aspect, t))) : null;
     for (const f of FINGERS) {
       const s = { ...staticSignals(hand, f, pose, aspect, this.cfg), motion: this.motion[f].update(gap(hand, f, pose, aspect), t) };
       this.signals[f] = s;
-      this.scores[f] = pointing && f === 'index' ? 0 : combine(s, w);
-      const th = thresholds(f, this.cfg);
+      this.scores[f] = pointing && f === 'index' ? 0 : learned ? learned[f] : combine(s, w);
+      const th = this.th[f];
       if (this.touching.has(f)) {
         if (this.scores[f] < th.off) this.touching.delete(f);
       } else if (this.scores[f] >= th.on) this.touching.add(f);
@@ -130,7 +180,7 @@ export class HandPinch {
     const fist = isFist(hand);
     if (this.finger) {
       // Held: release once the score stays below `off` (or the hand is a fist) for releaseMs.
-      if (fist || this.scores[this.finger] < thresholds(this.finger, this.cfg).off) {
+      if (fist || this.scores[this.finger] < this.th[this.finger].off) {
         this.lowSince ??= t;
         if (t - this.lowSince >= this.cfg.releaseMs) {
           this.finger = null;
@@ -142,25 +192,43 @@ export class HandPinch {
       return this.state;
     }
 
-    // Pointing (or nearly: the hand is closing into the point shape): play, not choose. Nothing is touching and no pinch starts.
+    // Pointing (or nearly: the hand is closing into the point shape, with the thumb away from every fingertip):
+    // play, not choose. Nothing is touching and no pinch starts.
     if (pointing || this.point.near) {
       this.touching.clear();
       this.pending = null;
       return this.state;
     }
 
-    // Not held: the best finger must clear `on`, beat the next by `margin`, and stay best for stableMs.
+    // Not held: the best finger must clear `on`, beat the next by `margin`, and stay best for 2 frames and stableMs,
+    // while the hand is not moving fast.
+    const margin = this.cfg.detector === 'model' ? this.cfg.model.margin : this.cfg.margin;
     const clear =
-      this.scores[top] >= thresholds(top, this.cfg).on && this.scores[top] - this.scores[ranked[1]!] >= this.cfg.margin && !fist;
+      this.scores[top] >= this.th[top].on &&
+      this.scores[top] - this.scores[ranked[1]!] >= margin &&
+      !fist &&
+      this.speed <= this.cfg.fastHandSizesPerS;
     if (!clear) this.pending = null;
-    else if (!this.pending || this.pending.finger !== top) this.pending = { finger: top, since: t };
-    else if (t - this.pending.since >= this.cfg.stableMs) {
+    else if (!this.pending || this.pending.finger !== top) {
+      this.pending = { finger: top, since: t };
+      this.pendingFrames = 1;
+    } else if (++this.pendingFrames >= this.cfg.stableFrames && t - this.pending.since >= this.cfg.stableMs) {
       this.finger = top;
       this.since = t;
       this.serial++;
       this.pending = null;
     }
     return this.state;
+  }
+
+  /** Palm-centre speed in the image, hand sizes per second (from the last tracked frame, at most 250 ms back). */
+  private updateSpeed(hand: HandFrame, handPx: number, aspect: number, t: number): void {
+    const l = hand.landmarks;
+    const ids: readonly number[] = [LM.WRIST, LM.INDEX_MCP, LM.MIDDLE_MCP, LM.RING_MCP, LM.PINKY_MCP];
+    const c = { x: ids.reduce((a, i) => a + l[i]!.x, 0) / ids.length, y: ids.reduce((a, i) => a + l[i]!.y, 0) / ids.length, z: 0 };
+    const last = this.lastPalm;
+    this.speed = last && t > last.t && t - last.t <= 250 && handPx > 0 ? d2(c, { x: last.x, y: last.y, z: 0 }, aspect) / handPx / ((t - last.t) / 1000) : 0;
+    this.lastPalm = { x: c.x, y: c.y, t };
   }
 
   get state(): PinchState {
@@ -176,6 +244,8 @@ export class HandPinch {
       facing: p.facing,
       orientation: p.orientation,
       pointing: this.point.active,
+      thresholds: this.th,
+      speed: this.speed,
     };
   }
 }
@@ -184,6 +254,14 @@ export class HandPinch {
 export class PinchTracker {
   private hands = new Map<number, HandPinch>();
 
+  constructor(private opts: PinchOptions = {}) {}
+
+  /** A new personal calibration (or none): applies to every hand from the next frame. */
+  setCalibration(c: PinchCalibration | null): void {
+    this.opts = { ...this.opts, calibration: c };
+    this.hands.clear();
+  }
+
   update(hands: readonly { id: number; hand: HandFrame; status: HandStatus }[], t: number, aspect = 16 / 9): Map<number, PinchState> {
     const out = new Map<number, PinchState>();
     const seen = new Set<number>();
@@ -191,7 +269,7 @@ export class PinchTracker {
       seen.add(h.id);
       let p = this.hands.get(h.id);
       if (!p) {
-        p = new HandPinch();
+        p = new HandPinch(this.opts);
         this.hands.set(h.id, p);
       }
       out.set(h.id, p.update(h.hand, h.status, t, aspect));

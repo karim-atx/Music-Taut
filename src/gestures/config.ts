@@ -14,8 +14,18 @@ export const GESTURES = {
     weakFingerSlack: 0.05,
     /** The best finger must beat the next one by this much to start a pinch (no index/middle flicker). */
     margin: 0.12,
-    /** The chosen finger must stay the same this long before it counts. */
-    stableMs: 120,
+    /**
+     * Per-frame detector: 'model' (the learned classifier, pinchModel.ts) or
+     * 'score' (the hand-tuned score below). Both use the temporal rules.
+     */
+    detector: 'model' as 'model' | 'score',
+    /** Levels for the classifier's probabilities (the score's levels are `on`, `off`, `margin`). */
+    model: { on: 0.6, off: 0.3, margin: 0.2, weakFingerSlack: 0 },
+    /** The chosen finger must stay the same for this many processed frames and this long, whichever is longer. */
+    stableFrames: 2,
+    stableMs: 100,
+    /** No new pinch starts while the hand moves faster than this, hand sizes per second. */
+    fastHandSizesPerS: 2.5,
     /** Fist: every fingertip closer to the wrist than this × its knuckle. */
     fistFold: 1.25,
     /** A held pinch is released after its score stays below `off` this long. */
@@ -67,9 +77,12 @@ export const GESTURES = {
   /** The point pose (point.ts): index straight, the others curled or relaxed, thumb off the index. */
   point: {
     /** Limits to start pointing. */
-    enter: { indexBendDeg: 50, knuckleDeg: 45, othersMeanDeg: 95, othersMinDeg: 65, othersMoreDeg: 40, thumbGap: 0.3, tipGap: 0 },
+    // Round 2 recordings: a natural point curls the other three fingers 175–205° in total; a middle pinch bends
+    // them 65–72° (at most ~107°). The thumb rests 0.09–0.2 hand sizes from a curled fingertip when pointing;
+    // closer than 0.05–0.06 it is touching that fingertip, and the pinch wins.
+    enter: { indexBendDeg: 50, knuckleDeg: 45, othersMeanDeg: 140, othersMinDeg: 110, othersMoreDeg: 80, thumbGap: 0.3, tipGap: 0.06 },
     /** Looser limits to keep pointing (and, while not pointing yet, to hold off new pinches). */
-    stay: { indexBendDeg: 60, knuckleDeg: 55, othersMeanDeg: 85, othersMinDeg: 55, othersMoreDeg: 30, thumbGap: 0.22, tipGap: 0 },
+    stay: { indexBendDeg: 60, knuckleDeg: 55, othersMeanDeg: 125, othersMinDeg: 95, othersMoreDeg: 65, thumbGap: 0.22, tipGap: 0.05 },
     /** The shape must hold this long to start pointing, ms. */
     enterMs: 60,
     /** And fail this long to stop, ms. */

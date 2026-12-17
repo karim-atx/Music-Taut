@@ -1,0 +1,56 @@
+/**
+ * Locks in the pinch results on the Round 2 pinch-test recordings
+ * (tests/fixtures/pinch-test/, PLAN.md, Pinch detection). Fails if any number
+ * gets worse than the tuned result by more than a small margin. The shipped
+ * classifier was trained on these recordings, so these are not held-out
+ * numbers (those are in scripts/train-pinch.last.txt); this test catches
+ * regressions in the features, the temporal rules, tracking and the point
+ * pose. After retraining or retuning on purpose, update TUNED.
+ */
+import { describe, expect, it } from 'vitest';
+import { PinchTracker } from '../../src/gestures/pinch';
+import { evaluate, summarise } from '../helpers/pinchEval';
+import { loadPinchTest } from '../helpers/pinchReport';
+
+/** Recall % per finger|orientation, false pinches per minute, pointing %, from the tuned run. */
+const TUNED = {
+  laptop: {
+    recall: {
+      'index|palm': 100, 'middle|palm': 100, 'ring|palm': 100, 'pinky|palm': 100,
+      'index|side': 13, 'middle|side': 35, 'ring|side': 60, 'pinky|side': 100,
+      'index|back': 100, 'middle|back': 100, 'ring|back': 100, 'pinky|back': 82,
+    },
+    falsePerMin: 0.7,
+    pointing: 85,
+  },
+  phone: {
+    recall: {
+      'index|palm': 100, 'middle|palm': 100, 'ring|palm': 100, 'pinky|palm': 100,
+      'index|side': 100, 'middle|side': 56, 'ring|side': 45, 'pinky|side': 45,
+      'index|back': 100, 'middle|back': 100, 'ring|back': 100, 'pinky|back': 100,
+    },
+    falsePerMin: 0.7,
+    pointing: 89,
+  },
+} as const;
+
+const MARGIN = { recall: 5, wrong: 5, falsePerMin: 0.75, pointing: 3, delayMs: 150 };
+
+describe('pinch regression on the pinch-test recordings', () => {
+  for (const device of ['laptop', 'phone'] as const) {
+    it(`${device}: recall, wrong finger, false pinches, delay and pointing stay at the tuned level`, () => {
+      const s = summarise(evaluate(loadPinchTest(device), new PinchTracker()));
+      const t = TUNED[device];
+      for (const [cell, tuned] of Object.entries(t.recall)) {
+        const c = s.cells[cell];
+        expect(c, cell).toBeDefined();
+        expect(c!.recall, `${device} ${cell} recall`).toBeGreaterThanOrEqual(tuned - MARGIN.recall);
+        expect(c!.wrong, `${device} ${cell} wrong finger`).toBeLessThanOrEqual(cell.endsWith('side') ? 20 : MARGIN.wrong);
+        if (!cell.endsWith('side') && Number.isFinite(c!.delay)) expect(c!.delay, `${device} ${cell} delay`).toBeLessThanOrEqual(MARGIN.delayMs + 60);
+      }
+      expect(s.falsePerMin, `${device} false pinches per minute`).toBeLessThanOrEqual(t.falsePerMin + MARGIN.falsePerMin);
+      for (const k of ['point', 'point-flick', 'swipe'] as const) expect(s.falses[k]!.onsets, `${device} false pinches while ${k}`).toBe(0);
+      expect(s.pointing, `${device} pointing`).toBeGreaterThanOrEqual(t.pointing - MARGIN.pointing);
+    });
+  }
+});

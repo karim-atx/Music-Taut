@@ -5,17 +5,19 @@
  * MediaPipe's palm detector looks at the whole frame shrunk to 192×192
  * pixels, so a hand far from the camera becomes too small to find. When the
  * Pose Landmarker sees a person who is far away (narrow shoulders) and the
- * full frame gives fewer than 2 hands, the worker crops a square around that
- * person's wrists and upper body, scales the crop up, and runs a second hand
- * tracker on it (VIDEO mode, so it follows the hands from frame to frame
- * inside the crop). The hands it finds are mapped back to the full image.
+ * full frame has found no hand at all for `emptyMs`, the worker crops a
+ * square around that person's wrists and upper body, scales the crop up, and
+ * runs a second hand tracker on it (VIDEO mode, so it follows the hands from
+ * frame to frame inside the crop). The hands it finds are mapped back to the
+ * full image.
  *
+ * - The full frame still runs on every frame. Crop hands are used only while
+ *   the full frame finds none, and the zoom ends as soon as it finds one.
+ *   (Round 2 recordings: skipping full frames made real hands flicker, and a
+ *   phantom crop hand kept the zoom on at normal distance.)
  * - The crop stays put while the hands are well inside it (the tracker's
  *   frame-to-frame regions stay valid); it re-centres when a hand nears its
  *   edge.
- * - While zoomed in, the full frame is checked every `fullEvery` frames, to
- *   notice when the person comes closer (then the zoom ends) and to keep
- *   other hands.
  * - The zoom ends after `loseMs` without a hand in it.
  */
 import type { HandFrame, PoseFrame } from './types';
@@ -29,15 +31,21 @@ export interface ZoomRect {
 }
 
 export const ZOOM = {
-  /** A body with shoulders narrower than this share of the frame width is far away. */
-  farShoulders: 0.24,
+  /**
+   * A body with shoulders narrower than this share of the frame width is far
+   * away. Round 2 recordings: 0.21–0.25 at normal distance on a phone, 0.18–0.20
+   * at 1.5–2 m, where hands were still found without the zoom.
+   */
+  farShoulders: 0.17,
+  /** The full frame must find no hand this long before zooming in, ms. */
+  emptyMs: 600,
   /** Crop side, in shoulder widths. */
   bodyScale: 3.4,
   /** Crop side limits, as a share of the frame width. */
   sideMin: 0.2,
   sideMax: 0.7,
-  /** Run the full frame on every n-th frame while zoomed in. */
-  fullEvery: 2,
+  /** Run the full frame on every n-th frame while zoomed in (1: always). */
+  fullEvery: 1,
   /** The zoom ends after this long without a hand in the crop, ms. */
   loseMs: 1500,
   /** A hand this close to the crop edge (share of the crop) re-centres it. */
@@ -101,12 +109,13 @@ export function fromCrop(hand: HandFrame, r: ZoomRect): HandFrame {
   };
 }
 
-/** Full-frame hands, plus crop hands that are not already among them (by wrist position). */
+/** Full-frame hands; crop hands only when the full frame found none. */
 export function mergeHands(full: readonly HandFrame[], zoomed: readonly HandFrame[], minApart = 0.04): HandFrame[] {
-  const out = [...full];
+  if (full.length) return [...full];
+  const out: HandFrame[] = [];
   for (const z of zoomed) {
     const w = z.landmarks[0]!;
-    if (!full.some((f) => Math.hypot(f.landmarks[0]!.x - w.x, f.landmarks[0]!.y - w.y) < minApart)) out.push(z);
+    if (!out.some((f) => Math.hypot(f.landmarks[0]!.x - w.x, f.landmarks[0]!.y - w.y) < minApart)) out.push(z);
   }
   return out;
 }
@@ -121,6 +130,8 @@ export class ZoomPlanner {
   rect: ZoomRect | null = null;
   private frame = 0;
   private lastFound = -Infinity;
+  /** Last time the full frame found a hand. */
+  private lastFull = -Infinity;
 
   constructor(private readonly cfg = ZOOM) {}
 
@@ -136,15 +147,16 @@ export class ZoomPlanner {
    */
   update(t: number, full: readonly HandFrame[] | null, zoomed: readonly HandFrame[], poses: readonly PoseFrame[] | null, aspect: number): ZoomRect | null {
     this.frame++;
+    if (full && full.length) this.lastFull = t;
     if (this.rect) {
       if (zoomed.length) {
         this.lastFound = t;
         this.recentre(zoomed, aspect);
       }
-      const close = full !== null && full.length >= Math.max(1, zoomed.length) && full.every((h) => handHeight(h) >= this.cfg.closeEnough);
-      if (close || t - this.lastFound > this.cfg.loseMs) this.rect = null;
+      // The full frame finds hands again (the person came closer), or the crop has lost them.
+      if ((full !== null && full.length > 0) || t - this.lastFound > this.cfg.loseMs) this.rect = null;
     }
-    if (!this.rect && poses && full !== null && full.length < 2) {
+    if (!this.rect && poses && full !== null && full.length === 0 && t - this.lastFull >= this.cfg.emptyMs) {
       // The nearest far-away body (widest shoulders among those that are far).
       const far = poses
         .map((p) => ({ p, r: rectForBody(p, aspect, this.cfg) }))

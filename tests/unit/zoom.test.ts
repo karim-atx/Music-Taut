@@ -42,35 +42,38 @@ describe('far hands: zoomed-in crop', () => {
     expect(back.worldLandmarks).toBe(inCrop.worldLandmarks);
     expect(mergeHands([back], [back])).toHaveLength(1);
     expect(mergeHands([], [back])).toHaveLength(1);
+    expect(mergeHands([], [back, back])).toHaveLength(1);
     // Small crops are scaled up for the tracker.
     expect(cropPixels({ x0: 0, y0: 0, w: 0.1, h: 0.18 }, 1280)).toBe(ZOOM.minPx);
   });
 
-  it('zooms in when a far body shows fewer than 2 hands; alternates the full frame; ends when hands are lost or the person comes closer', () => {
+  it('zooms in only when a far body has shown no hand for 0.6 s; the full frame always runs; ends when it finds a hand or the crop loses them', () => {
     const z = new ZoomPlanner();
     // Near body, no hands: no zoom.
     expect(z.update(0, [], [], [body(0.5, 0.35)], ASPECT)).toBeNull();
-    // Far body, no hands: zoom.
-    const r = z.update(33, [], [], [body(0.5, 0.1)], ASPECT);
+    // Far body, but hands were found recently: no zoom yet.
+    expect(z.update(100, [placed(OPEN_HAND, 0.5, 0.6, 0.3)], [], [body(0.5, 0.1)], ASPECT)).toBeNull();
+    expect(z.update(400, [], [], [body(0.5, 0.1)], ASPECT)).toBeNull();
+    // A body at normal phone distance (shoulders 0.21 of the frame) never zooms.
+    expect(new ZoomPlanner().update(5000, [], [], [body(0.5, 0.21)], ASPECT)).toBeNull();
+    // 0.6 s without a hand: zoom.
+    const r = z.update(800, [], [], [body(0.5, 0.1)], ASPECT);
     expect(r).not.toBeNull();
-    expect(z.runFull).toBe(false);
-    // The crop finds a hand: the full frame runs every other frame.
-    const small = fromCrop(placed(OPEN_HAND, 0.5, 0.6, 1.5), r!);
-    z.update(66, null, [small], null, ASPECT);
     expect(z.runFull).toBe(true);
-    z.update(99, [], [small], null, ASPECT);
-    expect(z.runFull).toBe(false);
+    // The crop finds a hand; the full frame still runs on every frame.
+    const small = fromCrop(placed(OPEN_HAND, 0.5, 0.6, 0.3), r!);
+    z.update(833, [], [small], null, ASPECT);
+    expect(z.runFull).toBe(true);
     expect(z.rect).not.toBeNull();
-    // The person comes closer: big hands in the full frame end the zoom.
+    // The full frame finds a hand: the zoom ends (and crop hands are not used next to full-frame ones).
     const big = placed(OPEN_HAND, 0.5, 0.6, 1.5);
-    expect(handSize(big, ASPECT)).toBeGreaterThan(ZOOM.closeEnough);
-    z.update(132, null, [small], null, ASPECT);
-    expect(z.update(165, [big], [small], null, ASPECT)).toBeNull();
+    expect(mergeHands([big], [small])).toEqual([big]);
+    expect(z.update(866, [big], [small], null, ASPECT)).toBeNull();
     // Zoom again, then no hand in the crop for over 1.5 s: it ends.
-    z.update(200, [], [], [body(0.5, 0.1)], ASPECT);
+    z.update(1500, [], [], [body(0.5, 0.1)], ASPECT);
     expect(z.rect).not.toBeNull();
-    let t = 233;
-    for (; t < 1800; t += 33) z.update(t, null, [], null, ASPECT);
+    let t = 1533;
+    for (; t < 3100; t += 33) z.update(t, [], [], null, ASPECT);
     expect(z.rect).toBeNull();
   });
 

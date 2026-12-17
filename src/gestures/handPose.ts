@@ -132,6 +132,8 @@ export interface HandPoseState {
   size: number;
   /** Image units per metre (running median). */
   scale: number;
+  /** +1 for a hand MediaPipe calls "Left", −1 for "Right" (a running vote, so one wrong label does not flip it). */
+  labelSign: 1 | -1;
 }
 
 /** Orientation and size of one tracked hand, smoothed over its frames. */
@@ -141,7 +143,7 @@ export class HandPoseTracker {
   /** Running vote of the left/right label: > 0 means "Left". */
   private labelVote = 0;
   private kind: Facing | null = null;
-  private last: HandPoseState = { facing: 0, orientation: 'side', size: NaN, scale: NaN };
+  private last: HandPoseState = { facing: 0, orientation: 'side', size: NaN, scale: NaN, labelSign: 1 };
 
   constructor(private readonly cfg = GESTURES.pinch) {
     this.size = new RunningMedian(cfg.sizeWindow);
@@ -159,6 +161,7 @@ export class HandPoseTracker {
       orientation: this.kind,
       size: this.size.push(worldHandSize(hand)),
       scale: this.scale.push(imageScale(hand, aspect)),
+      labelSign,
     };
     return this.last;
   }

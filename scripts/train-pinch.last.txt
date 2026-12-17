@@ -1,0 +1,160 @@
+
+################ shared ################
+
+### cross-device: trained on laptop, tested on phone. Frames: none 82%, index 100%, middle 59%, ring 82%, pinky 85%
+--- phone (model from laptop): recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/   0 (0/2)  middle 100/ 0/ 133 (1/2)  ring   100/ 0/ 133 (0/2)  pinky  100/ 0/ 133 (0/2)
+  side  index  100/ 0/  67 (0/2)  middle   0/44/   – (2/2)  ring    45/ 8/ 200 (1/2)  pinky   45/ 0/ 133 (1/2)
+  back  index  100/ 0/   0 (0/2)  middle 100/ 0/  66 (0/2)  ring   100/ 0/   0 (0/2)  pinky   95/ 0/   0 (0/2)
+  far   index    –/ –/   – (1/1)
+  false pinches/min: open 1.7 (1), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 0.70
+  pointing: 89% of point time
+
+### cross-device: trained on phone, tested on laptop. Frames: none 83%, index 63%, middle 71%, ring 86%, pinky 100%
+--- laptop (model from phone): recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/ 134 (0/2)  middle 100/ 0/  66 (0/2)  ring   100/ 0/  66 (0/2)  pinky  100/ 0/   0 (0/2)
+  side  index    6/81/ 300 (1/2)  middle  35/29/ -84 (1/2)  ring    60/ 0/ 133 (1/2)  pinky  100/ 0/   0 (0/2)
+  back  index  100/ 0/  67 (0/2)  middle 100/ 0/ 134 (0/2)  ring   100/ 0/  66 (0/2)  pinky  100/ 0/ 132 (0/2)
+  far   index    0/ 0/   – (1/1)
+  false pinches/min: open 1.7 (1), move 2.2 (1), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 1.40
+  pointing: 85% of point time
+
+### within laptop: halves. Frames: none 69%, index 90%, middle 100%, ring 100%, pinky 100% | none 87%, index 60%, middle 37%, ring 75%, pinky 55%
+--- laptop (each half by a model from the other half): recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/ 134 (0/2)  middle  58/ 0/ 166 (1/2)  ring   100/ 0/ 133 (0/2)  pinky   53/ 0/ 134 (1/2)
+  side  index   32/41/ 167 (0/2)  middle   0/95/   – (2/2)  ring    60/40/ 133 (1/2)  pinky  100/ 0/-200 (0/2)
+  back  index  100/ 0/   0 (0/2)  middle  91/ 0/ 134 (0/2)  ring   100/ 0/ 132 (0/2)  pinky   49/ 0/ 132 (1/2)
+  far   index    0/ 0/   – (1/1)
+  false pinches/min: open 5.1 (3), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 2.11
+  pointing: 85% of point time
+
+### within phone: halves. Frames: none 78%, index 100%, middle 100%, ring 100%, pinky 82% | none 94%, index 34%, middle 52%, ring 49%, pinky 77%
+--- phone (each half by a model from the other half): recall% / wrong% / delay ms (missed of steps)
+  palm  index    0/ 0/   – (2/2)  middle 100/ 0/ 133 (1/2)  ring    80/ 0/ 134 (0/2)  pinky  100/ 0/  67 (0/2)
+  side  index    0/ 0/   – (2/2)  middle   0/ 0/   – (2/2)  ring     0/ 0/   – (2/2)  pinky   45/ 0/   0 (1/2)
+  back  index  100/ 0/ 100 (0/2)  middle  96/ 0/ 133 (0/2)  ring   100/ 0/  66 (0/2)  pinky    0/ 0/   – (2/2)
+  far   index    –/ –/   – (1/1)
+  false pinches/min: open 1.7 (1), move 0.0 (0), point 8.8 (1), point-flick 0.0 (0), swipe 8.1 (1); all 2.09
+  pointing: 89% of point time
+
+### held-out laptop: each half by a model trained on the other device and the other half
+--- laptop · model (held-out): recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/ 134 (0/2)  middle 100/ 0/  66 (0/2)  ring   100/ 0/  66 (0/2)  pinky  100/ 0/   0 (0/2)
+  side  index   13/14/ 167 (1/2)  middle  35/29/ -84 (1/2)  ring    60/ 0/ 133 (1/2)  pinky  100/ 0/ 133 (0/2)
+  back  index  100/ 0/  67 (0/2)  middle 100/ 0/ 134 (0/2)  ring   100/ 0/  66 (0/2)  pinky  100/ 0/ 132 (0/2)
+  far   index    0/ 0/   – (1/1)
+  false pinches/min: open 1.7 (1), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 0.70
+  pointing: 85% of point time
+--- laptop · score: recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/ 134 (0/2)  middle  42/ 0/ 266 (1/2)  ring   100/ 0/ 133 (0/2)  pinky   56/ 0/ 217 (0/2)
+  side  index   13/19/ 167 (1/2)  middle   0/95/   – (2/2)  ring    60/40/ 199 (1/2)  pinky  100/ 0/-1033 (0/2)
+  back  index   93/ 0/  69 (0/2)  middle 100/ 0/ 134 (0/2)  ring   100/ 0/  66 (0/2)  pinky   49/ 0/ 199 (1/2)
+  far   index    0/ 0/   – (1/1)
+  false pinches/min: open 3.4 (2), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 1.40
+  pointing: 85% of point time
+
+### held-out phone: each half by a model trained on the other device and the other half
+--- phone · model (held-out): recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/   0 (0/2)  middle 100/ 0/ 133 (1/2)  ring   100/ 0/ 133 (0/2)  pinky  100/ 0/ 133 (0/2)
+  side  index  100/ 0/ 133 (0/2)  middle   0/44/   – (2/2)  ring    45/ 5/ 200 (1/2)  pinky   45/ 0/  67 (1/2)
+  back  index  100/ 0/   0 (0/2)  middle 100/ 0/  66 (0/2)  ring   100/ 0/   0 (0/2)  pinky   97/ 0/   0 (0/2)
+  far   index    –/ –/   – (1/1)
+  false pinches/min: open 1.7 (1), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 0.70
+  pointing: 89% of point time
+--- phone · score: recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/   0 (0/2)  middle   0/ 0/   – (2/2)  ring   100/ 0/ 133 (0/2)  pinky  100/ 0/ 133 (0/2)
+  side  index    0/ 0/   – (2/2)  middle   0/44/   – (2/2)  ring     0/ 5/   – (2/2)  pinky   19/ 0/ 800 (1/2)
+  back  index  100/ 0/ 100 (0/2)  middle  96/ 0/ 133 (0/2)  ring   100/ 0/  66 (0/2)  pinky   50/48/ 267 (1/2)
+  far   index    –/ –/   – (1/1)
+  false pinches/min: open 0.0 (0), move 0.0 (0), point 8.8 (1), point-flick 0.0 (0), swipe 0.0 (0); all 0.70
+  pointing: 89% of point time
+
+################ softmax ################
+
+### cross-device: trained on laptop, tested on phone. Frames: none 90%, index 64%, middle 64%, ring 82%, pinky 85%
+--- phone (model from laptop): recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/   0 (0/2)  middle  94/ 0/ 267 (1/2)  ring   100/ 0/  67 (0/2)  pinky  100/ 0/  66 (0/2)
+  side  index    0/ 0/   – (2/2)  middle  11/ 0/1033 (1/2)  ring    45/ 3/ 133 (1/2)  pinky   45/ 0/  67 (1/2)
+  back  index   86/ 0/   0 (0/2)  middle  92/ 0/ 133 (0/2)  ring   100/ 0/  66 (0/2)  pinky   97/ 0/   0 (0/2)
+  far   index    –/ –/   – (1/1)
+  false pinches/min: open 1.7 (1), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 0.70
+  pointing: 89% of point time
+
+### cross-device: trained on phone, tested on laptop. Frames: none 87%, index 65%, middle 62%, ring 56%, pinky 88%
+--- laptop (model from phone): recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/ 134 (0/2)  middle  58/ 0/ 166 (1/2)  ring   100/ 0/  66 (0/2)  pinky   56/ 0/ 135 (0/2)
+  side  index   32/68/ 167 (0/2)  middle  69/31/   0 (0/2)  ring    16/27/  66 (1/2)  pinky  100/ 0/-1033 (0/2)
+  back  index  100/ 0/  67 (0/2)  middle 100/ 0/ 134 (0/2)  ring    57/43/  67 (1/2)  pinky  100/ 0/ 132 (0/2)
+  far   index    0/100/   – (1/1)
+  false pinches/min: open 3.4 (2), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 1.40
+  pointing: 85% of point time
+
+### within laptop: halves. Frames: none 74%, index 90%, middle 100%, ring 100%, pinky 62% | none 93%, index 41%, middle 24%, ring 31%, pinky 55%
+--- laptop (each half by a model from the other half): recall% / wrong% / delay ms (missed of steps)
+  palm  index   63/ 0/ 135 (1/2)  middle  41/ 0/ 166 (1/2)  ring   100/ 0/ 133 (0/2)  pinky   53/ 0/ 134 (0/2)
+  side  index   32/ 0/ 167 (0/2)  middle   0/54/   – (2/2)  ring     0/40/   – (2/2)  pinky   62/ 0/ 199 (1/2)
+  back  index  100/ 0/  67 (0/2)  middle 100/ 0/ 134 (0/2)  ring    57/ 0/ 201 (1/2)  pinky   49/ 0/ 132 (1/2)
+  far   index    0/ 0/   – (1/1)
+  false pinches/min: open 5.1 (3), move 0.0 (0), point 0.0 (0), point-flick 6.8 (1), swipe 0.0 (0); all 2.81
+  pointing: 85% of point time
+
+### within phone: halves. Frames: none 71%, index 100%, middle 22%, ring 100%, pinky 79% | none 94%, index 20%, middle 23%, ring 42%, pinky 77%
+--- phone (each half by a model from the other half): recall% / wrong% / delay ms (missed of steps)
+  palm  index    0/ 0/   – (2/2)  middle   0/ 0/   – (2/2)  ring    56/ 0/ 200 (1/2)  pinky  100/ 0/  66 (0/2)
+  side  index    0/ 0/   – (2/2)  middle   0/ 0/   – (2/2)  ring     0/ 0/   – (2/2)  pinky   45/ 0/  67 (1/2)
+  back  index  100/ 0/ 100 (0/2)  middle  59/24/ 233 (1/2)  ring   100/ 0/  66 (0/2)  pinky  100/ 0/-566 (0/2)
+  far   index    –/ –/   – (1/1)
+  false pinches/min: open 1.7 (1), move 4.3 (2), point 8.8 (1), point-flick 0.0 (0), swipe 8.1 (1); all 3.48
+  pointing: 88% of point time
+
+### held-out laptop: each half by a model trained on the other device and the other half
+--- laptop · model (held-out): recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/ 134 (0/2)  middle  58/ 0/ 166 (1/2)  ring   100/ 0/  66 (0/2)  pinky   56/ 0/ 135 (0/2)
+  side  index   32/54/ 167 (0/2)  middle  61/29/   0 (0/2)  ring    16/ 0/  66 (1/2)  pinky  100/ 0/-200 (0/2)
+  back  index  100/ 0/  67 (0/2)  middle 100/ 0/ 134 (0/2)  ring    57/43/  67 (1/2)  pinky  100/ 0/ 132 (0/2)
+  far   index    0/100/   – (1/1)
+  false pinches/min: open 5.1 (3), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 2.11
+  pointing: 85% of point time
+
+### held-out phone: each half by a model trained on the other device and the other half
+--- phone · model (held-out): recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/   0 (0/2)  middle  94/ 0/ 267 (1/2)  ring   100/ 0/  67 (0/2)  pinky  100/ 0/   0 (0/2)
+  side  index    0/ 0/   – (2/2)  middle   0/ 0/   – (2/2)  ring     8/ 5/ 133 (1/2)  pinky   45/ 0/   0 (1/2)
+  back  index  100/ 0/   0 (0/2)  middle  92/ 0/ 133 (0/2)  ring   100/ 0/  66 (0/2)  pinky   95/ 0/   0 (0/2)
+  far   index    –/ –/   – (1/1)
+  false pinches/min: open 3.4 (2), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 16.3 (2); all 2.78
+  pointing: 89% of point time
+
+### calibration on phone (model from laptop): shift {"index":0,"middle":0,"ring":0,"pinky":0}
+--- phone rest · not calibrated: recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/  67 (0/1)  middle   –/ –/   – (1/1)  ring   100/ 0/ 134 (0/1)  pinky  100/ 0/ 133 (0/1)
+  side  index  100/ 0/  67 (0/2)  middle   0/44/   – (2/2)  ring    45/ 8/ 200 (1/2)  pinky   45/ 0/ 133 (1/2)
+  back  index  100/ 0/   0 (0/2)  middle 100/ 0/  66 (0/2)  ring   100/ 0/   0 (0/2)  pinky   95/ 0/   0 (0/2)
+  far   index    –/ –/   – (1/1)
+  false pinches/min: open 2.0 (1), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 0.74
+  pointing: 89% of point time
+--- phone rest · calibrated: recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/  67 (0/1)  middle   –/ –/   – (1/1)  ring   100/ 0/ 134 (0/1)  pinky  100/ 0/ 133 (0/1)
+  side  index  100/ 0/  67 (0/2)  middle   0/44/   – (2/2)  ring    45/ 8/ 200 (1/2)  pinky   45/ 0/ 133 (1/2)
+  back  index  100/ 0/   0 (0/2)  middle 100/ 0/  66 (0/2)  ring   100/ 0/   0 (0/2)  pinky   95/ 0/   0 (0/2)
+  far   index    –/ –/   – (1/1)
+  false pinches/min: open 2.0 (1), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 0.74
+  pointing: 89% of point time
+
+### calibration on laptop (model from phone): shift {"index":-0.15,"middle":0,"ring":0,"pinky":0}
+--- laptop rest · not calibrated: recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/ 135 (0/1)  middle 100/ 0/  66 (0/1)  ring   100/ 0/ 199 (0/1)  pinky  100/ 0/   0 (0/1)
+  side  index    6/81/ 300 (1/2)  middle  35/29/ -84 (1/2)  ring    60/ 0/ 133 (1/2)  pinky  100/ 0/   0 (0/2)
+  back  index  100/ 0/  67 (0/2)  middle 100/ 0/ 134 (0/2)  ring   100/ 0/  66 (0/2)  pinky  100/ 0/ 132 (0/2)
+  far   index    0/ 0/   – (1/1)
+  false pinches/min: open 2.0 (1), move 2.2 (1), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 1.50
+  pointing: 85% of point time
+--- laptop rest · calibrated: recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/ 135 (0/1)  middle 100/ 0/  66 (0/1)  ring   100/ 0/ 199 (0/1)  pinky  100/ 0/   0 (0/1)
+  side  index   13/81/ 167 (1/2)  middle  35/29/ -84 (1/2)  ring    60/ 0/ 133 (1/2)  pinky  100/ 0/   0 (0/2)
+  back  index  100/ 0/  67 (0/2)  middle 100/ 0/ 134 (0/2)  ring   100/ 0/  66 (0/2)  pinky  100/ 0/ 132 (0/2)
+  far   index    0/ 0/   – (1/1)
+  false pinches/min: open 2.0 (1), move 2.2 (1), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 1.50
+  pointing: 85% of point time
+
+Saved src/gestures/pinchModel.json (3122 frames).

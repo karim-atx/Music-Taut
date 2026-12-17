@@ -51,7 +51,8 @@ let forceZoom = false;
 
 function loadZoom(): void {
   if (zoomLm || zoomLoading || zoomFailed) return;
-  zoomLoading = createLandmarker(true, 2).then(
+  // Stricter than the full-frame tracker: a phantom hand in the crop must not persist (Round 2 recordings).
+  zoomLoading = createLandmarker(true, 2, { minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5 }).then(
     (m) => {
       zoomLm = m.landmarker;
     },

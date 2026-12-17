@@ -12,6 +12,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "eval:pinch": "vitest run --config scripts/vitest.config.ts eval-pinch",
+    "train:pinch": "vitest run --config scripts/vitest.config.ts train-pinch",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "fetch:mediapipe": "node scripts/fetch-mediapipe.mjs",

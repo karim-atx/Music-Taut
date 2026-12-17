@@ -64,14 +64,20 @@ export const TRACKING = {
     maxRejectStreak: 3,
   },
 
-  /** Coasting: how long a lost hand stays on screen. */
+  /**
+   * Coasting: how long a lost hand stays on screen. Round 2 recordings
+   * (12–14 processed fps): with 3 frames / 200 ms, fast swipes and turning
+   * the hand over lost the hand 10–11 times per swipe step and 4–8 times
+   * per back-of-hand series (each loss is a new hand, which drops its pinch);
+   * with about 350–425 ms: 2–4 and 1–3.
+   */
   coasting: {
     /** At least this long, in ms. */
-    minMs: 200,
+    minMs: 300,
     /** Or this many processed frames, whichever is longer. */
-    frames: 3,
+    frames: 5,
     /** But never longer than this, in ms. */
-    maxMs: 400,
+    maxMs: 450,
   },
 
   /**
@@ -88,9 +94,9 @@ export const TRACKING = {
    * - Tracking (how much a hand's box must overlap last frame's) stays 0.5.
    */
   confidence: {
-    minHandDetectionConfidence: 0.35,
-    minHandPresenceConfidence: 0.3,
-    minTrackingConfidence: 0.5,
+    minHandDetectionConfidence: 0.35 as number,
+    minHandPresenceConfidence: 0.3 as number,
+    minTrackingConfidence: 0.5 as number,
   },
 };
 

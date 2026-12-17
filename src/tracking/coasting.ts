@@ -12,8 +12,8 @@
  * 3. Good frames are smoothed with the One Euro filter (oneEuro.ts).
  * 4. A hand that is lost (or whose frame was rejected) keeps being shown for
  *    a short time ("coasting"), moved along its last velocity and fading out.
- *    The window is 3 processed frames or 200 ms, whichever is longer, capped
- *    at 400 ms (config.ts).
+ *    The window is 5 processed frames or 300 ms, whichever is longer, capped
+ *    at 450 ms (config.ts).
  *
  * Contract for gestures (Phase 1), see `canStartGesture` and `holdsGesture`:
  * - A coasting hand is uncertain: no new pinch may start from it. It may
@@ -43,7 +43,7 @@ export interface TrackedHand {
 }
 
 export interface PersistenceOptions {
-  /** Fixed coasting window in ms. Omit to use config.ts (3 frames or 200 ms, max 400 ms). */
+  /** Fixed coasting window in ms. Omit to use config.ts (5 frames or 300 ms, max 450 ms). */
   coastMs?: number;
   /** Largest wrist move between two frames that still counts as the same hand (normalised image units). */
   maxMatchDistance: number;

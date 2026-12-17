@@ -21,20 +21,20 @@ function shifted(dx: number, dy = 0): HandFrame {
 const plain = () => new HandPersistence({ smooth: false });
 
 describe('coasting window', () => {
-  it('is 3 processed frames or 200 ms, whichever is longer, capped at 400 ms', () => {
-    expect(coastWindowMs(1000 / 30)).toBe(200); // 30 fps: 3 frames = 100 ms → 200 ms
-    expect(coastWindowMs(100)).toBe(300); // 10 fps: 3 frames = 300 ms
-    expect(coastWindowMs(1000 / 7.5)).toBeCloseTo(400, 5); // 7.5 fps: 3 frames = 400 ms
-    expect(coastWindowMs(250)).toBe(400); // 4 fps: capped
+  it('is 5 processed frames or 300 ms, whichever is longer, capped at 450 ms', () => {
+    expect(coastWindowMs(1000 / 30)).toBe(300); // 30 fps: 5 frames = 167 ms → 300 ms
+    expect(coastWindowMs(1000 / 12)).toBeCloseTo(416.7, 1); // 12 fps (the Round 2 laptop): 5 frames
+    expect(coastWindowMs(100)).toBe(450); // 10 fps: 5 frames = 500 ms → capped
+    expect(coastWindowMs(250)).toBe(450); // 4 fps: capped
   });
 
   it('follows the measured time between processed frames', () => {
     const hp = plain();
     for (let i = 0; i < 30; i++) hp.update([shifted(0)], i * 33);
-    expect(hp.coastMs).toBe(200);
+    expect(hp.coastMs).toBe(300);
     const slow = plain();
-    for (let i = 0; i < 30; i++) slow.update([shifted(0)], i * 133);
-    expect(slow.coastMs).toBeCloseTo(399, 0);
+    for (let i = 0; i < 30; i++) slow.update([shifted(0)], i * 80);
+    expect(slow.coastMs).toBeCloseTo(400, 0);
   });
 });
 
@@ -52,7 +52,7 @@ describe('HandPersistence (coasting)', () => {
     hp.update([shifted(0.033)], 33);
     const id = hp.update([shifted(0.066)], 66)[0]!.id;
     const window = hp.coastMs;
-    expect(window).toBe(200);
+    expect(window).toBe(300);
 
     // Lost from here on: the fade starts at full opacity.
     const at100 = hp.update([], 100)[0]!;
@@ -71,13 +71,13 @@ describe('HandPersistence (coasting)', () => {
     expect(hp.view(66 + window + 1)).toEqual([]);
   });
 
-  it('lasts 400 ms at 7.5 fps (3 frames of 133 ms)', () => {
+  it('lasts 450 ms at 7.5 fps (5 frames of 133 ms, capped)', () => {
     const hp = plain();
     for (let i = 0; i < 30; i++) hp.update([shifted(0)], i * 133);
     const last = 29 * 133;
     hp.update([], last + 133);
-    expect(hp.view(last + 390)).toHaveLength(1);
-    expect(hp.view(last + 420)).toEqual([]);
+    expect(hp.view(last + 440)).toHaveLength(1);
+    expect(hp.view(last + 470)).toEqual([]);
   });
 
   it('treats a coasting hand as uncertain: no new gestures, but an existing pinch is held', () => {
@@ -87,7 +87,7 @@ describe('HandPersistence (coasting)', () => {
     expect(canStartGesture(coasting!)).toBe(false);
     expect(holdsGesture(coasting)).toBe(true);
     // Really gone: the pinch may be released.
-    expect(holdsGesture(hp.view(450)[0])).toBe(false);
+    expect(holdsGesture(hp.view(550)[0])).toBe(false);
   });
 
   it('picks the same hand back up when it is detected again within the window', () => {
@@ -103,7 +103,7 @@ describe('HandPersistence (coasting)', () => {
     const hp = plain();
     const id = hp.update([realHand], 0)[0]!.id;
     hp.update([], 100);
-    const later = hp.update([realHand], 450)[0]!;
+    const later = hp.update([realHand], 550)[0]!;
     expect(later.id).not.toBe(id);
   });
 
