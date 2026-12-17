@@ -35,7 +35,7 @@ export function otherHand(h: HandFrame = OPEN_HAND): HandFrame {
  * Moves fingertips onto the thumb tip so they touch at `gapM` metres (world)
  * and nearly touch in the image.
  */
-export function pinching(h: HandFrame, fingers: Finger | Finger[], gapM = 0.01): HandFrame {
+export function pinching(h: HandFrame, fingers: Finger | Finger[], gapM = 0.01, imageK = 0.1): HandFrame {
   const c = clone(h);
   const thumbW = c.worldLandmarks[LM.THUMB_TIP]!;
   const thumbI = c.landmarks[LM.THUMB_TIP]!;
@@ -46,7 +46,7 @@ export function pinching(h: HandFrame, fingers: Finger | Finger[], gapM = 0.01):
     const k = gapM / d;
     c.worldLandmarks[i] = { x: thumbW.x + (w.x - thumbW.x) * k, y: thumbW.y + (w.y - thumbW.y) * k, z: thumbW.z + (w.z - thumbW.z) * k };
     const p = c.landmarks[i]!;
-    c.landmarks[i] = { x: thumbI.x + (p.x - thumbI.x) * 0.1, y: thumbI.y + (p.y - thumbI.y) * 0.1, z: p.z };
+    c.landmarks[i] = { x: thumbI.x + (p.x - thumbI.x) * imageK, y: thumbI.y + (p.y - thumbI.y) * imageK, z: p.z };
   }
   return c;
 }

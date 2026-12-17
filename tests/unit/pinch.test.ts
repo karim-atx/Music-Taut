@@ -125,6 +125,18 @@ describe('pinch timing and rules', () => {
     expect(p.update(OPEN_HAND, 'tracked', 420).finger).toBeNull();
   });
 
+  it('Simple mode: a two-finger touch counts as one finger only when that finger clearly dominates (the margin decides)', () => {
+    // Index right on the thumb; middle only halfway there.
+    const dominant = pinching(pinching(OPEN_HAND, 'middle', 0.05, 0.55), 'index');
+    const s = hold(new HandPinch(), dominant, 0, 400);
+    expect(s.scores.index - s.scores.middle).toBeGreaterThanOrEqual(0.12);
+    expect(s.finger).toBe('index');
+    // Both right on the thumb: about equal, so no pinch and no string.
+    const equal = hold(new HandPinch(), pinching(OPEN_HAND, ['index', 'middle']), 0, 400);
+    expect(Math.abs(equal.scores.index - equal.scores.middle)).toBeLessThan(0.12);
+    expect(equal.finger).toBeNull();
+  });
+
   it('Simple mode: two fingers on the thumb together fail the margin and start nothing; a held finger stays held', () => {
     const p = new HandPinch();
     expect(hold(p, pinching(OPEN_HAND, ['index', 'middle']), 0, 400).finger).toBeNull();

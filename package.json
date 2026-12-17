@@ -7,6 +7,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite",
+    "dev:phone": "vite --mode phone",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
@@ -15,6 +16,7 @@
     "test:e2e": "playwright test",
     "fetch:mediapipe": "node scripts/fetch-mediapipe.mjs",
     "predev": "node scripts/fetch-mediapipe.mjs",
+    "predev:phone": "node scripts/fetch-mediapipe.mjs",
     "prebuild": "node scripts/fetch-mediapipe.mjs"
   },
   "dependencies": {
@@ -26,6 +28,7 @@
   "devDependencies": {
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
