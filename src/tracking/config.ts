@@ -27,6 +27,15 @@ export const TRACKING = {
     world: { minCutoff: 0.5, beta: 12, dCutoff: 1 } as OneEuroParams,
   },
 
+  /**
+   * Most hands the tracker looks for: up to 3 people. Add ?hands=2 to the URL
+   * to compare the cost (see the readout's detect time).
+   */
+  maxHands: 6,
+
+  /** Pose results per second while more than 2 hands are in view (to tell whose hands are whose). */
+  poseFps: 5,
+
   /** Bad-frame rejection (see frameCheck.ts). */
   rejection: {
     /** A bone that changes length by more than this share of its running average is suspect. */

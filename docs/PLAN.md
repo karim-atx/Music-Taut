@@ -67,7 +67,7 @@ Taut is one static web app (Vite + TypeScript) hosted on GitHub Pages. The same 
 
 | Layer | Choice | Notes |
 | --- | --- | --- |
-| Hand tracking | [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js) (`@mediapipe/tasks-vision`), `numHands: 2`, VIDEO mode, GPU delegate with CPU fallback | 21 points per hand on the image, plus the same points in real-world metres centred on the hand |
+| Hand tracking | [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js) (`@mediapipe/tasks-vision`), `numHands: 6` (so other people's hands are seen and kept out of play; `?hands=N` changes it), VIDEO mode, GPU delegate with CPU fallback. [Pose Landmarker lite](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) runs at about 5 fps only while more than 2 hands are in view, to tell whose hands are whose | 21 points per hand on the image, plus the same points in real-world metres centred on the hand |
 | Frame timing | `video.requestVideoFrameCallback()` runs detection once per new camera frame; `requestAnimationFrame` draws | rVFC works in Chrome 83+, Safari 15.4+ and Firefox 132+ ([web.dev](https://web.dev/articles/requestvideoframecallback-rvfc)) |
 | Threading | Start on the main thread; move detection into a Web Worker if it takes more than \~12 ms per frame | MediaPipe’s guide warns that detection blocks the UI thread and suggests workers |
 | Person outline | MediaPipe Image Segmenter with the selfie model; optional, off by default on phones | Dims the room around you |
@@ -109,8 +109,11 @@ A new string is made only when **both hands pinch at the same time**. One-hand g
 - A pinch is the thumb tip (landmark 4) touching one or more fingertips of the same hand: index (8), middle (12), ring (16), pinky (20).
 - Distances are measured in MediaPipe’s world landmarks, which are in metres and centred on the hand ([docs](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js)). A pinch therefore reads the same whether you sit close to the camera or far away.
 - Starting thresholds, to be tuned on recorded data: a finger joins the pinch below 2.0 cm and leaves above 3.2 cm. The gap between the two values stops flicker at the edge.
+  - Phase 1a note: these values hold on the 15–20 fps recordings (`still`, `flick-fast`: pinched fingers read 1.5–2.4 cm). The older 7.5 fps recordings read 2.8–4.5 cm for pinched fingers, so they do not pinch at these values. The values are in `src/gestures/config.ts`; re-check them on new pinch recordings before changing them.
 - Ring and pinky get 0.5 cm more slack. Tracking is measurably less accurate for those two fingers (see Instruments and playing styles).
 - The pinch set (for example `{index}` or `{index, middle, ring}`) must stay the same for 120 ms before it counts. This skips passing touches and the in-between shapes while fingers close.
+- **Coasting:** a hand that is briefly lost (see Hand tracking) never starts a new pinch, and a pinch it already holds is kept until the hand is really gone. So a string being stretched survives a dropped frame.
+- **Simple mode** (Phase 1a, and the default for first-time users): only single-finger pinches start a pinch. A multi-finger touch is ignored, except that a finger already pinching stays pinched while another finger brushes the thumb.
 - Two more hand shapes are recognised for tools: **fist** (all fingertips folded to the palm, no fingertip on the thumb) and **open palm** (all fingers straight).
 
 **Which hand is which.** Taut never uses MediaPipe’s left/right label. That label assumes a mirrored image and flips when the input is mirrored ([API reference](https://developers.google.com/edge/api/mediapipe/python/mp/tasks/vision/HandLandmarkerResult)). Every mapping in Taut works the same whichever hand does what. So the app only needs to keep the two hands apart from frame to frame, which it does by position.
@@ -131,6 +134,16 @@ A new string is made only when **both hands pinch at the same time**. One-hand g
 - Each string ignores new plucks for 50 ms after one, so a single flick never sounds twice. Crossings slower than about 1 palm length per second make no sound, so hands can move slowly past strings and an open palm can settle on a string to mute it. Several fingertips crossing one after another count as separate plucks, which gives natural strums.
 - A hand that is pinching or making a fist never plucks. So drawing a new string through old ones does not set them off.
 - **Bow** (violin, and any string in Drone style): a fingertip that stays on a string and slides along it bows it. The note lasts while the finger moves and gets louder when it moves faster.
+
+**Several people: the main player**
+
+Only one person plays at a time: the **main player**. Only the main player's hands make, pin and pluck strings. Everyone else's hands are drawn faded and grey, and their pinches and flicks do nothing.
+
+- **Seeing everyone:** the hand tracker looks for up to 6 hands.
+- **Whose hands are whose:** while more than 2 hands are in view, MediaPipe Pose Landmarker (lite, bundled like the hand model) runs about 5 times a second in the same worker. Each hand goes to the person whose pose wrist is nearest (within 2.5 palm lengths). People keep their identity between pose results by body position, and a hand keeps its person between pose results, so two people standing close do not swap. With only 1 or 2 hands in view, pose does not run and the hands are one person. Without pose (still loading, failed, or a replayed recording), new hands pair up by position, closest first, within arm's reach (9 palm lengths). Like the rest of Taut, this never uses MediaPipe's left/right label.
+- **Who is main:** at first nobody is. The first person to pinch becomes the main player. A small “Main player” tag then shows under their hands whenever someone else is in view.
+- **Switching:** tap or click on another person, or press **Switch player** (shown when 2 or more people are in view; it cycles through them left to right). Switching resets everything: strings are cleared, ringing sounds fade out quickly, and pinch states start over. If there are strings, the app asks first: “Switch to this player? Your strings will be cleared.” with Switch and Cancel.
+- **Leaving:** if the main player is out of view for more than 3 s, their strings stay but they stop being the main player. The next person to pinch takes over, which counts as a switch. With strings on screen the app asks first. If nobody answers within 8 s (for example, no one is at the screen), it just switches and resets. Choosing “Keep strings” lets the new person play the strings that are there.
 
 **One-hand tools**
 
@@ -265,7 +278,22 @@ The string’s movement on screen is driven by the same numbers as the sound, so
 - **At rest:** pinned strings breathe: the glow swells and fades over about 4 seconds and the line drifts by about a pixel.
 - Each playing style has its own motion, shown live in the design canvas’s Strings board.
 
-**Hand tracking overlay.** Whenever a hand is in view, its tracking skeleton is drawn over it, like hand-recognition software: all 21 joints as small dots, thin lines along each finger and across the palm, rings on the fingertips, and corner brackets around the hand with a small label (for example “HAND A · INDEX PINCH · 98%”). The fingers taking part in a pinch light up in the instrument’s colour. A setting can hide the overlay for clean recordings.
+**Hand tracking overlay.** Whenever a hand is in view, its tracking skeleton is drawn over it, like hand-recognition software: all 21 joints as small dots, thin lines along each finger and across the palm, rings on the fingertips, and corner brackets around the hand with a small label (for example “HAND A · INDEX PINCH · 98%”). The rings of the fingers taking part in a pinch fill in. A setting can hide the overlay for clean recordings.
+
+**The skeleton shows the instrument** you are about to make (Phase 1a):
+
+| State | Skeleton colour |
+| --- | --- |
+| Not pinching | Default overlay colour (ink) |
+| One hand pinching | That hand previews the same-finger instrument: index → Guitar, middle → Violin, ring → Harp, pinky → Oud |
+| Both hands pinching | Both hands show the pair's instrument (for example index + middle → Bass, index + pinky → Sitar). A pair with no instrument stays default and is tagged “No instrument” |
+| Stretching a string | The hands holding it keep the string's instrument colour, even if a finger reading wobbles |
+| After letting go | Fades back to the default colour |
+| Another person's hands | Faded grey |
+
+- Every colour change is a cross-fade of about 150 ms, restarted from the current mix, so it never jumps. The colour follows the pinch *state*, which already has hysteresis and the 120 ms stability rule, so it cannot flicker at a threshold.
+- Instrument colours are the dark-mode or light-mode values from the Instruments table.
+- A small Memphis tag with the instrument name sits above the pinch point of each pinching hand, so the colour is never the only cue (for colour-blind players).
 
 **How a plucked string moves:** a real string vibrates as a sum of standing waves (harmonics). Taut draws each string as that sum, with each wave fading over time:
 
@@ -333,9 +361,26 @@ The camera view fills the whole window; all controls sit on thin floating bars s
 - **Permission screen:** explains that video stays on the device before the browser asks for the camera. A Start button there also switches on sound, which browsers only allow after a tap.
 - **Problem screens** with a clear next step: camera blocked, no camera found, camera used by another app, model failed to load, browser too old, too dark, only one hand visible, a hand cut off at the edge of the frame (“step back a little”).
 
+**Phase 1a layout** (the full HUD comes in Phase 3):
+
+- **Laptops and tablets:** string counter (n/6), **Clear all** and **Switch player** (only with 2 or more people in view) at the bottom right. The dev tools panel (dev builds and `?dev`) sits at the bottom left.
+- **Phone, portrait:** the same controls in a row at the bottom centre, within thumb reach. The dev tools fold into a small pill at the top right.
+- **Phone, landscape:** the controls in a column on the right side, so they never cover the middle of the camera view. The debug readout sits beside the logo.
+- **Messages** (“Move your hand back a little”, camera slowing down, gentle notes such as “Six strings is the limit — the oldest one faded away”) stack in one column under the top bar. “Looking for your hands…” sits in the middle (lower in landscape). The switch-player question is a small card in the middle.
+- Everything keeps clear of the notch and home bar (safe-area insets), and the browser tests check at 390×844 and 844×390 that no two of these overlap.
+
 Controls fade to 30% opacity after 3 seconds without mouse movement, so they stay out of the way while you play. A UI mockup of this layout is in the design artifact.
 
 ## Phones and tablets
+
+**Portrait and landscape** (Phase 1a):
+
+- Orientation is never locked, and the camera image fills the screen in either orientation.
+- On a rotation, the app asks the running camera for an image of the matching shape (`applyConstraints` with the aspect ratio, about 1280×720 or 720×1280). It does not restart the camera, the hand tracker or the sound.
+- Everything goes through one video-to-screen transform, recalculated on every resize and orientation change. That covers the video, hands, strings, tags and taps.
+- **Strings live in camera space:** coordinates centred on the image and measured in units of the image's shorter side. A rotation changes the crop of the camera image but not this space. So pinned strings stay in place relative to the camera image, and their length in palm lengths, and so their pitch, does not change.
+- If part of a pinned string falls outside the screen after a rotation, it is drawn clipped at the screen edge (Liang–Barsky line clipping). A string wholly outside is pulled in to lie along the nearest edge. Strings are never deleted by a rotation, and plucking uses the visible part.
+- **First hand found fast:** the hand model loads, and the GPU runs one warm-up detection, in the background while the start screen shows. Tapping Start then only has to open the camera. Until the first hand is found, a Memphis “Looking for your hands…” pill shows in the middle of the screen.
 
 Phones are in scope for the first release: the same web app runs in Safari on iPhone and iPad and in Chrome on Android, with no separate app.
 
@@ -418,7 +463,9 @@ One public repository, [github.com/karim-atx/Music-Taut](https://github.com/kari
 Six phases, each ending in a working app on laptops and phones:
 
 0. **Foundations:** repo, Vite + TypeScript, test setup, CI, GitHub Pages deploy, bundled model files, and the dev tools (landmark recorder and replayer, debug overlay, touch mode). You record the landmark fixtures at the end of this phase.
-1. **Full gesture system with basic sound:** camera picker, tracking with the hand skeleton overlay, every pinch shape, all six instruments and all seven playing styles, pin and pluck, 6-string limit, length-to-pitch with scales, mute, grab, delete and re-tune. Phone basics: Start button, iPhone silent-switch fix, adaptive quality.
+1. **Full gesture system with basic sound**, in two pull requests:
+   - **1a:** create, pin and pluck strings with sound (Extended Karplus–Strong worklet, simple per-instrument voicing, 32-voice cap, limiter); all six instruments; single-finger pinches only (Simple mode); length-to-pitch; the hand skeleton coloured by instrument; phone portrait and landscape; the main player when several people are on camera. Phone basics: Start button, iPhone silent-switch fix, adaptive quality.
+   - **1b:** multi-finger pinches and the seven playing styles, mute, grab, delete and re-tune, touch mode, and the camera picker.
 2. **Sound and motion:** full Extended Karplus–Strong voicing per instrument, style recipes, violin bowing, sympathetic resonance, limiter, standing-wave animation and effects.
 3. **Brand and UI:** final HUD and legend in light and dark mode, onboarding, settings (scale, octave, volume, Simple mode, calibration), problem screens, reduced motion.
 4. **Recording:** recording canvas, MP4/WebM, landscape and vertical, preview, duration fix.

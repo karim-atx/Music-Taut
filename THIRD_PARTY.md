@@ -5,7 +5,7 @@ following third-party parts.
 
 ## MediaPipe Tasks Vision (`@mediapipe/tasks-vision` 1.4.0)
 
-- What: the JavaScript library and WebAssembly runtime for hand tracking.
+- What: the JavaScript library and WebAssembly runtime for hand and pose tracking.
   The wasm files (`vision_wasm_internal.js`, `vision_wasm_internal.wasm`, and
   the ES-module build `vision_wasm_module_internal.js`,
   `vision_wasm_module_internal.wasm` used by the detection worker) are
@@ -36,6 +36,24 @@ following third-party parts.
   Google's model card, "Model Card Hand Tracking (Lite/Full) with Fairness",
   Oct 2021:
   https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20(Lite_Full)%20with%20Fairness%20Oct%202021.pdf
+
+## MediaPipe Pose Landmarker lite model (`public/models/pose_landmarker_lite.task`)
+
+- What: the body pose model (BlazePose GHUM 3D, lite, float16, version 1).
+  Taut runs it only while more than 2 hands are in view, about 5 times a
+  second, to tell whose hands are whose when several people are on camera.
+  Downloaded once and committed to this repository; served from this site.
+- Source: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+  (Google's model storage). Google's Pose Landmarker guide,
+  https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker ,
+  now links the same lite model on Hugging Face
+  (https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite).
+- Size: 5,777,746 bytes. SHA-256:
+  `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`
+  (checked by `scripts/fetch-mediapipe.mjs` on every build).
+- Licence: Apache License 2.0, as stated under "Licensed under" in Google's
+  model card "Model Card BlazePose GHUM 3D", 16 April 2021:
+  https://storage.googleapis.com/mediapipe-assets/Model%20Card%20BlazePose%20GHUM%203D.pdf
 
 ## Fonts
 

@@ -124,6 +124,12 @@ export interface DebugInfo {
   delegate?: string;
   /** Where detection runs: 'worker' or 'main'. */
   thread?: string;
+  /** Most hands the tracker looks for. */
+  maxHands?: number;
+  /** Time of the last pose run (only while more than 2 hands are in view). */
+  poseMs?: number;
+  /** People on camera (hands grouped into people). */
+  people?: number;
 }
 
 const ms = (v: number | null) => (v === null ? '–' : `${v.toFixed(1)} ms`);
@@ -147,6 +153,9 @@ export function formatDebug(info: DebugInfo): string {
     info.lagMs !== undefined ? `lag ${ms(info.lagMs)}` : '',
     info.drawMs !== undefined ? `render ${ms(info.drawMs)}` : '',
     info.coasting ? `hands ${info.hands} (${info.coasting} coasting)` : `hands ${info.hands}`,
+    info.maxHands !== undefined ? `max ${info.maxHands}` : '',
+    info.people !== undefined && info.people > 1 ? `people ${info.people}` : '',
+    info.poseMs !== undefined ? `pose ${ms(info.poseMs)}` : '',
     info.rejected !== undefined ? `rejected ${info.rejected}` : '',
     info.source,
     where,
