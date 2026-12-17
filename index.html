@@ -45,6 +45,7 @@
     <div class="hints">
       <p id="distance-hint" class="hint" role="status" hidden>Move your hand back a little</p>
       <p id="far-hint" class="hint" role="status" hidden>Come a bit closer</p>
+      <p id="side-hint" class="hint" role="status" hidden>Turn your palm a little towards the camera</p>
       <p id="camera-fps-hint" class="hint" role="status" hidden>Your camera is slowing down — try more light</p>
       <p id="toast" class="hint toast" role="status" hidden></p>
     </div>
@@ -75,14 +76,6 @@
       <progress id="cal-progress" max="1" value="0" aria-label="Time left in this step"></progress>
       <button id="cal-cancel" type="button">Cancel</button>
     </section>
-
-    <div id="calibrate-offer" class="confirm offer" role="dialog" aria-labelledby="calibrate-offer-text" hidden>
-      <p id="calibrate-offer-text">Make pinching fit your hand? A quick 10-second calibration.</p>
-      <div class="row">
-        <button id="offer-calibrate" class="primary" type="button">Calibrate pinch</button>
-        <button id="offer-later" type="button">Not now</button>
-      </div>
-    </div>
 
     <nav id="hud" class="hud" aria-label="Playing controls" hidden>
       <button id="switch-button" type="button" hidden>Switch player</button>

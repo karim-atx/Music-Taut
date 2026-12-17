@@ -140,10 +140,11 @@ A new string is made only when **both hands pinch at the same time**. One-hand g
   - **Coasting:** a hand that is briefly lost (see Hand tracking) never starts a new pinch, and a pinch it already holds is kept until the hand is really gone. So a string being stretched survives a dropped frame.
   - **A pinching hand never plucks,** even if its index points.
 - **Simple mode** (Phase 1a, and the default for first-time users): only single-finger pinches start a pinch. A two-finger touch counts as one finger only when that finger clearly dominates (the margin). If two fingers touch about equally, no pinch starts and no string is made. A finger already pinching stays pinched while another finger brushes the thumb. Phase 1b uses the same rule the other way round: fingers above the threshold and within the margin of the best one form the multi-finger set (for example index + middle), so the two modes never disagree about what was touched.
-- **Personal calibration** (optional, about 10 s; `calibration.ts`, `ui/calibrationUi.ts`). "Calibrate pinch" in the dev panel, and offered once after the first string is pinned. It asks for an open hand, then a pinch of each finger, 2 s each, and collects the main hand's probabilities after a 0.7 s reaction time. For each finger, `on` moves only as much as this person needs:
+- **Personal calibration** (optional, about 10 s; `calibration.ts`, `ui/calibrationUi.ts`). "Calibrate pinch" and "Reset calibration" in the dev panel (Phase 3 adds them to settings); it is never offered automatically. It asks for an open hand, then a pinch of each finger, 2 s each, and collects the main hand's probabilities after a 0.7 s reaction time. For each finger, `on` moves only as much as this person needs:
   - **easier** if their pinch of that finger scores below `on` (it comes down to just under it);
   - **harder** if that finger scores close to `on` while they do not pinch it (this wins).
   `off` moves with it. The shift is limited to 0.15 easier and 0.1 harder, so a bad calibration can never make pinching impossible or constant. It is stored on the device (localStorage, every access wrapped, so blocked storage just means no calibration), and "Reset calibration" removes it. The app works the same without it. **Measured gain:** a model trained on the other device was calibrated on the first palm-on steps of each recording and tested on the rest. Phone: no change (nothing needed). Laptop: side-on index 6% → 13%, everything else unchanged. Calibration mostly protects people whose pinches score low; on these two recordings the model already separates palm-on pinches well.
+- **Side-on hint** (`src/gestures/sideHint.ts`): side-on, the fingers often hide the thumb's contact from the tracker. A near miss is a pinch attempt that never became a pinch: a finger's score rises to 0.3 or more without a pinch starting, then falls below 60% of its peak (a resting side-on hand can hover around 0.2) or stays up 2.5 s. After **2 near misses in a row while the hand is side-on**, a gentle Memphis hint shows for 4 s: "Turn your palm a little towards the camera". It shows **at most once every 3 minutes**, never together with the distance hints. A pinch that works, or a near miss palm-on or back-on, starts the count over.
 - **Two more hand shapes** are recognised for tools: **fist** (all fingertips folded to the palm, no fingertip on the thumb) and **open palm** (all fingers straight).
 - **Results** (pinch-test recordings, Round 2; laptop 640×480 at 11.7 fps, phone 1280×720 at 14.1 fps). Recall is the share of "pinch and hold" time, from contact plus 150 ms, where the right finger is held. "Held-out" means each half of a recording was tested with a model trained on the other device and the other half.
 
@@ -158,8 +159,8 @@ A new string is made only when **both hands pinch at the same time**. One-hand g
   - Delay from contact to detection: median 0–134 ms.
   - **Side-on is the known limit.** There the tracked landmarks often do not show the contact at all: on the phone, side-on ring and pinky pinches never bring the tracked thumb within 0.7 hand sizes of the fingertip. A side-on middle pinch is tracked as touching the index, because the fingers hide each other. No classifier can recover what the landmarks do not show. More side-on recordings would help a little; turning the palm a little towards the camera helps most.
   - At 1.5–2 m (hand about 10–15% of the frame tall) hands are found, but no pinch is seen: the tracked thumb stays 0.7 hand sizes from the fingertip.
-- **Recording more data and retraining:**
-  1. Record the pinch test (`?dev=1`, "Pinch test") on another device or person.
+- **How to add more training data and retrain** (optional; a recording from another person helps most, since both current recordings are of one person):
+  1. Record the pinch test (`?dev=1`, "Pinch test", about 4 minutes) on another device or with another person. It downloads `taut-pinch-test-<date-time>.json`.
   2. Save the file in `tests/fixtures/pinch-test/` and add its name to `DEVICES` in `scripts/train-pinch.script.ts`.
   3. Run `npm run train:pinch`. It prints cross-device, within-device (halves) and held-out validation for both model kinds, plus the calibration gain, saves them to `scripts/train-pinch.last.txt`, and writes `src/gestures/pinchModel.json` trained on all recordings.
   4. Run `npm run eval:pinch` for the full tables (old cm detector, score, classifier, tracking).
@@ -482,7 +483,7 @@ Target: **under 100 ms from a flick to its sound.** About 100 ms is the usual li
   - **Keeping the crop steady:** it stays put while the hands are well inside it, so the tracker's frame-to-frame regions stay valid, and re-centres only when a hand nears its edge.
   - **Cost:** while zoomed in, both the full frame and the crop run on every frame.
   - **When it ends:** the full frame finds a hand, or 1.5 s pass without a hand in the crop.
-  - **Measured limit (Round 2):** at 1.5–2 m the full frame still found the hands (99–100% of frames; hands 10–15% of the frame tall), so the zoom was not needed. But at that size the finger landmarks are too coarse to see a pinch. The zoom cannot fix that: MediaPipe already reads the hand from the full-resolution image. What would help is more camera pixels on the hand (1080p instead of 720p/480p while the player is far, at some speed cost), or a larger gesture for far play.
+  - **Measured limit (Round 2):** at 1.5–2 m the full frame still found the hands (99–100% of frames; hands 10–15% of the frame tall), so the zoom was not needed. But at that size the finger landmarks are too coarse to see a pinch. The zoom cannot fix that: MediaPipe already reads the hand from the full-resolution image. What would help is more camera pixels on the hand (1080p instead of 720p/480p while the player is far, at some speed cost), or a larger gesture for far play. 1080p when far is planned for Phase 5.
   - **Not on the main thread:** the zoom runs only in the worker, and the second tracker loads the first time it is needed. `?zoom=1` (dev) keeps a centre crop on, for testing.
 - **"Come a bit closer":** a friendly Memphis hint. It shows when the pose tracker sees a body but no hand has been found for 2 s, or when every hand found is tiny (under 7% of the frame) for 1.5 s. It hides 0.8 s after that stops.
 - **Readout:** each hand's size as a share of the frame (`size A 14% B 3% zoom`), and the crop's width when zoomed in. Recordings mark hands found in the crop (`source: "zoom"`) and keep the pose results, so the distance range can be measured from the pinch test's "far" steps.
@@ -551,7 +552,7 @@ One public repository, [github.com/karim-atx/Music-Taut](https://github.com/kari
 
 ## Roadmap and decisions
 
-Six phases, each ending in a working app on laptops and phones:
+Seven phases, each ending in a working app on laptops and phones:
 
 0. **Foundations:** repo, Vite + TypeScript, test setup, CI, GitHub Pages deploy, bundled model files, and the dev tools (landmark recorder and replayer, debug overlay, touch mode). You record the landmark fixtures at the end of this phase.
 1. **Full gesture system with basic sound**, in two pull requests:
@@ -560,7 +561,8 @@ Six phases, each ending in a working app on laptops and phones:
 2. **Sound and motion:** full Extended Karplus–Strong voicing per instrument, style recipes, violin bowing, sympathetic resonance, limiter, standing-wave animation and effects.
 3. **Brand and UI:** final HUD and legend in light and dark mode, onboarding, settings (scale, octave, volume, Simple mode, calibration), problem screens, reduced motion.
 4. **Recording:** recording canvas, MP4/WebM, landscape and vertical, preview, duration fix.
-5. **Polish:** latency tuning and optional predictive plucking, more maqam scales, optional sampled sounds, an offline-capable version.
+5. **Polish:** latency tuning and optional predictive plucking, more maqam scales, optional sampled sounds, an offline-capable version. **1080p camera when the player is far** (hands under about 15% of the frame), so far pinches can be seen: only on cameras that deliver at least 25 fps at that resolution, otherwise stay at the current resolution.
+6. **Cleanup:** remove everything the app no longer needs: dead code and unused files, old or duplicate recordings and fixtures, unused dependencies and model files, dev-only leftovers, old design screenshots, temporary scripts and build caches. Report the repo size, the deployed site size and the local project folder size before and after, and say what is safe to delete locally (`node_modules`, `dist`, test reports).
 
 **Decisions**
 

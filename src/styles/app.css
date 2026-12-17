@@ -630,8 +630,7 @@ button[aria-pressed='true'] {
 .pinch-testing .looking,
 .calibrating .dev-panel,
 .calibrating .hud,
-.calibrating .looking,
-.calibrating .offer {
+.calibrating .looking {
   display: none !important;
 }
 
@@ -786,12 +785,4 @@ button[aria-pressed='true'] {
   .confetti .top-row {
     margin-top: 48px;
   }
-}
-
-/* ---------- Pinch calibration offer (once, after the first string) ---------- */
-
-.confirm.offer {
-  top: auto;
-  bottom: max(84px, calc(env(safe-area-inset-bottom) + 72px));
-  transform: translateX(-50%);
 }

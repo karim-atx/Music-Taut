@@ -2,11 +2,13 @@
  * Pinch calibration in the browser (dev tools, live with the fake camera):
  * the card walks through its prompts and can be cancelled; a stored
  * calibration is loaded at start and "Reset calibration" removes it; broken
- * or blocked storage never stops the app.
+ * or blocked storage never stops the app. Also the side-on hint.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { OPEN_HAND, pinching, recording, rotated } from '../helpers/synthetic';
+import type { LandmarkFrame } from '../../src/tracking/types';
 
-type S = { mode: string; calibrating: boolean; calibrationOffer: boolean; calibration: { shift: Record<string, number> } | null };
+type S = { mode: string; calibrating: boolean; calibration: { shift: Record<string, number> } | null };
 const state = (page: Page) => page.evaluate(() => (window as unknown as { __taut: { state(): S } }).__taut.state());
 
 async function live(page: Page): Promise<void> {
@@ -62,4 +64,21 @@ test('blocked storage: the app still starts and calibration still runs', async (
   await expect(page.getByRole('region', { name: 'Pinch calibration' })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();
   expect((await state(page)).calibration).toBeNull();
+});
+
+test('side-on near misses: "Turn your palm a little towards the camera" shows after 2 missed pinches', async ({ page }) => {
+  // A side-on hand twice closes its thumb almost onto the middle finger; the scores rise but no pinch starts.
+  const aspect = 4 / 3; // the synthetic recording's 640×480 camera
+  const open = rotated(OPEN_HAND, 80, aspect);
+  const near = rotated(pinching(OPEN_HAND, 'middle', 0.003), 80, aspect);
+  const frames: LandmarkFrame[] = [];
+  let t = 0;
+  for (const [hand, ms] of [[open, 600], [near, 900], [open, 900], [near, 900], [open, 3000]] as const)
+    for (const end = t + ms; t < end; t += 33) frames.push({ t, hands: [hand] });
+  await page.goto('./?dev');
+  await expect.poll(async () => (await page.evaluate(() => (window as unknown as { __taut: { state(): { trackerReady: boolean } } }).__taut.state())).trackerReady, { timeout: 30_000 }).toBe(true);
+  await page.locator('#load-input').setInputFiles({ name: 'side.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(recording(frames))) });
+  await expect(page.getByText('Turn your palm a little towards the camera')).toBeVisible({ timeout: 10_000 });
+  const pinches = await page.evaluate(() => (window as unknown as { __taut: { state(): { pinches: { serial: number }[] } } }).__taut.state().pinches);
+  expect(pinches.every((p) => p.serial === 0)).toBe(true);
 });

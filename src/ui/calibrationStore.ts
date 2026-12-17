@@ -6,7 +6,6 @@
 import { parseCalibration, type PinchCalibration } from '../gestures/calibration';
 
 const KEY = 'taut.pinchCalibration.v1';
-const OFFERED = 'taut.pinchCalibration.offered';
 
 function storage(): Storage | null {
   try {
@@ -38,22 +37,5 @@ export function clearCalibration(): void {
     storage()?.removeItem(KEY);
   } catch {
     // Nothing stored.
-  }
-}
-
-/** The calibration is offered once (after the first string); this remembers that it was. */
-export function wasOffered(): boolean {
-  try {
-    return storage()?.getItem(OFFERED) === '1';
-  } catch {
-    return true;
-  }
-}
-
-export function markOffered(): void {
-  try {
-    storage()?.setItem(OFFERED, '1');
-  } catch {
-    // Offered again next time: harmless.
   }
 }

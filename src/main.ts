@@ -34,8 +34,9 @@ import { LandmarkRecorder, downloadRecording } from './dev/recorder';
 import { Replayer, loadRecordingFile } from './dev/replayer';
 import { PinchTestRunner } from './dev/pinchTestUi';
 import { CalibrationRunner } from './ui/calibrationUi';
-import { clearCalibration, loadCalibration, markOffered, saveCalibration, wasOffered } from './ui/calibrationStore';
+import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
 import { baseThresholds } from './gestures/pinch';
+import { SideOnHint } from './gestures/sideHint';
 import {
   PULSE_MS,
   VideoLayer,
@@ -82,11 +83,10 @@ const loadButton = $<HTMLButtonElement>('load-button');
 const loadInput = $<HTMLInputElement>('load-input');
 const stopReplayButton = $<HTMLButtonElement>('stop-replay-button');
 const devStatus = $<HTMLOutputElement>('dev-status');
+const sideHintEl = $<HTMLElement>('side-hint');
+const sideHint = new SideOnHint();
 const calibrateButton = $<HTMLButtonElement>('calibrate-button');
 const resetCalibrationButton = $<HTMLButtonElement>('reset-calibration-button');
-const calibrateOffer = $<HTMLElement>('calibrate-offer');
-const offerCalibrate = $<HTMLButtonElement>('offer-calibrate');
-const offerLater = $<HTMLButtonElement>('offer-later');
 const distanceHintEl = $<HTMLElement>('distance-hint');
 const farHintEl = $<HTMLElement>('far-hint');
 const cameraFpsHintEl = $<HTMLElement>('camera-fps-hint');
@@ -191,6 +191,10 @@ function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = 
     },
   });
   state.play = out;
+  // "Turn your palm a little towards the camera": after 2 near-miss pinches in a row side-on (at most every 3 min).
+  const trackedIds = new Set(tracked.filter((h) => h.status === 'tracked').map((h) => h.id));
+  const sideOn = sideHint.update(nowMs, out.hands.filter((h) => (h.main || engine.player.id === null) && trackedIds.has(h.id)));
+  sideHintEl.hidden = !sideOn || !distanceHintEl.hidden || !farHintEl.hidden;
   if (calibration.isRunning) {
     // The main player's tracked hand that scores highest: the pinching hand (or, open, the safer high reading).
     const ok = new Set(tracked.filter((h) => h.status === 'tracked').map((h) => h.id));
@@ -232,7 +236,6 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
       // A soft tick at each new note, like frets.
       audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TICK.strength, position: 0.5, direction: 1, pan: 0, kind: 'tick' });
     } else if (e.type === 'pinned') {
-      maybeOfferCalibration();
       // Snaps into place with a small twang and one quick wobble.
       audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TWANG.strength, position: 0.5, direction: 1, pan: 0, stringId: e.string.id });
       vibrationFor(e.string).excite(nowMs, 0.35, 0.5);
@@ -827,22 +830,11 @@ resetCalibrationButton.disabled = loadCalibration() === null;
 
 function startCalibration(): void {
   if (state.mode !== 'live' || calibration.isRunning || pinchTest.isRunning) return;
-  calibrateOffer.hidden = true;
-  markOffered();
   calibrateButton.disabled = true;
   calibration.start(performance.now());
 }
 
-/** Offered once, after the first string is pinned (only live, and only without a stored calibration). */
-function maybeOfferCalibration(): void {
-  if (state.mode !== 'live' || wasOffered() || loadCalibration() || calibration.isRunning || pinchTest.isRunning) return;
-  markOffered();
-  calibrateOffer.hidden = false;
-}
-
 calibrateButton.addEventListener('click', startCalibration);
-offerCalibrate.addEventListener('click', startCalibration);
-offerLater.addEventListener('click', () => (calibrateOffer.hidden = true));
 resetCalibrationButton.addEventListener('click', () => {
   clearCalibration();
   engine.setCalibration(null);
@@ -980,7 +972,7 @@ if (devMode) {
         handSources: state.hands.map((h) => h.source ?? 'full'),
         pinchTestRunning: pinchTest.isRunning,
         calibrating: calibration.isRunning,
-        calibrationOffer: !calibrateOffer.hidden,
+        sideHint: !sideHintEl.hidden,
         calibration: loadCalibration(),
         pinchFeedback: { ...feedback },
         handColours: (state.play?.hands ?? []).map((h) => ({ id: h.id, main: h.main, personId: h.personId, finger: h.pinch.finger, tag: h.tag, colour: mixToCss(engine.colourAt(h.id, now), theme) })),
