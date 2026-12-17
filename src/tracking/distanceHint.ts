@@ -1,0 +1,91 @@
+/**
+ * "Move your hand back a little" hint. Pure logic: no DOM.
+ *
+ * MediaPipe loses hands that fill most of the image or are cut off at its
+ * edges. When a detected hand's bounding box covers more than ~60% of the
+ * frame, or several of its landmarks sit at the frame edge, Taut shows a
+ * friendly hint. Small delays on both sides stop it flickering.
+ */
+import type { HandFrame } from './types';
+
+export interface DistanceHintOptions {
+  /** Bounding-box area, as a share of the frame, above which a hand is too close. */
+  maxAreaShare: number;
+  /** A landmark this close to an edge (normalised units), or beyond it, is "at the edge". */
+  edgeMargin: number;
+  /** This many landmarks at the edge count as cut off. */
+  minEdgeLandmarks: number;
+  /** The condition must hold this long before the hint shows, in ms. */
+  showAfterMs: number;
+  /** The hint stays this long after the condition clears, in ms. */
+  hideAfterMs: number;
+}
+
+export const DEFAULT_DISTANCE_HINT: DistanceHintOptions = {
+  maxAreaShare: 0.6,
+  edgeMargin: 0.02,
+  minEdgeLandmarks: 4,
+  showAfterMs: 250,
+  hideAfterMs: 1000,
+};
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+/** Share of the frame (0..1) covered by the hand's bounding box, clipped to the frame. */
+export function handAreaShare(hand: HandFrame): number {
+  if (hand.landmarks.length === 0) return 0;
+  const xs = hand.landmarks.map((p) => clamp01(p.x));
+  const ys = hand.landmarks.map((p) => clamp01(p.y));
+  return (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+}
+
+/** Landmarks at or beyond the frame edge. */
+export function edgeLandmarkCount(hand: HandFrame, margin = DEFAULT_DISTANCE_HINT.edgeMargin): number {
+  return hand.landmarks.filter((p) => p.x <= margin || p.x >= 1 - margin || p.y <= margin || p.y >= 1 - margin).length;
+}
+
+/** True if this hand is too close to the camera or cut off by the frame edge. */
+export function isTooClose(hand: HandFrame, opts: DistanceHintOptions = DEFAULT_DISTANCE_HINT): boolean {
+  return handAreaShare(hand) > opts.maxAreaShare || edgeLandmarkCount(hand, opts.edgeMargin) >= opts.minEdgeLandmarks;
+}
+
+export class DistanceHint {
+  private readonly opts: DistanceHintOptions;
+  private since: number | null = null;
+  private clearSince: number | null = null;
+  private shown = false;
+
+  constructor(options: Partial<DistanceHintOptions> = {}) {
+    this.opts = { ...DEFAULT_DISTANCE_HINT, ...options };
+  }
+
+  get visible(): boolean {
+    return this.shown;
+  }
+
+  reset(): void {
+    this.since = null;
+    this.clearSince = null;
+    this.shown = false;
+  }
+
+  /** Feed the detected hands of each camera frame; returns whether the hint should show. */
+  update(hands: readonly HandFrame[], nowMs: number): boolean {
+    const close = hands.some((h) => isTooClose(h, this.opts));
+    if (close) {
+      this.clearSince = null;
+      this.since ??= nowMs;
+      if (nowMs - this.since >= this.opts.showAfterMs) this.shown = true;
+    } else {
+      this.since = null;
+      if (this.shown) {
+        this.clearSince ??= nowMs;
+        if (nowMs - this.clearSince >= this.opts.hideAfterMs) {
+          this.shown = false;
+          this.clearSince = null;
+        }
+      }
+    }
+    return this.shown;
+  }
+}

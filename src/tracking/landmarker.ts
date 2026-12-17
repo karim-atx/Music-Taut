@@ -10,6 +10,18 @@ import type { HandFrame } from './types';
 const base = import.meta.env.BASE_URL;
 
 /**
+ * Confidence thresholds (MediaPipe default 0.5 each). Lower values keep hands
+ * that are close to the camera, partly cut off or blurred by fast motion.
+ * Below ~0.3 false hands start to appear; the fake-camera e2e test checks
+ * that a scene with no hands still gives none.
+ */
+export const HAND_CONFIDENCE = {
+  minHandDetectionConfidence: 0.35,
+  minHandPresenceConfidence: 0.35,
+  minTrackingConfidence: 0.35,
+} as const;
+
+/**
  * `useModule`: the worker is an ES module worker, where MediaPipe loads its
  * wasm glue with import(), so it needs the ES-module build of that file.
  */
@@ -19,6 +31,7 @@ async function create(delegate: Delegate, useModule: boolean): Promise<HandLandm
     baseOptions: { modelAssetPath: `${base}models/hand_landmarker.task`, delegate },
     runningMode: 'VIDEO',
     numHands: 2,
+    ...HAND_CONFIDENCE,
   });
 }
 

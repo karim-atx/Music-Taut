@@ -115,6 +115,8 @@ export interface DebugInfo {
   lagMs?: number | null;
   drawMs?: number | null;
   hands: number;
+  /** Hands shown that are coasting (briefly lost, predicted). */
+  coasting?: number;
   source?: string;
   delegate?: string;
   /** Where detection runs: 'worker' or 'main'. */
@@ -136,7 +138,7 @@ export function formatDebug(info: DebugInfo): string {
     `detect ${ms(info.detectionMs)}`,
     info.lagMs !== undefined ? `lag ${ms(info.lagMs)}` : '',
     info.drawMs !== undefined ? `draw ${ms(info.drawMs)}` : '',
-    `hands ${info.hands}`,
+    info.coasting ? `hands ${info.hands} (${info.coasting} coasting)` : `hands ${info.hands}`,
     info.source,
     where,
   ]

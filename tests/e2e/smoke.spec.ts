@@ -6,6 +6,7 @@ const FIXTURE = fileURLToPath(new URL('../fixtures/synthetic-two-hands.json', im
 interface TautState {
   mode: string;
   hands: number;
+  detectedHands: number;
   source: { width: number; height: number; mirrored: boolean } | null;
   fps: number;
   cameraFps: number;
@@ -95,4 +96,33 @@ test('?detect=main runs hand tracking on the main thread instead', async ({ page
   await startLive(page, './?dev&detect=main');
   expect((await tautState(page)).thread).toBe('main');
   await expect(page.locator('#debug-readout')).toContainText(/(GPU|CPU) main$/);
+});
+
+test('the D key shows and hides the debug readout on the live build, without ?dev', async ({ page }) => {
+  await page.goto('./');
+  const readout = page.locator('#debug-readout');
+  await expect(readout).toBeHidden();
+  await page.keyboard.press('d');
+  await expect(readout).toBeVisible();
+  await expect(readout).toContainText(/IDLE · \d+ fps · detect/);
+  await page.keyboard.press('d');
+  await expect(readout).toBeHidden();
+});
+
+test('?dev=1 shows the readout, and it fills in fps, detect time, GPU/CPU and worker/main', async ({ page }) => {
+  await startLive(page, './?dev=1');
+  await expect(page.locator('#debug-readout')).toBeVisible();
+  await expect(page.locator('#debug-readout')).toContainText(/LIVE · \d+ fps .*detect \d+\.\d ms.*(GPU|CPU) (worker|main)$/);
+});
+
+test('the lower confidence thresholds do not invent hands: the fake camera shows none', async ({ page }) => {
+  // Chromium's fake camera shows a moving test pattern with no hands in it.
+  await startLive(page, './?dev');
+  const seen: number[] = [];
+  for (let i = 0; i < 20; i++) {
+    seen.push((await tautState(page)).detectedHands);
+    await page.waitForTimeout(150);
+  }
+  expect(seen.every((n) => n === 0)).toBe(true);
+  await expect(page.locator('#distance-hint')).toBeHidden();
 });

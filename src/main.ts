@@ -2,11 +2,15 @@
  * Taut, Phase 0: camera preview with the hand tracking overlay, plus dev tools
  * (landmark recorder and replayer, debug readout).
  *
- * Dev tools show in `npm run dev`, or on any build with `?dev` in the URL.
+ * Dev tools show in `npm run dev`, or on any build with `?dev` (or `?dev=1`)
+ * in the URL. The D key shows or hides the debug readout on any build.
  */
 import './styles/fonts';
 import './styles/app.css';
 import { CameraError, onEachVideoFrame, startCamera, type CameraSession } from './camera';
+import { AdaptiveResolution } from './camera/adaptiveResolution';
+import { HandPersistence } from './tracking/coasting';
+import { DistanceHint } from './tracking/distanceHint';
 import { FrameStats, formatDebug } from './dev/debugOverlay';
 import { LandmarkRecorder, downloadRecording } from './dev/recorder';
 import { Replayer, loadRecordingFile } from './dev/replayer';
@@ -35,6 +39,7 @@ const loadButton = $<HTMLButtonElement>('load-button');
 const loadInput = $<HTMLInputElement>('load-input');
 const stopReplayButton = $<HTMLButtonElement>('stop-replay-button');
 const devStatus = $<HTMLOutputElement>('dev-status');
+const distanceHintEl = $<HTMLElement>('distance-hint');
 
 type Mode = 'idle' | 'starting' | 'live' | 'replay';
 
@@ -46,10 +51,31 @@ const state = {
   tracker: null as Tracker | null,
   replayer: null as Replayer | null,
   replayFrameIndex: -1,
+  /** Hands on screen, including coasting ones. */
+  shown: 0,
+  coasting: 0,
   stopFrameLoop: null as (() => void) | null,
 };
 
 const stats = new FrameStats();
+/** Keeps briefly lost hands on screen for up to 200 ms (see tracking/coasting.ts). */
+const persistence = new HandPersistence();
+const distanceHint = new DistanceHint();
+let adaptive = new AdaptiveResolution();
+
+/** Feeds one detection result (live or replayed) to coasting and the distance hint. */
+function onHands(hands: HandFrame[], nowMs: number): void {
+  state.hands = hands;
+  persistence.update(hands, nowMs);
+  distanceHintEl.hidden = !distanceHint.update(hands, nowMs);
+}
+
+function resetHands(): void {
+  state.hands = [];
+  persistence.reset();
+  distanceHint.reset();
+  distanceHintEl.hidden = true;
+}
 const recorder = new LandmarkRecorder();
 const videoLayer = new VideoLayer();
 let theme = readTheme();
@@ -77,7 +103,7 @@ function draw(now: number): void {
     const r = state.replayer.frameAt(now);
     if (r && r.index !== state.replayFrameIndex) {
       state.replayFrameIndex = r.index;
-      state.hands = r.frame?.hands ?? [];
+      onHands(r.frame?.hands ?? [], now);
       stats.add(now, r.frame?.detectionMs);
     }
   }
@@ -85,7 +111,17 @@ function draw(now: number): void {
   const view = coverTransform(source, canvas.width, canvas.height);
   const t0 = performance.now();
   videoLayer.draw(ctx, state.mode === 'live' ? video : null, view, theme);
-  drawHandOverlay(ctx, state.hands, view, theme, Math.min(window.devicePixelRatio || 1, 2));
+  const shown = persistence.view(now);
+  state.shown = shown.length;
+  state.coasting = shown.filter((h) => h.status === 'coasting').length;
+  drawHandOverlay(
+    ctx,
+    shown.map((h) => h.hand),
+    view,
+    theme,
+    Math.min(window.devicePixelRatio || 1, 2),
+    shown.map((h) => h.opacity),
+  );
   stats.addDraw(performance.now() - t0);
   updateDebug(now);
   requestAnimationFrame(draw);
@@ -94,7 +130,7 @@ requestAnimationFrame(draw);
 
 let lastDebugUpdate = 0;
 function updateDebug(now: number): void {
-  if (!devMode || now - lastDebugUpdate < 250) return;
+  if (debugReadout.hidden || now - lastDebugUpdate < 250) return;
   lastDebugUpdate = now;
   const s = state.source;
   const info: Parameters<typeof formatDebug>[0] = {
@@ -102,7 +138,8 @@ function updateDebug(now: number): void {
     fps: stats.fps,
     detectionMs: stats.detectionMs,
     drawMs: stats.drawMs,
-    hands: state.hands.length,
+    hands: state.shown,
+    coasting: state.coasting,
   };
   if (s) info.source = `${s.width}×${s.height}${s.frameRate ? ` @${Math.round(s.frameRate)}` : ''}${s.mirrored ? ' mirrored' : ''}`;
   if (state.mode === 'live') {
@@ -163,8 +200,9 @@ function enterLive(): void {
   if (!cam || !tracker) return;
   state.mode = 'live';
   state.source = cameraSource(cam, tracker);
-  state.hands = [];
+  resetHands();
   stats.reset();
+  adaptive = new AdaptiveResolution();
   startCard.hidden = true;
   recordButton.disabled = false;
   state.stopFrameLoop?.();
@@ -180,14 +218,26 @@ function enterLive(): void {
       ({ hands, detectionMs }) => {
         if (state.mode !== 'live' || state.tracker !== tracker) return;
         const done = performance.now();
-        state.hands = hands;
+        onHands(hands, now);
         stats.add(done, detectionMs);
         stats.addLag(done - sent);
         recorder.add(hands, now, detectionMs);
+        // Detection slower than 30 ms for a few seconds: drop the camera to 640×480.
+        if (adaptive.add(detectionMs, done)) void lowerCameraResolution(cam, tracker);
       },
       (err: unknown) => console.warn('Hand detection failed for one frame.', err),
     );
   });
+}
+
+async function lowerCameraResolution(cam: CameraSession, tracker: Tracker): Promise<void> {
+  try {
+    await cam.lowerResolution();
+    if (state.mode === 'live' && state.camera === cam) state.source = cameraSource(cam, tracker);
+    console.info(`Hand detection is slow: camera lowered to ${cam.width}×${cam.height}.`);
+  } catch (err) {
+    console.warn('Could not lower the camera resolution.', err);
+  }
 }
 
 startButton.addEventListener('click', () => void startLive());
@@ -198,6 +248,15 @@ if (devMode) {
   devPanel.hidden = false;
   debugReadout.hidden = false;
 }
+
+// D shows or hides the debug readout (fps, detect time, GPU/CPU, worker/main) on any build.
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'd') return;
+  const target = e.target as HTMLElement | null;
+  if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+  debugReadout.hidden = !debugReadout.hidden;
+  lastDebugUpdate = 0;
+});
 
 recordButton.addEventListener('click', () => {
   if (!recorder.isRecording) {
@@ -232,7 +291,7 @@ loadInput.addEventListener('change', async () => {
     state.replayFrameIndex = -1;
     state.source = recording.source;
     state.mode = 'replay';
-    state.hands = [];
+    resetHands();
     stats.reset();
     startCard.hidden = true;
     recordButton.disabled = true;
@@ -252,7 +311,7 @@ stopReplayButton.addEventListener('click', () => {
   } else {
     state.mode = 'idle';
     state.source = null;
-    state.hands = [];
+    resetHands();
     startCard.hidden = false;
   }
 });
@@ -262,7 +321,11 @@ if (devMode) {
   (window as unknown as { __taut: unknown }).__taut = {
     state: () => ({
       mode: state.mode,
-      hands: state.hands.length,
+      hands: state.shown,
+      detectedHands: state.hands.length,
+      coasting: state.coasting,
+      distanceHint: !distanceHintEl.hidden,
+      readout: !debugReadout.hidden,
       source: state.source,
       fps: stats.fps,
       cameraFps: stats.cameraFps,

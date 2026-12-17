@@ -47,10 +47,11 @@ following third-party parts.
 
 ## Brand artwork and illustrations
 
-The logo, favicon, wordmarks (`public/*.svg`) and the illustrations in
-`public/illustrations/` were commissioned for Taut (see "Art direction" in
-`docs/PLAN.md`). Their licence for reuse outside this project is still to be
-stated by the owner.
+- What: the logo, favicon and wordmarks (`public/*.svg`) and the illustrations
+  in `public/illustrations/`.
+- Made for Taut with Perplexity's image generator.
+- Licence: Creative Commons Attribution 4.0 International (CC BY 4.0),
+  https://creativecommons.org/licenses/by/4.0/
 
 ## Development-only tools
 

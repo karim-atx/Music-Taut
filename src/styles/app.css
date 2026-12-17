@@ -280,6 +280,46 @@ button[aria-pressed='true'] {
   min-height: 1.2em;
 }
 
+/* ---------- "Move your hand back a little" hint ---------- */
+
+.hint {
+  position: fixed;
+  left: 50%;
+  top: calc(max(14px, env(safe-area-inset-top)) + 58px);
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 10px 20px;
+  max-width: calc(100vw - 32px);
+  background: var(--memphis-sun);
+  color: var(--memphis-ink);
+  border: var(--ui-outline-width) solid var(--memphis-ink);
+  border-radius: 999px;
+  box-shadow: 4px 4px 0 var(--memphis-coral);
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 1rem;
+  text-align: center;
+  pointer-events: none;
+  z-index: 2;
+  animation: hint-in 180ms ease-out;
+}
+
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+
+@media (max-width: 640px) {
+  .hint {
+    /* Below the logo and the two-line debug readout. */
+    top: calc(max(14px, env(safe-area-inset-top)) + 140px);
+    font-size: 0.95rem;
+    white-space: nowrap;
+  }
+}
+
 /* ---------- Debug readout ---------- */
 
 .debug-readout {
@@ -310,6 +350,9 @@ button[aria-pressed='true'] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .hint {
+    animation: none;
+  }
   button {
     transition: none;
   }
