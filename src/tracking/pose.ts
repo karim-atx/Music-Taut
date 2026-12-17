@@ -1,6 +1,7 @@
 /**
- * MediaPipe Pose Landmarker (lite model), used only to tell whose hands are
- * whose when more than 2 hands are in view. Model and wasm come from this
+ * MediaPipe Pose Landmarker (lite model), used to tell whose hands are whose
+ * (and whether more than one person is on camera at all), and to find a
+ * far-away person whose hands need the zoomed-in crop (zoom.ts). Model and wasm come from this
  * site's public/ folder, like the hand model.
  */
 import { FilesetResolver, PoseLandmarker, type PoseLandmarkerResult } from '@mediapipe/tasks-vision';
@@ -38,7 +39,7 @@ export function toPoseFrames(result: PoseLandmarkerResult): PoseFrame[] {
     const shown = lms.filter((p) => (p.visibility ?? 1) >= VISIBLE);
     const pts = shown.length ? shown : lms;
     const centre = ls && rs ? { x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2 } : (ls ?? rs ?? { x: pts[0]?.x ?? 0.5, y: pts[0]?.y ?? 0.5 });
-    return {
+    const frame: PoseFrame = {
       wrists: [vis(15), vis(16)],
       centre,
       box: {
@@ -48,5 +49,7 @@ export function toPoseFrames(result: PoseLandmarkerResult): PoseFrame[] {
         y1: Math.max(...pts.map((p) => p.y)),
       },
     };
+    if (ls && rs) frame.shoulderWidth = Math.abs(ls.x - rs.x);
+    return frame;
   });
 }

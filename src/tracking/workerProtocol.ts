@@ -1,24 +1,31 @@
 /** Messages between the main thread and the hand detection worker. */
-import type { HandFrame } from './types';
+import type { HandFrame, PoseFrame } from './types';
+import type { ZoomRect } from './zoom';
+
+export type { PoseFrame } from './types';
 
 export type Delegate = 'GPU' | 'CPU';
 
-/** One person's body from the Pose Landmarker, in normalised image coordinates. */
-export interface PoseFrame {
-  /** Left and right wrist (pose landmarks 15 and 16), null if not visible. */
-  wrists: ({ x: number; y: number } | null)[];
-  /** Between the shoulders. */
-  centre: { x: number; y: number };
-  /** Bounding box of the visible body points. */
-  box: { x0: number; y0: number; x1: number; y1: number };
-}
-
 export type ToWorker =
-  | { type: 'init'; maxHands: number }
+  | { type: 'init'; maxHands: number; /** Dev (?zoom=1): keep a centre crop on, to test the far-hands path. */ forceZoom?: boolean }
   | { type: 'frame'; id: number; image: ImageBitmap | VideoFrame; timestampMs: number; pose: boolean }
+  /** Most hands the full-frame tracker looks for (2 for one person, more once a second body is seen). */
+  | { type: 'max-hands'; maxHands: number }
   | { type: 'close' };
 
 export type FromWorker =
   | { type: 'ready'; delegate: Delegate; loadMs: number; warmupMs: number }
-  | { type: 'result'; id: number; hands: HandFrame[]; detectionMs: number; poses?: PoseFrame[]; poseMs?: number; poseError?: string }
+  | {
+      type: 'result';
+      id: number;
+      hands: HandFrame[];
+      detectionMs: number;
+      poses?: PoseFrame[];
+      poseMs?: number;
+      poseError?: string;
+      /** The zoomed-in crop used on this frame (far-away person), if any. */
+      zoom?: ZoomRect | null;
+      /** Whether the full-frame tracker ran on this frame (it is skipped on some frames while zoomed in). */
+      fullFrame?: boolean;
+    }
   | { type: 'error'; id?: number; message: string };

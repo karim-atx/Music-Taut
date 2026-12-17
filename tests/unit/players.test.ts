@@ -59,10 +59,57 @@ describe('grouping hands into people', () => {
     expect(idOf(list, 4)).toBe(b);
   });
 
-  it('without pose, four hands pair up by position, closest first (no left/right labels)', () => {
+  it('without a confirmed second body, all hands are one person (even 3 or 4 of them, far apart)', () => {
     const p = new People();
     const list = p.update([obs(1, -0.75, 'Left'), obs(2, -0.5, 'Left'), obs(3, 0.5, 'Left'), obs(4, 0.75, 'Left')], null, 0);
-    expect(list.map((x) => [...x.handIds].sort()).sort()).toEqual([[1, 2], [3, 4]]);
+    expect(list).toHaveLength(1);
+    // A pose result with one body keeps it that way.
+    expect(p.update([obs(1, -0.75, 'Left'), obs(2, 0.75, 'Left'), obs(3, 0.5, 'Left')], [pose(0, -0.75, 0.75)], 33)).toHaveLength(1);
+  });
+
+  it('once 2 bodies are confirmed, new hands between pose results pair up by position, closest first', () => {
+    const p = new People();
+    p.update([], [pose(-0.6, -0.75, -0.5), pose(0.6, 0.5, 0.75)], 0);
+    const list = p.update([obs(1, -0.75, 'Left'), obs(2, -0.5, 'Left'), obs(3, 0.5, 'Left'), obs(4, 0.75, 'Left')], null, 100);
+    expect(list.filter((x) => x.handIds.length).map((x) => [...x.handIds].sort()).sort()).toEqual([[1, 2], [3, 4]]);
+    // Without another 2-body pose result, it goes back to one person.
+    expect(p.update([obs(1, -0.75, 'Left'), obs(4, 0.75, 'Left')], null, 3000)).toHaveLength(1);
+  });
+
+  it('one person: hands wide apart, crossing, leaving and coming back never trigger the switch question', () => {
+    const people = new People();
+    const m = new MainPlayer();
+    const events: string[] = [];
+    let nextHand = 1;
+    let ids = [nextHand++, nextHand++];
+    const personIds = new Set<number>();
+    const step = (hands: HandObs[], poses: PoseObs[] | null, pinched: boolean, t: number) => {
+      const list = people.update(hands, poses, t, m.id);
+      for (const x of list) if (x.handIds.length) personIds.add(x.id);
+      const who = pinched && hands.length ? [people.personOf(hands[0]!.id)!] : [];
+      // 3 strings stay on screen the whole time.
+      for (const e of m.update(list, who, 3, t)) events.push(e.type === 'confirm' ? `confirm:${e.reason}` : e.type);
+    };
+    let t = 0;
+    // Hands at the far edges of the frame (much more than arm's reach apart in palm lengths); pinch to become main.
+    for (; t < 1000; t += 33) step([obs(ids[0]!, -0.95, 'Left'), obs(ids[1]!, 0.95, 'Right')], t % 330 === 0 ? [pose(0, -0.95, 0.95)] : null, t === 99, t);
+    // Hands cross over: the left one goes right and back.
+    for (; t < 3000; t += 33) {
+      const k = Math.sin(((t - 1000) / 2000) * Math.PI);
+      step([obs(ids[0]!, -0.9 + 1.8 * k, 'Left'), obs(ids[1]!, 0.9 - 1.8 * k, 'Right')], null, false, t);
+    }
+    // Both hands leave the frame for 5 s (the main player is released).
+    for (; t < 8000; t += 33) step([], null, false, t);
+    // They come back as new tracks, one at a time, far apart, and pinch.
+    ids = [nextHand++, nextHand++];
+    for (; t < 8300; t += 33) step([obs(ids[0]!, 0.9, 'Left')], null, false, t);
+    for (; t < 9500; t += 33) step([obs(ids[0]!, 0.9, 'Left'), obs(ids[1]!, -0.9, 'Right')], null, t === 8796, t);
+    // A third, ghost hand flickers in (no second body seen).
+    for (; t < 10000; t += 33) step([obs(ids[0]!, 0.9, 'Left'), obs(ids[1]!, -0.9, 'Right'), obs(99, 0, 'Left', 0.5)], t % 198 === 0 ? [pose(0, -0.9, 0.9)] : null, t === 9603, t);
+    expect(events.filter((e) => e.startsWith('confirm'))).toEqual([]);
+    expect(personIds.size).toBe(1);
+    expect(events).toEqual(['main', 'released', 'main']);
+    expect(m.confirming).toBeNull();
   });
 
   it('a tap picks the person under it', () => {

@@ -1,3 +1,4 @@
+import basicSsl from '@vitejs/plugin-basic-ssl';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
@@ -47,16 +48,45 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
+/**
+ * Dev server only: the detection worker loads MediaPipe's wasm glue from
+ * public/wasm/ with import(). The dev server marks that request "?import" and
+ * refuses to serve a public file as a module, so the worker failed and
+ * detection quietly fell back to the main thread in `npm run dev`. Serve
+ * those files as the plain static files they are, as the production build does.
+ */
+function servePublicWasmModules(): Plugin {
+  return {
+    name: 'taut-public-wasm-modules',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url && /\/wasm\/[^/?]+\.js\?import$/.test(req.url)) req.url = req.url.replace(/\?import$/, '');
+        next();
+      });
+    },
+  };
+}
+
 // GitHub Pages serves the site from https://karim-atx.github.io/Music-Taut/,
 // so every asset path must start with /Music-Taut/.
-export default defineConfig({
-  base: '/Music-Taut/',
-  plugins: [contentSecurityPolicy()],
-  build: {
-    target: 'es2022',
-  },
-  // The hand detection worker is an ES module worker (src/tracking/handLandmarker.ts).
-  worker: {
-    format: 'es',
-  },
+//
+// `npm run dev:phone` (mode "phone", dev only): serves the dev copy over HTTPS
+// on your local network, so a phone can open it and use its camera (phones only
+// allow the camera on secure pages). It uses a self-signed certificate, so the
+// phone shows a warning once. Never used by `npm run build`.
+export default defineConfig(({ mode }) => {
+  const phone = mode === 'phone';
+  return {
+    base: '/Music-Taut/',
+    plugins: [contentSecurityPolicy(), servePublicWasmModules(), ...(phone ? [basicSsl({ name: 'taut-dev-phone' })] : [])],
+    ...(phone ? { server: { host: true, port: 5174, strictPort: true } } : {}),
+    build: {
+      target: 'es2022',
+    },
+    // The hand detection worker is an ES module worker (src/tracking/handLandmarker.ts).
+    worker: {
+      format: 'es',
+    },
+  };
 });

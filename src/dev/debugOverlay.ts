@@ -130,6 +130,10 @@ export interface DebugInfo {
   poseMs?: number;
   /** People on camera (hands grouped into people). */
   people?: number;
+  /** Each hand's orientation (dev): e.g. "A palm +0.82 B side -0.10". */
+  orient?: string;
+  /** Each hand's size as a share of the frame, and the far-away zoom: e.g. "A 14% B 3% zoom · zoom 30%". */
+  size?: string;
 }
 
 const ms = (v: number | null) => (v === null ? '–' : `${v.toFixed(1)} ms`);
@@ -155,6 +159,8 @@ export function formatDebug(info: DebugInfo): string {
     info.coasting ? `hands ${info.hands} (${info.coasting} coasting)` : `hands ${info.hands}`,
     info.maxHands !== undefined ? `max ${info.maxHands}` : '',
     info.people !== undefined && info.people > 1 ? `people ${info.people}` : '',
+    info.orient ? `orient ${info.orient}` : '',
+    info.size ? `size ${info.size}` : '',
     info.poseMs !== undefined ? `pose ${ms(info.poseMs)}` : '',
     info.rejected !== undefined ? `rejected ${info.rejected}` : '',
     info.source,

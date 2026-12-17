@@ -2,7 +2,7 @@
  * Landmark recorder: collects frames while you perform and saves them as a
  * JSON file (see recordingFormat.ts). The file goes straight to your downloads.
  */
-import type { HandFrame, LandmarkFrame, SourceInfo } from '../tracking/types';
+import type { FrameLabel, HandFrame, LandmarkFrame, PoseFrame, SourceInfo } from '../tracking/types';
 import {
   RECORDING_FORMAT,
   RECORDING_VERSION,
@@ -16,6 +16,8 @@ export class LandmarkRecorder {
   private startMs = 0;
   private startDate: Date | null = null;
   private source: SourceInfo | null = null;
+  /** Labels each frame from its time in the recording, ms (the pinch test sets it); null for none. */
+  labelAt: ((elapsedMs: number) => FrameLabel | null) | null = null;
 
   get isRecording(): boolean {
     return this.startDate !== null;
@@ -35,13 +37,17 @@ export class LandmarkRecorder {
     this.startMs = nowMs;
     this.startDate = date;
     this.source = { ...source };
+    this.labelAt = null;
   }
 
   /** Adds one camera frame. Frames with no hands are kept too, so timing is exact. */
-  add(hands: readonly HandFrame[], nowMs: number, detectionMs?: number): void {
+  add(hands: readonly HandFrame[], nowMs: number, detectionMs?: number, poses?: readonly PoseFrame[] | null): void {
     if (!this.isRecording) return;
     const frame: LandmarkFrame = { t: Math.round((nowMs - this.startMs) * 10) / 10, hands: [...hands] };
     if (detectionMs !== undefined) frame.detectionMs = Math.round(detectionMs * 10) / 10;
+    if (poses) frame.poses = [...poses];
+    const label = this.labelAt?.(frame.t);
+    if (label) frame.label = label;
     this.frames.push(frame);
   }
 
@@ -58,6 +64,7 @@ export class LandmarkRecorder {
     this.startDate = null;
     this.source = null;
     this.frames = [];
+    this.labelAt = null;
     return { recording, fileName };
   }
 }

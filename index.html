@@ -44,6 +44,8 @@
 
     <div class="hints">
       <p id="distance-hint" class="hint" role="status" hidden>Move your hand back a little</p>
+      <p id="far-hint" class="hint" role="status" hidden>Come a bit closer</p>
+      <p id="side-hint" class="hint" role="status" hidden>Turn your palm a little towards the camera</p>
       <p id="camera-fps-hint" class="hint" role="status" hidden>Your camera is slowing down — try more light</p>
       <p id="toast" class="hint toast" role="status" hidden></p>
     </div>
@@ -57,6 +59,23 @@
         <button id="confirm-cancel" type="button">Cancel</button>
       </div>
     </div>
+
+    <section id="pinch-test" class="pinch-test" aria-label="Pinch test" hidden>
+      <p id="pt-count" class="pt-count"></p>
+      <h2 id="pt-title" aria-live="polite"></h2>
+      <p id="pt-detail" class="pt-detail"></p>
+      <p class="pt-timer"><span id="pt-seconds">0</span></p>
+      <progress id="pt-progress" max="1" value="0" aria-label="Time left in this step"></progress>
+      <button id="pt-stop" type="button">Stop test</button>
+    </section>
+
+    <section id="calibrate" class="pinch-test" aria-label="Pinch calibration" hidden>
+      <p class="pt-count">Pinch calibration · about 10 s</p>
+      <h2 id="cal-title" aria-live="polite"></h2>
+      <p id="cal-detail" class="pt-detail"></p>
+      <progress id="cal-progress" max="1" value="0" aria-label="Time left in this step"></progress>
+      <button id="cal-cancel" type="button">Cancel</button>
+    </section>
 
     <nav id="hud" class="hud" aria-label="Playing controls" hidden>
       <button id="switch-button" type="button" hidden>Switch player</button>
@@ -72,9 +91,16 @@
       <div class="row">
         <button id="record-button" type="button" aria-pressed="false" disabled>Record landmarks</button>
         <button id="load-button" type="button">Load recording…</button>
+        <button id="pinch-test-button" type="button" disabled>Pinch test</button>
+        <button id="calibrate-button" type="button" disabled>Calibrate pinch</button>
+        <button id="reset-calibration-button" type="button" disabled>Reset calibration</button>
         <button id="stop-replay-button" type="button" hidden>Stop replay</button>
       </div>
       <input id="load-input" class="visually-hidden" type="file" accept="application/json,.json" tabindex="-1" aria-hidden="true" />
+      <div class="pinch-scores">
+        <h3>Pinch scores</h3>
+        <canvas id="pinch-bars" aria-label="Pinch score of each finger, with the on and off thresholds and the hand's orientation"></canvas>
+      </div>
       <details id="filter-sliders" class="sliders">
         <summary>Smoothing (One Euro filter)</summary>
         <div class="slider">

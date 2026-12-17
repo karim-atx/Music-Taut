@@ -4,16 +4,20 @@
  *
  * Only one person plays at a time. The hand tracker cannot tell whose hands
  * are whose, so:
- * - With a pose result (MediaPipe Pose Landmarker, run at ~5 fps only when
- *   more than 2 hands are in view), each hand goes to the person whose pose
- *   wrist is nearest. People keep their ids between pose results by position.
- * - Between pose results, a hand keeps the person it was given.
- * - With 1 or 2 hands in view and no pose, all hands belong to one person.
- * - Without pose (still loading, failed, or a replayed recording), new
- *   hands are paired closest first: a new hand joins a person who shows
- *   exactly one hand within arm's reach, or pairs up with another new hand;
- *   a hand left over is a new person. Like the rest of Taut, this never uses
- *   MediaPipe's left/right label (PLAN.md, Which hand is which).
+ * - **One person unless a second body is confirmed.** Hands are only split
+ *   between people while the Pose Landmarker actually sees more than one
+ *   body (in a pose result within the last `MULTI_BODY_HOLD_MS`). Otherwise
+ *   every hand belongs to the one person on camera, however far apart the
+ *   hands are, and that person keeps the same id for the whole session, even
+ *   when their hands leave the frame and come back.
+ * - With a second body confirmed, each hand goes to the person whose pose
+ *   wrist is nearest. People keep their ids between pose results by
+ *   position, and a hand keeps its person between pose results. A new hand
+ *   between pose results is paired closest first: it joins a person who
+ *   shows exactly one hand within arm's reach, or pairs up with another new
+ *   hand.
+ * Like the rest of Taut, this never uses MediaPipe's left/right label
+ * (PLAN.md, Which hand is which).
  */
 import { GESTURES } from '../gestures/config';
 import { dist, type Pt } from '../tracking/space';
@@ -55,6 +59,8 @@ const POSE_MATCH = 0.6; // camera-space units: how far a body centre may move be
 const WRIST_MATCH_PALMS = 2.5; // a hand's wrist must be this close (palm lengths) to a pose wrist
 const ARM_REACH_PALMS = 9; // two hands further apart than this are not one person (no pose)
 const FORGET_MS = 1500;
+/** A pose result with 2 or more bodies keeps hands split between people this long. */
+export const MULTI_BODY_HOLD_MS = 2500;
 
 function union(a: Box, b: Box): Box {
   return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
@@ -96,9 +102,18 @@ export class People {
   private persons: Person[] = [];
   private handPerson = new Map<number, number>();
   private nextId = 1;
+  /** Until when a second body counts as confirmed (from the last pose result with 2+ bodies). */
+  private multiUntil = -Infinity;
+  /** The one person, while only one body is on camera. Kept for the whole session. */
+  private solo: Person | null = null;
 
   get list(): readonly Person[] {
     return this.persons;
+  }
+
+  /** True while the pose tracker has recently seen more than one body. */
+  multiBody(t: number): boolean {
+    return t < this.multiUntil;
   }
 
   personOf(handId: number): number | null {
@@ -108,6 +123,8 @@ export class People {
   reset(): void {
     this.persons = [];
     this.handPerson.clear();
+    this.multiUntil = -Infinity;
+    this.solo = null;
   }
 
   /**
@@ -118,6 +135,12 @@ export class People {
     const present = new Set(hands.map((h) => h.id));
     for (const id of [...this.handPerson.keys()]) if (!present.has(id)) this.handPerson.delete(id);
 
+    if (poses && poses.length >= 2) this.multiUntil = t + MULTI_BODY_HOLD_MS;
+    if (!this.multiBody(t)) {
+      this.oneBody(hands, prefer, t);
+      return this.persons;
+    }
+    this.solo = null;
     if (poses && poses.length > 0) this.applyPoses(hands, poses, t);
     else this.withoutPose(hands, prefer, t);
 
@@ -134,6 +157,27 @@ export class People {
     }
     this.persons = this.persons.filter((p) => p.handIds.length > 0 || t - p.lastSeen < FORGET_MS);
     return this.persons;
+  }
+
+  /** One body on camera: every hand is that person's, and the person keeps one id for the session. */
+  private oneBody(hands: readonly HandObs[], prefer: number | null, t: number): void {
+    if (!this.solo) {
+      // Coming from several people (or the start): keep the main player's id, else whoever was seen last.
+      const keep =
+        this.persons.find((p) => p.id === prefer) ??
+        [...this.persons].sort((a, b) => b.handIds.length - a.handIds.length || b.lastSeen - a.lastSeen)[0];
+      this.solo = keep ?? { id: this.nextId++, handIds: [], centre: hands[0]?.wrist ?? { x: 0, y: 0 }, box: hands[0]?.box ?? { x0: 0, y0: 0, x1: 0, y1: 0 }, lastSeen: t };
+    }
+    const p = this.solo;
+    this.persons = [p];
+    this.handPerson.clear();
+    for (const h of hands) this.handPerson.set(h.id, p.id);
+    p.handIds = hands.map((h) => h.id);
+    if (hands.length) {
+      p.lastSeen = t;
+      p.centre = { x: hands.reduce((s, h) => s + h.wrist.x, 0) / hands.length, y: hands.reduce((s, h) => s + h.wrist.y, 0) / hands.length };
+      p.box = hands.map((h) => h.box).reduce(union);
+    }
   }
 
   private applyPoses(hands: readonly HandObs[], poses: readonly PoseObs[], t: number): void {
@@ -170,6 +214,7 @@ export class People {
     if (rest.length) this.withoutPose(rest, null, t, hands);
   }
 
+  /** Several bodies confirmed, between pose results (or hands no pose wrist explains). */
   private withoutPose(hands: readonly HandObs[], prefer: number | null, t: number, all: readonly HandObs[] = hands): void {
     const unclaimed = hands.filter((h) => !this.handPerson.has(h.id));
     if (!unclaimed.length) return;
@@ -233,9 +278,13 @@ export type PlayerEvent =
  *   next person to pinch takes over, which counts as a switch: with strings
  *   on screen the app asks "Switch to this player?"; if nobody answers within
  *   8 s it switches. "Cancel" lets them play the strings that are there.
+ *   If the person who pinches is the same person who left, they simply carry
+ *   on: never a question.
  */
 export class MainPlayer {
   private main: number | null = null;
+  /** The last main player (kept after a release): if they come back, no question. */
+  private lastMain: number | null = null;
   private lastSeen = 0;
   private released = false;
   private pending: { personId: number; reason: 'switch' | 'takeover'; since: number } | null = null;
@@ -270,7 +319,7 @@ export class MainPlayer {
     if (this.main === null && !this.pending) {
       const who = pinched.find((id) => persons.some((p) => p.id === id));
       if (who !== undefined) {
-        if (this.released && strings > 0) {
+        if (this.released && strings > 0 && who !== this.lastMain) {
           this.pending = { personId: who, reason: 'takeover', since: t };
           events.push({ type: 'confirm', personId: who, reason: 'takeover' });
         } else {
@@ -312,12 +361,14 @@ export class MainPlayer {
 
   reset(): void {
     this.main = null;
+    this.lastMain = null;
     this.released = false;
     this.pending = null;
   }
 
   private become(personId: number, t: number): void {
     this.main = personId;
+    this.lastMain = personId;
     this.lastSeen = t;
     this.released = false;
   }

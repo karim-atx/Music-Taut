@@ -5,3 +5,6 @@ export * from './videoLayer';
 export * from './handOverlay';
 export * from './strings';
 export * from './tags';
+export * from './pinchRings';
+export * from './pinchBars';
+export * from './pickDots';

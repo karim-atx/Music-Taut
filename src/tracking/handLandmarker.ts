@@ -8,6 +8,7 @@
 import { createLandmarker, increasingTimestamps, toHandFrames, warmUp } from './landmarker';
 import { TRACKING } from './config';
 import type { Delegate, FromWorker, PoseFrame, ToWorker } from './workerProtocol';
+import type { ZoomRect } from './zoom';
 import type { HandFrame } from './types';
 
 export { toHandFrames } from './landmarker';
@@ -20,6 +21,8 @@ export interface DetectResult {
   /** People's bodies, when asked for (worker only). */
   poses?: PoseFrame[];
   poseMs?: number;
+  /** The zoomed-in crop used for far-away hands on this frame, if any (worker only). */
+  zoom?: ZoomRect | null;
 }
 
 export interface Tracker {
@@ -27,8 +30,12 @@ export interface Tracker {
   delegate: Delegate;
   /** Where detection runs. */
   thread: 'worker' | 'main';
-  /** Most hands it looks for. */
+  /** Most hands it looks for right now. */
   maxHands: number;
+  /** True when ?hands=N fixed the number (then it never changes). */
+  fixedHands: boolean;
+  /** Changes how many hands the full-frame tracker looks for (2 for one person; more for several). */
+  setMaxHands(n: number): void;
   /** Time to load the model, and to run the first (warm-up) detection, in ms. */
   loadMs: number;
   warmupMs: number;
@@ -40,16 +47,25 @@ export interface Tracker {
   close(): void;
 }
 
-async function createMainThreadTracker(maxHands: number): Promise<Tracker> {
+async function createMainThreadTracker(maxHands: number, fixedHands: boolean): Promise<Tracker> {
   const t0 = performance.now();
   const { landmarker, delegate } = await createLandmarker(false, maxHands);
   const loadMs = performance.now() - t0;
   const nextTs = increasingTimestamps();
   const warmupMs = typeof OffscreenCanvas === 'function' ? warmUp(landmarker, nextTs(0)) : 0;
+  let current = maxHands;
   return {
     delegate,
     thread: 'main',
-    maxHands,
+    get maxHands() {
+      return current;
+    },
+    fixedHands,
+    setMaxHands(n) {
+      if (fixedHands || n === current) return;
+      current = n;
+      landmarker.setOptions({ numHands: n }).catch((err: unknown) => console.warn('Could not change the number of hands tracked.', err));
+    },
     loadMs,
     warmupMs,
     canPose: false,
@@ -67,7 +83,7 @@ async function createMainThreadTracker(maxHands: number): Promise<Tracker> {
 
 const WORKER_START_TIMEOUT_MS = 30_000;
 
-async function createWorkerTracker(maxHands: number): Promise<Tracker> {
+async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZoom: boolean): Promise<Tracker> {
   const worker = new Worker(new URL('./detect.worker.ts', import.meta.url), { type: 'module' });
   const send = (msg: ToWorker, transfer: Transferable[] = []) => worker.postMessage(msg, transfer);
 
@@ -82,13 +98,14 @@ async function createWorkerTracker(maxHands: number): Promise<Tracker> {
       if (e.data.type === 'ready') resolve(e.data);
       else if (e.data.type === 'error') reject(new Error(e.data.message));
     };
-    send({ type: 'init', maxHands });
+    send({ type: 'init', maxHands, forceZoom });
   }).catch((err: unknown) => {
     worker.terminate();
     throw err;
   });
 
   let nextId = 1;
+  let current = maxHands;
   let useVideoFrame = typeof VideoFrame === 'function';
   let sentVideoFrame = false;
   let pending: { id: number; resolve: (r: DetectResult) => void; reject: (e: Error) => void } | null = null;
@@ -101,6 +118,7 @@ async function createWorkerTracker(maxHands: number): Promise<Tracker> {
       const r: DetectResult = { hands: msg.hands, detectionMs: msg.detectionMs };
       if (msg.poses) r.poses = msg.poses;
       if (msg.poseMs !== undefined) r.poseMs = msg.poseMs;
+      if (msg.zoom !== undefined) r.zoom = msg.zoom;
       if (msg.poseError) console.warn('Pose Landmarker unavailable; grouping hands by position.', msg.poseError);
       p.resolve(r);
     }
@@ -117,7 +135,15 @@ async function createWorkerTracker(maxHands: number): Promise<Tracker> {
   return {
     delegate: ready.delegate,
     thread: 'worker',
-    maxHands,
+    get maxHands() {
+      return current;
+    },
+    fixedHands,
+    setMaxHands(n) {
+      if (fixedHands || n === current) return;
+      current = n;
+      send({ type: 'max-hands', maxHands: n });
+    },
     loadMs: ready.loadMs,
     warmupMs: ready.warmupMs,
     canPose: true,
@@ -153,20 +179,23 @@ async function createWorkerTracker(maxHands: number): Promise<Tracker> {
 }
 
 /**
- * `?detect=main` forces the main thread; `?hands=N` sets the most hands
- * looked for (default 6, see TRACKING.maxHands).
+ * `?detect=main` forces the main thread; `?hands=N` fixes the most hands
+ * looked for. Otherwise it starts at 2 (one person, TRACKING.soloHands) and
+ * the app raises it to TRACKING.maxHands while several people are on camera.
+ * `?zoom=1` (dev) keeps a centre crop of the far-hands zoom on, for testing.
  */
 export async function createTracker(): Promise<Tracker> {
   const params = new URLSearchParams(location.search);
   const forceMain = params.get('detect') === 'main';
   const asked = Number(params.get('hands'));
-  const maxHands = Number.isInteger(asked) && asked >= 1 && asked <= 6 ? asked : TRACKING.maxHands;
+  const fixed = Number.isInteger(asked) && asked >= 1 && asked <= 6;
+  const maxHands = fixed ? asked : TRACKING.soloHands;
   if (!forceMain && typeof Worker !== 'undefined' && typeof createImageBitmap === 'function') {
     try {
-      return await createWorkerTracker(maxHands);
+      return await createWorkerTracker(maxHands, fixed, params.get('zoom') === '1');
     } catch (err) {
       console.warn('Hand tracking worker unavailable, detecting on the main thread.', err);
     }
   }
-  return createMainThreadTracker(maxHands);
+  return createMainThreadTracker(maxHands, fixed);
 }

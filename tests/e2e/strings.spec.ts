@@ -111,7 +111,7 @@ for (const [w, h, name] of [
       await expect(page.locator('#looking')).toBeVisible();
       await page.evaluate(() => (window as unknown as { __taut: { toast(t: string): void } }).__taut.toast('Six strings is the limit — the oldest one faded away'));
       // Show the distance hint and the Switch player button too (the app hides them each frame when not needed).
-      await page.addStyleTag({ content: '#distance-hint[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
+      await page.addStyleTag({ content: '#distance-hint[hidden], #toast[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
       await expect(page.locator('#distance-hint')).toBeVisible();
       await expect(page.locator('#switch-button')).toBeVisible();
       await expect(page.locator('#hud')).toBeVisible();
