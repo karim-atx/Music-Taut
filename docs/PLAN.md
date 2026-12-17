@@ -1,0 +1,415 @@
+# Taut — air string instrument: project plan
+
+Dec 17, 2026 · @Karim-atx
+
+## Concept and brand
+
+Taut is a browser app for laptops, desktops and phones. It uses your webcam to let you pull glowing strings out of thin air by pinching with both hands, then pluck them like a real instrument. Everything runs on your own device, and no video ever leaves the browser.
+
+**Core loop:** pinch with both hands → stretch a string between them → release to pin it → flick it to play. Which fingers you pinch with decide the instrument, and how many fingers decide the playing style. The string’s length decides the pitch, and how hard you flick decides the volume and tone.
+
+**Name: Taut.** It is the physical word for a string under tension, and tension is what makes a string sing. It is short, easy to remember, and works as a verb-like call to action (“Pull it taut”).
+
+- Tagline: *Pull music out of thin air.*
+- Repository: [github.com/karim-atx/Music-Taut](https://github.com/karim-atx/Music-Taut), published at karim-atx.github.io/Music-Taut.
+
+**Logo:** the mark is two engraved eighth notes (♫) in near-black ink on an ivory tile. Their beam is the string: a gold bar with a fine bright highlight and a soft glow, pulled taut between the two stems, which stand for the two pinches. Nothing else, for a quiet, premium feel. The tile stays light in both light and dark mode; at favicon size the glow is dropped. The wordmark is “taut” in lowercase monoline letters, where one glowing string forms the crossbars of both t’s and rests on top of the a and u, like a string over a bridge.
+
+**Look:** a dark concert-stage feel. The camera feed is dimmed and desaturated, so the neon strings and your fingertips carry all the colour.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| Night | #07070B | App background |
+| Surface | #111119 | Panels, buttons |
+| Line | #24242F | Borders |
+| Ink | #F4F2EC | Text, icons |
+| Muted | #9C99AA | Secondary text, hints |
+| Core | #FFF8E7 | White-hot centre of every string |
+| Record | #FF3B30 | Record button, live indicator |
+| Type | Space Grotesk (headings), Inter (UI), JetBrains Mono (note readouts) | All free fonts |
+
+Each instrument has its own string colour, listed with the instruments below. All six share the same lightness and glow recipe, so no instrument looks louder than another.
+
+**Light and dark mode.** The app has both, following the device setting by default, with a sun/moon switch in the top bar. The table above is dark mode. Light mode uses a pale camera wash and deeper string colours with a softer glow and no white core, so strings stay crisp on a bright background.
+
+| Light-mode token | Value |
+| --- | --- |
+| Background | #F6F5F1 |
+| Surface | #FFFFFF |
+| Line | #DEDCD5 |
+| Ink | #16161D |
+| Muted | #5F5C70 |
+| Record | #E5281E |
+| Strings | Guitar #D98A00, Violin #E0245E, Harp #0094C6, Oud #6B47DC, Bass #00A36A, Sitar #E0561A |
+
+## Tech stack and architecture
+
+Taut is one static web app (Vite + TypeScript) hosted on GitHub Pages. The same code runs on laptops, desktops and phones, with no server. GitHub Pages also gives HTTPS, which browsers require before they allow camera access.
+
+| Layer | Choice | Notes |
+| --- | --- | --- |
+| Hand tracking | [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js) (`@mediapipe/tasks-vision`), `numHands: 2`, VIDEO mode, GPU delegate with CPU fallback | 21 points per hand on the image, plus the same points in real-world metres centred on the hand |
+| Frame timing | `video.requestVideoFrameCallback()` runs detection once per new camera frame; `requestAnimationFrame` draws | rVFC works in Chrome 83+, Safari 15.4+ and Firefox 132+ ([web.dev](https://web.dev/articles/requestvideoframecallback-rvfc)) |
+| Threading | Start on the main thread; move detection into a Web Worker if it takes more than \~12 ms per frame | MediaPipe’s guide warns that detection blocks the UI thread and suggests workers |
+| Person outline | MediaPipe Image Segmenter with the selfie model; optional, off by default on phones | Dims the room around you |
+| Rendering | Canvas 2D; switch to PixiJS (WebGL) only if glow effects get slow |  |
+| Audio | Web Audio API, one AudioWorklet running Extended Karplus–Strong string synthesis | Details in Sound design |
+| Recording | A fixed-size recording canvas + the audio mix → `MediaRecorder` | Details in Recording |
+| UI | Plain TypeScript DOM for the HUD; Preact only if settings grow large | Keeps the download small for phones |
+| Model files | Bundled in the repo (`public/models`, `public/wasm`), not loaded from a CDN | No third-party requests, so “nothing leaves your device” is fully true; allows an offline version later |
+
+**Code layout.** Each folder has one job. The gesture and model folders are pure logic: they take landmark frames and return events such as `StringCreated` or `Pluck`, and never touch the camera, DOM or audio. That lets Claude Code test the core of the app without a webcam.
+
+| Folder | Job | Testable without a camera |
+| --- | --- | --- |
+| `src/camera` | Camera list, permission, `getUserMedia`, frame loop | No |
+| `src/tracking` | MediaPipe adapter, One Euro smoothing, keeping each hand’s identity between frames | Partly |
+| `src/gestures` | Pinch classifier, gesture state machine, pluck and bow detection | Yes |
+| `src/model` | Strings, instruments, playing styles, pitch mapping, scales | Yes |
+| `src/audio` | AudioContext, string-synthesis worklet, voice pool, limiter | Yes, with `OfflineAudioContext` |
+| `src/render` | Video layer, strings, effects, note labels | No |
+| `src/record` | Recording canvas, `MediaRecorder`, format choice, preview | No |
+| `src/ui` | HUD, legend, settings, onboarding, error screens | No |
+| `src/dev` | Landmark recorder and replayer, debug overlay, latency readout, touch mode | Tooling |
+
+**Frame pipeline**
+
+1. New camera frame → Hand Landmarker → landmarks for up to 2 hands.
+2. Hand identity: each hand is matched to the previous frame’s hand by wrist position, because detection order can swap.
+3. One Euro filter smooths fingertip positions.
+4. Gesture engine turns the frame into events.
+5. String model updates; the audio engine plays notes; the renderer draws on the next animation frame.
+6. When recording, the recording canvas and the audio mix are captured.
+
+## Gesture system
+
+A new string is made only when **both hands pinch at the same time**. One-hand gestures are tools that act on strings already on screen. This one rule keeps drawing and editing from being confused.
+
+**Pinch detection**
+
+- A pinch is the thumb tip (landmark 4) touching one or more fingertips of the same hand: index (8), middle (12), ring (16), pinky (20).
+- Distances are measured in MediaPipe’s world landmarks, which are in metres and centred on the hand ([docs](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js)). A pinch therefore reads the same whether you sit close to the camera or far away.
+- Starting thresholds, to be tuned on recorded data: a finger joins the pinch below 2.0 cm and leaves above 3.2 cm. The gap between the two values stops flicker at the edge.
+- Ring and pinky get 0.5 cm more slack. Tracking is measurably less accurate for those two fingers (see Instruments and playing styles).
+- The pinch set (for example `{index}` or `{index, middle, ring}`) must stay the same for 120 ms before it counts. This skips passing touches and the in-between shapes while fingers close.
+- Two more hand shapes are recognised for tools: **fist** (all fingertips folded to the palm, no fingertip on the thumb) and **open palm** (all fingers straight).
+
+**Which hand is which.** Taut never uses MediaPipe’s left/right label. That label assumes a mirrored image and flips when the input is mirrored ([API reference](https://developers.google.com/edge/api/mediapipe/python/mp/tasks/vision/HandLandmarkerResult)). Every mapping in Taut works the same whichever hand does what. So the app only needs to keep the two hands apart from frame to frame, which it does by position.
+
+**String lifecycle**
+
+1. **Arm:** both hands hold a pinch within 300 ms of each other. Two anchors appear, with a preview label such as “Oud · Tremolo”.
+2. **Stretch:** the string follows your hands. The note name updates and a soft tick sounds at each new note, like frets. You can change finger shapes while stretching; the preview label follows.
+3. **Pin:** each anchor freezes where its hand lets go. When both hands have let go, the string locks its instrument and style and snaps into place with a small twang. If a hand leaves the camera view for over 0.5 s while stretching, the string is cancelled.
+4. **Play:** see Playing, below.
+5. **Limit:** up to 6 strings. A 7th removes the oldest with a fade, so play is never blocked. Every string counts as one, whatever its style.
+
+**Playing**
+
+- **Pluck:** a fingertip of a free hand crosses a string between two camera frames. The app tests the fingertip’s whole path against the string, so fast flicks are not missed.
+- **Strength** = fingertip speed across the string, measured in palm lengths per second, so it does not depend on distance to the camera.
+- **Direction** (down or up across the string) and **position along the string** (0 to 1) are kept; they shape the sound.
+- Each string ignores new plucks for 50 ms after one, so a single flick never sounds twice. Crossings slower than about 1 palm length per second make no sound, so hands can move slowly past strings and an open palm can settle on a string to mute it. Several fingertips crossing one after another count as separate plucks, which gives natural strums.
+- A hand that is pinching or making a fist never plucks. So drawing a new string through old ones does not set them off.
+- **Bow** (violin, and any string in Drone style): a fingertip that stays on a string and slides along it bows it. The note lasts while the finger moves and gets louder when it moves faster.
+
+**One-hand tools**
+
+| Gesture | Effect |
+| --- | --- |
+| Open palm on a ringing string | Mute: the string fades quickly, like palm muting a guitar |
+| Fist on a string, then move | Grab: the whole string moves with your hand; open the hand to drop it |
+| Grab, then throw off screen | Delete, with a fraying effect |
+| Single pinch on one end of a string, then drag | Re-tune: the pitch bends live as the length changes |
+
+A single pinch near a string end waits 300 ms before it becomes Re-tune. If the other hand pinches within that time, it is the start of a new string instead.
+
+## Instruments and playing styles
+
+**Which fingers** you pinch with choose the instrument; **how many fingers** you pinch with choose the playing style. Six instruments and seven styles are all in the first release.
+
+**Instruments** (single-finger pinch on each hand; either hand can do either side):
+
+| Hand A | Hand B | Instrument | String colour | Full range |
+| --- | --- | --- | --- | --- |
+| Index | Index | Acoustic guitar | Solar #FFC24B | E2–E5 |
+| Middle | Middle | Violin (pluck or bow) | Rose #FF4F7B | G3–E6 |
+| Ring | Ring | Harp | Glacier #5CE1FF | C2–C7 |
+| Pinky | Pinky | Oud | Amethyst #A98BFF | D2–D5 |
+| Index | Middle | Bass guitar | Jade #3DF0A0 | E1–G3 |
+| Index | Pinky | Sitar | Ember #FF7A3D | C3–C6 |
+
+Other single-finger pairs (for example ring + pinky) show a small “no instrument” hint.
+
+**Playing styles** (finger count on each hand):
+
+| Hand A | Hand B | Style | Instrument comes from | What you hear | What you see |
+| --- | --- | --- | --- | --- | --- |
+| 1 finger | 1 finger | Single | The finger pair (table above) | One note | One line |
+| 1 finger | 2 fingers | Harmonic | The single finger: index = guitar, middle = violin, ring = harp, pinky = oud | A bell-like overtone, an octave above the string’s note | One line with a still point at its middle |
+| 1 finger | 3 fingers | Arpeggio | The single finger, as above | The chord’s notes one after another; flick direction sets up or down | Three lines that light up in turn |
+| 1 finger | 4 fingers | Tremolo | The single finger, as above | Fast repeated picking for about 1.5 s, like oud or mandolin tremolo | One line that shivers rapidly |
+| 2 fingers | 2 fingers | Double course | The selected instrument | Two strings an octave apart, slightly detuned for a chorus effect, like a 12-string guitar | Two close parallel lines |
+| 3 fingers | 3 fingers | Chord | The selected instrument | A three-note chord from the current scale, strummed with 10–25 ms between notes | Three fanned lines |
+| 4 fingers | 4 fingers | Drone | The selected instrument | A soft note that keeps sounding until you mute it, like a tanpura | One thick line with a slow, breathing glow |
+
+If both hands use several fingers but different counts (for example 2 and 3), the smaller count wins.
+
+**Selected instrument.** The last instrument drawn with single-finger pinches stays selected and is highlighted in the legend. Tapping or clicking a legend chip also selects one. Guitar is selected when the app starts. Double course, Chord and Drone strings use the selected instrument, because a multi-finger pinch cannot name one. Bass and sitar have no single-finger key, so in the first release they can be Single, Double course, Chord or Drone, but not Harmonic, Arpeggio or Tremolo.
+
+**Why the finger count and not the exact fingers.** Research on camera hand tracking shows ring and pinky are the weak points:
+
+- In one study, MediaPipe-based fingertip detection scored F1 98.1% for the thumb and 98.0% for the index, but only 94.0% for ring and pinky ([ShadowTouch, UIST 2023](https://www.mingmingfan.com/papers/UIST23-ShadowTouch.pdf)).
+- Another study found a 20% error rate for thumb–ring contact, partly from MediaPipe mistakes on hidden fingers ([GestureGPT](https://arxiv.org/html/2310.12821v4)).
+
+Natural multi-finger pinches close from the index first: {index, middle}, then {index, middle, ring}, then all four. Reading only how many fingers touch the thumb works for these natural shapes, and tolerates a misread ring or pinky. An awkward shape like {ring, pinky} still counts as 2.
+
+**Safeguards against misreads**
+
+- The preview label shows instrument and style before the string is pinned, so a wrong reading can be fixed by adjusting the fingers.
+- **Calibration** (optional, in settings): hold each pinch for 2 seconds so the thresholds fit your hands and camera.
+- **Simple mode**: single-finger pinches only. It is on for first-time users; the guide unlocks the other playing styles step by step, and it can be turned back on in settings, for example with a low-quality camera.
+
+**Fit with each instrument:** a violin chord plays as a triple stop; harp arpeggios and oud tremolo are traditional techniques; a sitar drone imitates its drone strings.
+
+## Sound design
+
+A **longer string plays a lower note**, as on a real instrument, and the notes are spaced evenly along the length, like frets. A harder flick plays louder and brighter.
+
+**Why even spacing rather than exact physics.** A real string’s pitch is inversely proportional to its length (Mersenne’s law), so each octave needs double the length. Two octaves would need a 4× length range, and the harp’s five octaves 32×. Most of the screen would cover only the lowest notes, and short strings would jump between notes at the slightest move. Even spacing keeps every note equally easy to hit.
+
+```latex
+\text{note} = \text{top note} - \operatorname{round}\left( \frac{L - L_{min}}{L_{max} - L_{min}} \times (\text{notes in window} - 1) \right)
+```
+
+- **L** = the distance between the two anchors divided by your average palm length (wrist to middle knuckle) in the image. Moving closer to or further from the camera does not change the note.
+- Starting values to tune: L\_min = 1 palm length, L\_max = 7 palm lengths.
+- **Window:** each instrument plays a 2-octave window of its full range (11 notes in pentatonic, 25 in chromatic). Octave up/down buttons move the window.
+- **Hysteresis:** the note changes only once the length passes a note boundary by 30% of a step, so a still string never flickers between two notes.
+- **Free mode** (no scale): pitch slides smoothly with length, for glides.
+
+**What controls what**
+
+| Your action | Sound effect |
+| --- | --- |
+| String length | Pitch (longer = lower), snapped to the scale |
+| Flick speed | Volume and brightness |
+| Where you flick along the string | Tone: warm near the middle, thin and twangy near an end |
+| Flick direction | Strum order for Chord and Arpeggio; slight change of attack |
+| String position on screen (left/right) | Stereo pan |
+| Very hard flick | Brief pitch rise at the start of the note, as when a real string is hit hard |
+| Open palm on string | Mute |
+| Dragging one end | Pitch bend |
+
+**Scales:** major pentatonic by default (everything sounds good together), plus chromatic, major, natural minor, free, and maqam Hijaz for the oud.
+
+**How the sound is made.** Each note is an [Extended Karplus–Strong](https://ccrma.stanford.edu/~jos/pasp/Extended_Karplus_Strong_Algorithm.html) string model (Jaffe and Smith) running in an AudioWorklet. A short burst of noise circulates in a delay loop as long as one period of the note. Its built-in filters map straight onto the gestures:
+
+| Filter in the model | Driven by |
+| --- | --- |
+| Pick-position comb filter | Where you flick along the string |
+| Pick-direction lowpass | Flick direction |
+| Dynamic-level lowpass | Flick strength (soft flicks are darker) |
+| String damping filter | Instrument (how long it rings) |
+| Tuning allpass | Exact pitch, so high notes stay in tune |
+
+**Instrument voicing:** guitar, bass and oud get different decay times and body filters (the oud is short and woody); the harp rings longest; the sitar adds a light buzz to imitate its curved bridge; the violin is plucked (pizzicato) when flicked and bowed when you slide along it.
+
+**Style recipes:** Harmonic = the note one octave up with a soft attack and pure tone. Arpeggio = three notes 90–120 ms apart. Tremolo = re-plucks at 12–16 per second, fading out. Double course = two voices an octave apart, detuned by about 3 cents. Chord = three voices 10–25 ms apart. Drone = a continuously excited string at low level.
+
+**Sympathetic resonance:** when you pluck, other strings tuned an octave or a fifth away vibrate quietly too, as on a real oud or sitar. At most 2 extra voices per pluck.
+
+**Limits and safety**
+
+- Up to 32 voices at once; when full, the quietest oldest note is dropped first.
+- A limiter on the master output keeps six ringing chord strings from distorting or getting painfully loud. A volume slider sits in settings.
+- Laptop and phone speakers barely play the lowest notes (the bass goes down to 41 Hz). The bass gets a little added upper harmonic content so it is still audible, and the app suggests headphones.
+
+If the synthesised sounds turn out not realistic enough, a later phase can add recorded samples (open-licence libraries) tuned to each string’s note.
+
+## Visuals and vibration
+
+The string’s movement on screen is driven by the same numbers as the sound, so what you see and what you hear always match.
+
+**How a string is drawn:** four stacked layers, all following the same moving curve.
+
+| Layer | Width | Effect |
+| --- | --- | --- |
+| Bloom | 16 px, blur 11 | Wide coloured haze; its brightness follows the string’s amplitude, so a pluck flares and fades with the sound |
+| Glow | 5 px, blur 2.6 | Tight halo that makes the line read as light |
+| Colour | 2.2 px | The instrument colour |
+| Core | 0.9 px, #FFF8E7 | White-hot centre, like a filament |
+
+- **Vibration blur:** while a string swings, a faint lens shape in its colour shows the full width of the swing, the way a real vibrating string looks blurred to the eye.
+- **Anchors:** a glowing dot with a white centre and a ring that slowly pulses; while pinching, a dashed ring spins around each pinch point.
+- **Stretching:** a small spark of light runs along the string from end to end until it is pinned.
+- **At rest:** pinned strings breathe: the glow swells and fades over about 4 seconds and the line drifts by about a pixel.
+- Each playing style has its own motion, shown live in the design canvas’s Strings board.
+
+**Hand tracking overlay.** Whenever a hand is in view, its tracking skeleton is drawn over it, like hand-recognition software: all 21 joints as small dots, thin lines along each finger and across the palm, rings on the fingertips, and corner brackets around the hand with a small label (for example “HAND A · INDEX PINCH · 98%”). The fingers taking part in a pinch light up in the instrument’s colour. A setting can hide the overlay for clean recordings.
+
+**How a plucked string moves:** a real string vibrates as a sum of standing waves (harmonics). Taut draws each string as that sum, with each wave fading over time:
+
+```latex
+y(x,t) = \sum_{n=1}^{6} A_n \sin\left(\frac{n \pi x}{L}\right) \cos(2 \pi f_n t) \, e^{-t/\tau}
+```
+
+- Aₙ (how strong each harmonic is) comes from where you plucked. A pluck near the end gives a sharp, kinked shape; a pluck in the middle gives a smooth arc.
+- Height of the wave = flick strength; τ (fade time) = the instrument’s real decay time.
+- Real string speeds (100+ cycles per second) are too fast to see, so the drawing slows the motion down, keeping the ratio between strings. Higher strings still visibly shiver faster than low ones.
+
+**Effects by moment**
+
+| Moment | Effect |
+| --- | --- |
+| Hand detected | Hand skeleton appears (joints, finger lines, palm, brackets and label); fingertip rings fill as a pinch closes |
+| Pinch locks | Small flash at each anchor in the instrument’s colour |
+| Stretching | String drawn taut with a slight sag; note name floats above the middle |
+| Pin | String “snaps” with one quick wobble and a soft glow burst |
+| Pluck | Wave runs along the string, glow brightens, a few sparks fly from the pluck point |
+| Ringing | Glow fades with the sound; a faint afterimage trails the motion |
+| Mute | String stiffens and dims quickly |
+| Delete | String frays and dissolves into particles |
+
+**Camera treatment:** the video is mirrored (like a mirror, so left is left), darkened to about 35% and slightly desaturated. With segmentation turned on, you keep a faint outline glow and the room goes darker still. Hand landmarks are flipped the same way, so strings line up with your fingers.
+
+**Drawn into the video, not the page:** note labels, string effects and the “made with Taut” mark are drawn on the canvas, so they appear in recordings. Buttons and menus are HTML on top and stay out of recordings.
+
+**Comfort and safety:** no full-screen flashes; pluck flashes are small and fade quickly, staying under the three-flashes-per-second limit in accessibility guidelines (WCAG 2.3.1). With the system’s reduce-motion setting on, sparks and afterimages are off and strings vibrate with smaller swings.
+
+## Recording
+
+The record button saves a video of exactly what the canvas shows (you, the strings, the effects) with the instrument sound.
+
+- **Recording canvas:** a separate canvas at a fixed size, 1920×1080 (landscape) or 1080×1920 (vertical, cropped around you). A Retina screen’s canvas can be 2880×1800 or more, which would overload the video encoder.
+- **Audio:** the master output feeds both the speakers and a `MediaStreamDestination`, whose track joins the canvas stream. The canvas stream carries video only.
+- **Microphone:** off by default. On iPhone, using the microphone switches the audio mode and has been reported to lower playback volume ([WebKit bug 236219](https://bugs.webkit.org/show_bug.cgi?id=236219)).
+- **Format:** the app asks the browser what it supports with `MediaRecorder.isTypeSupported()` and prefers MP4.
+
+| Browser | Recorded format |
+| --- | --- |
+| Chrome / Edge 126+ | MP4 (H.264 + AAC) or WebM |
+| Safari on Mac 14+ and iPhone/iPad (iOS 14.3+) | MP4; WebM also from 18.4 |
+| Firefox | WebM only |
+
+Source: [addpipe MediaRecorder support table](https://addpipe.com/tech-demos/media-recorder-api-demo/).
+
+**Known file quirks:** both Chrome and Safari write *fragmented* MP4, which plays fine but which some editing and upload tools handle badly; a later phase can convert it to a standard MP4 in the browser. WebM files from `MediaRecorder` are often missing their duration, which breaks seeking, so the app patches the duration before download.
+
+**Test on Safari early:** canvas recordings in Safari have had blank-video bugs in the past ([WebKit bug 229611](https://bugs.webkit.org/show_bug.cgi?id=229611)).
+
+**Flow:** tap Record → 3-2-1 countdown → red dot and timer while recording → tap again to stop → preview card with Play, Download and Discard. Limit 60 seconds by default, to keep files small. Nothing is uploaded; files go straight to your downloads.
+
+## UI layout
+
+The camera view fills the whole window; all controls sit on thin floating bars so nothing covers the playing area.
+
+- **Top left:** Taut logo and name.
+- **Top right:** camera picker, scale picker, octave up/down, light/dark switch, settings gear, help (?).
+- **Bottom centre:** large round record button with the timer beside it.
+- **Bottom left:** instrument legend — six colour chips with their finger pairs. Each chip is a button: tapping it selects the instrument for multi-finger strings. A chip lights up when its pinch is detected.
+- **Next to the legend:** the current playing style, shown as finger-count dots (for example “●● + ●● Double course”).
+- **Bottom right:** string counter (e.g. 3/6) and a “clear all” button.
+- **First visit:** a short guide drawn over the live camera (pinch → stretch → flick, then one screen on finger counts), skippable and reopenable from help.
+- **Permission screen:** explains that video stays on the device before the browser asks for the camera. A Start button there also switches on sound, which browsers only allow after a tap.
+- **Problem screens** with a clear next step: camera blocked, no camera found, camera used by another app, model failed to load, browser too old, too dark, only one hand visible, a hand cut off at the edge of the frame (“step back a little”).
+
+Controls fade to 30% opacity after 3 seconds without mouse movement, so they stay out of the way while you play. A UI mockup of this layout is in the design artifact.
+
+## Phones and tablets
+
+Phones are in scope for the first release: the same web app runs in Safari on iPhone and iPad and in Chrome on Android, with no separate app.
+
+- **Prop the phone up.** Both hands must be free, so the phone has to stand against something or sit in a stand. The first-visit guide says so.
+- **Touch mode** for holding the phone: two fingers on the screen draw a string, and a swipe across it plucks. Touch mode is also a quick testing tool on any device.
+- **Camera:** the front camera (`facingMode: "user"`), asking for 1280×720 at 30 fps. Landscape gives longer strings; portrait suits vertical videos.
+- **Sound with the silent switch on (iPhone):** by default, Web Audio is muted when the silent switch is on. Setting `navigator.audioSession.type = "playback"` (Safari 16.4 and later) fixes it ([WebKit bug 237322](https://bugs.webkit.org/show_bug.cgi?id=237322)).
+- **Adaptive quality:** if hand tracking drops under 20 fps for 3 seconds, the app lowers the camera to 640×480 and turns off glow blur and background dimming. Long sessions heat phones and slow them down, so this matters.
+- **Screen stays on:** the Screen Wake Lock API where the browser supports it.
+- **Layout:** full height with `100dvh`, respects the notch and home bar (safe-area insets), all buttons at least 44 px.
+- **Background dimming is off by default on phones:** MediaPipe’s segmenter has returned wrong results with the GPU delegate on iOS Safari ([MediaPipe issue 6142](https://github.com/google-ai-edge/mediapipe/issues/6142)).
+
+## Latency and performance
+
+Target: **under 100 ms from a flick to its sound.** About 100 ms is the usual limit for real-time interaction, and a webcam-to-music research system measured a 60–70 ms full loop on a GPU ([Gesture2Music](https://arxiv.org/pdf/2511.00793)). Listeners start to notice added audio delay at around 49 ms on average when there was none before ([Schmid et al., 2024](https://epub.uni-regensburg.de/59003/1/JND_Audio_Latency.pdf)). A camera instrument cannot match a real guitar, so the plan measures every stage and trims what it can.
+
+| Stage | Rough size (to be measured) | How to reduce it |
+| --- | --- | --- |
+| Wait for the next camera frame | Up to 33 ms at 30 fps; 17 ms at 60 fps | Ask for 60 fps on laptops and desktops where the camera offers it; phones stay at 30 fps to save power and heat |
+| Camera capture inside the device | Varies by device | Not controllable; measure it to know |
+| Hand detection | Roughly 10–30 ms | GPU delegate, max 2 hands, Web Worker if needed |
+| Smoothing filter | A few ms when tuned | Tune the One Euro filter for fast motion |
+| Audio output | Small on built-in speakers; much larger on Bluetooth | `latencyHint: "interactive"`; warn when `outputLatency` shows Bluetooth-sized delay |
+
+- **Debug readout:** a dev overlay shows time per stage, using the frame timestamps from `requestVideoFrameCallback` and the audio context’s latency values.
+- **One Euro filter tuning,** per its authors: set beta to 0 and lower the minimum cutoff until still hands stop jittering; then raise beta until fast moves stop lagging ([1€ filter](https://cristal.univ-lille.fr/~casiez/1euro)).
+- **Predictive plucking** (optional, off by default): trigger a pluck about one frame early by extending the fingertip’s path. Off by default because it can cause false plucks.
+- **Frame budget:** at 30 fps each frame has 33 ms; detection + gestures + drawing should stay under about 20 ms on a mid-range laptop.
+
+## Testing and quality checks
+
+Claude Code cannot see a webcam or hear sound, so the plan gives it tools that test the app without either. You record your hands once; after that, every change is checked automatically.
+
+1. **Landmark recorder:** a dev button saves your hand landmarks with timestamps to a JSON file while you perform. Record one set of fixtures covering every pinch shape on both hands, all seven styles, slow and fast plucks, mute, grab, delete, re-tune, a hand leaving the frame, and a dim room.
+2. **Unit tests (Vitest)** feed those fixtures to the gesture engine and string model and check the events that come out, e.g. “Chord string on guitar, pinned at G3”.
+3. **Audio tests** render notes offline with `OfflineAudioContext` and check that each is in tune within ±5 cents. Another test checks that six ringing chord strings never peak above −1 dBFS after the limiter.
+4. **End-to-end tests (Playwright + Chromium)** feed a recorded video of your hands to the app as if it were a camera, using Chrome’s `--use-fake-device-for-media-stream` and `--use-file-for-fake-video-capture=hands.y4m` flags ([WebRTC testing docs](https://webrtc.github.io/webrtc-org/testing)). The app exposes its state to the test in dev builds, so the test can check that strings appear.
+5. **Continuous integration:** GitHub Actions runs all tests on every pull request; merging is blocked if any fail.
+6. **Manual check before each release** on real devices:
+
+| Device | Browser | Check |
+| --- | --- | --- |
+| Laptop with built-in camera | Chrome, Safari or Edge, Firefox | All gestures and styles; recording in MP4 and WebM |
+| Laptop + external USB webcam | Chrome | Switching cameras while playing |
+| iPhone, propped up | Safari | Sound with silent switch on; recording; speed after 10 minutes |
+| Android phone, propped up | Chrome | Speed; recording |
+
+Also check: a dim room, a bright window behind you, long sleeves, and a second person walking into view.
+
+## GitHub, open source and the Claude Code workflow
+
+One public repository, [github.com/karim-atx/Music-Taut](https://github.com/karim-atx/Music-Taut), which Claude Code fills. This chat keeps the plan and the design; Claude Code writes and tests the code.
+
+**Set up the repo**
+
+1. The repository already exists. Its working folder on the laptop holds the starter files: `CLAUDE.md`, `docs/PLAN.md` and the logo files in `public/`.
+2. Export this doc as Markdown and save it in the repo as `docs/PLAN.md`.
+3. Add `CLAUDE.md` at the root (contents below).
+4. Scaffold with Vite + TypeScript, and set `base: '/Music-Taut/'` in `vite.config.ts`. GitHub Pages serves the site from `/Music-Taut/`, and without this setting every file fails to load ([Vite docs](https://vite.dev/guide/static-deploy)).
+5. Add two GitHub Actions workflows: tests on every pull request, and deploy to GitHub Pages on every push to `main`.
+6. Download the MediaPipe model and wasm files into `public/` instead of loading them from a CDN.
+
+**What `CLAUDE.md` should say**
+
+- Read `docs/PLAN.md` before starting any task; the plan wins over guesses.
+- TypeScript strict mode. No backend, no analytics, no third-party requests at runtime; video never leaves the device.
+- `src/gestures` and `src/model` stay pure: no DOM, camera or audio calls, so they can be tested without hardware.
+- Every change to gestures or sound comes with tests that use the landmark fixtures or `OfflineAudioContext`.
+- One roadmap phase per pull request, with a short note of what to test by hand.
+- Never commit secrets; nothing in this project needs any.
+
+**Licence:** MIT for the code. MediaPipe’s code is Apache 2.0 and the fonts are under the SIL Open Font License, all compatible with MIT. Check the hand-model card’s licence before bundling the model file, and list all of them in `THIRD_PARTY.md`.
+
+**Open-source basics:** a README with a short demo GIF and a “Try it” link, a privacy note (no uploads), `CONTRIBUTING.md`, and `good first issue` labels (new scales and instrument voicings are good starter tasks).
+
+**Working between this chat and Claude Code:** decisions and design changes are made here and written into this doc, then re-exported to `docs/PLAN.md`. Claude Code builds one phase at a time and opens a pull request for each, so you can try it before merging.
+
+## Roadmap and decisions
+
+Six phases, each ending in a working app on laptops and phones:
+
+0. **Foundations:** repo, Vite + TypeScript, test setup, CI, GitHub Pages deploy, bundled model files, and the dev tools (landmark recorder and replayer, debug overlay, touch mode). You record the landmark fixtures at the end of this phase.
+1. **Full gesture system with basic sound:** camera picker, tracking with the hand skeleton overlay, every pinch shape, all six instruments and all seven playing styles, pin and pluck, 6-string limit, length-to-pitch with scales, mute, grab, delete and re-tune. Phone basics: Start button, iPhone silent-switch fix, adaptive quality.
+2. **Sound and motion:** full Extended Karplus–Strong voicing per instrument, style recipes, violin bowing, sympathetic resonance, limiter, standing-wave animation and effects.
+3. **Brand and UI:** final HUD and legend in light and dark mode, onboarding, settings (scale, octave, volume, Simple mode, calibration), problem screens, reduced motion.
+4. **Recording:** recording canvas, MP4/WebM, landscape and vertical, preview, duration fix.
+5. **Polish:** latency tuning and optional predictive plucking, more maqam scales, optional sampled sounds, an offline-capable version.
+
+**Decisions**
+
+- Name: Taut. Longer string = lower note.
+- Phones are supported from the first release.
+- Finger-count rule as described in Instruments and playing styles: a single finger on one hand picks the instrument for Harmonic, Arpeggio and Tremolo; multi-finger strings on both hands use the selected instrument.
+- Bass and sitar skip Harmonic, Arpeggio and Tremolo in the first release; they can be added later if wanted.
+- Simple mode (single-finger pinches only) is the default for first-time users; the guide unlocks the other styles.
+- Test devices: a laptop with its built-in camera, a separate webcam, and a phone.
