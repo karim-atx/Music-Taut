@@ -21,8 +21,13 @@ export interface HandFrame {
   landmarks: Point3[];
   worldLandmarks: Point3[];
   handedness: { label: string; score: number };
-  /** 'zoom': found in a zoomed-in crop around a far-away person (tracking/zoom.ts), mapped back to the full image. */
-  source?: 'zoom';
+  /**
+   * Where a hand came from when not the full-frame tracker, mapped back to the full image:
+   * 'zoom': a zoomed-in crop around a far-away person (tracking/zoom.ts);
+   * 'refind': a crop where a lost hand was predicted to be (tracking/refind.ts);
+   * 'seed': a crop where the pose showed a hand the hand tracker had not found (refind.ts).
+   */
+  source?: 'zoom' | 'refind' | 'seed';
 }
 
 /** One person's body from the Pose Landmarker, in normalised image coordinates. */
@@ -35,6 +40,14 @@ export interface PoseFrame {
   box: { x0: number; y0: number; x1: number; y1: number };
   /** Distance between the shoulders (normalised x units), if both are visible. */
   shoulderWidth?: number;
+  /**
+   * Where each hand is, from the pose's wrist, pinky, index and thumb points
+   * (left 15/17/19/21, right 16/18/20/22): centre and rough size (image
+   * height units), null if the wrist is not visible. Seeds re-find crops for
+   * a hand the hand tracker has not found (refind.ts): the pose finds the
+   * arm whichever way the palm faces.
+   */
+  hands?: ({ x: number; y: number; size: number } | null)[];
 }
 
 /** All hands seen in one camera frame. */
@@ -48,6 +61,8 @@ export interface LandmarkFrame {
   label?: FrameLabel;
   /** Bodies from the Pose Landmarker, on the frames where it ran. */
   poses?: PoseFrame[];
+  /** Live loop timings for this frame (dev/loopStats.ts). */
+  loop?: import('../dev/loopStats').FrameLoop;
   /** The camera image size from this frame on, when it changed (rotation, lower resolution). */
   size?: { width: number; height: number };
   /** The screen from this frame on, when it changed (decision log; which part of a string can be plucked). */
@@ -60,7 +75,7 @@ export interface LandmarkFrame {
 export interface FrameLabel {
   /** Index of the step in the test. */
   step: number;
-  kind: 'intro' | 'get-ready' | 'open' | 'pinch' | 'release' | 'move' | 'point' | 'point-flick' | 'swipe' | 'come-back' | 'turn' | 'make' | 'pluck';
+  kind: 'intro' | 'get-ready' | 'open' | 'pinch' | 'release' | 'move' | 'point' | 'point-flick' | 'swipe' | 'come-back' | 'turn' | 'make' | 'pluck' | 'angle';
   hand: 'right' | 'left' | 'both';
   orientation: 'palm' | 'side' | 'back' | null;
   finger: 'index' | 'middle' | 'ring' | 'pinky' | null;
@@ -70,7 +85,13 @@ export interface FrameLabel {
   instrument?: import('../model/instruments').InstrumentId;
   /** Guided play: the card asks to keep the hands moving while making the string. */
   moving?: boolean;
+  /** Angles test: the angle the hand is held at (kind 'angle'; `finger` 'index' while holding a pinch). */
+  angle?: HandAngle;
 }
+
+/** Angles test (Round 1.5): the hand angles it asks for. */
+export type HandAngle = 'palm' | 'thumb-side' | 'back' | 'pinky-side' | 'fingers-at-camera' | 'tilt-up' | 'tilt-down';
+export const HAND_ANGLES: readonly HandAngle[] = ['palm', 'thumb-side', 'back', 'pinky-side', 'fingers-at-camera', 'tilt-up', 'tilt-down'];
 
 /** The camera image the landmarks refer to. */
 export interface SourceInfo {
@@ -85,6 +106,8 @@ export interface SourceInfo {
   delegate?: 'GPU' | 'CPU';
   /** Where detection ran when this was recorded: a Web Worker or the main thread. */
   thread?: 'worker' | 'main';
+  /** What the camera supports (focus, exposure, frame rate) and what the app set (camera/blur.ts). */
+  camera?: string;
 }
 
 /** Number of landmarks MediaPipe returns per hand. */

@@ -34,6 +34,8 @@ export interface PinchTestStep {
   instrument?: FrameLabel['instrument'];
   /** Guided play: make the string while moving the hands. */
   moving?: boolean;
+  /** Angles test: the angle to hold. */
+  angle?: FrameLabel['angle'];
 }
 
 const HANDS = ['right', 'left'] as const;
@@ -151,6 +153,7 @@ export function labelOf(index: number, steps: readonly PinchTestStep[] = PINCH_T
   if (s.far) label.far = true;
   if (s.instrument) label.instrument = s.instrument;
   if (s.moving) label.moving = true;
+  if (s.angle) label.angle = s.angle;
   return label;
 }
 

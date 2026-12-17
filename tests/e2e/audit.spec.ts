@@ -108,3 +108,22 @@ for (const [w, h] of [[390, 844], [844, 390], [1280, 720]] as const) {
     }
   });
 }
+
+test('angles test: runs (fast), saves angle labels, loop timings and the camera info', async ({ page }) => {
+  await page.goto('./?dev=1');
+  await page.getByRole('button', { name: 'Start camera' }).click();
+  await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
+  await page.evaluate(() => (window as unknown as { __taut: { pinchTestSpeed(s: number): void } }).__taut.pinchTestSpeed(20));
+  const download = page.waitForEvent('download', { timeout: 60_000 });
+  await page.getByRole('button', { name: 'Angles test' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^taut-angles-\d{4}-\d{2}-\d{2}-\d{4}\.json$/);
+  const rec = parseRecording(JSON.parse(readFileSync((await file.path())!, 'utf8')));
+  expect(rec.pinchTest?.test).toBe('angles');
+  const angles = new Set(rec.pinchTest!.steps.filter((s) => s.kind === 'angle').map((s) => s.angle));
+  expect([...angles].sort()).toEqual(['back', 'fingers-at-camera', 'palm', 'pinky-side', 'thumb-side', 'tilt-down', 'tilt-up']);
+  // Live frames carry the loop timings (lag, worker, main thread, skipped camera frames).
+  expect(rec.frames.some((f) => f.loop && f.loop.lagMs > 0 && f.loop.workerMs !== undefined)).toBe(true);
+  // The readout shows the live loop line.
+  await expect(page.locator('#debug-readout .loop-line')).toContainText(/draw \d+ fps · det [\d.]+\/s · lag/);
+});

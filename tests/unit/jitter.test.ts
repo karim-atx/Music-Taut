@@ -10,7 +10,7 @@ describe('fingertip jitter in the recordings (still moments, palm taken as 90 mm
   // Measured with the values in src/tracking/config.ts. Raw → filtered, in mm RMS.
   it.each([
     ['flick', 27.0, 1.3],
-    ['stretch', 6.3, 4.8],
+    ['stretch', 6.3, 4.3],
     ['close-up', 1.7, 0.8],
   ])('%s: about %f mm raw, %f mm after rejection and smoothing', (name, raw, filtered) => {
     const rec = load(name);

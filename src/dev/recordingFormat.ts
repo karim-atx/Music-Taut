@@ -2,6 +2,8 @@
  * The JSON file the landmark recorder writes and the replayer reads.
  * Pure logic (no DOM), so it is unit-tested.
  */
+import { HAND_ANGLES } from '../tracking/types';
+import type { FrameLoop } from './loopStats';
 import { LANDMARKS_PER_HAND, type FrameLabel, type HandFrame, type LandmarkFrame, type Point3, type PoseFrame, type SourceInfo } from '../tracking/types';
 import type { PinchTestInfo } from './pinchTest';
 import type { DecisionLogInfo, FrameDecision } from './decisionLog';
@@ -76,7 +78,7 @@ function parseHand(v: unknown, where: string): HandFrame {
     landmarks: parsePoints(h.landmarks, `${where}.landmarks`),
     worldLandmarks: parsePoints(h.worldLandmarks, `${where}.worldLandmarks`),
     handedness: { label: hd.label, score: hd.score },
-    ...(h.source === 'zoom' ? { source: 'zoom' as const } : {}),
+    ...(h.source === 'zoom' || h.source === 'refind' || h.source === 'seed' ? { source: h.source } : {}),
   };
 }
 
@@ -94,12 +96,17 @@ function parsePoses(v: unknown): PoseFrame[] | null {
     if (!q || !centre || !Array.isArray(q.wrists) || !b || !isNum(b.x0) || !isNum(b.y0) || !isNum(b.x1) || !isNum(b.y1)) continue;
     const pose: PoseFrame = { wrists: q.wrists.map(pt), centre, box: { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 } };
     if (isNum(q.shoulderWidth)) pose.shoulderWidth = q.shoulderWidth;
+    if (Array.isArray(q.hands))
+      pose.hands = q.hands.map((h) => {
+        const r = h as { x?: unknown; y?: unknown; size?: unknown } | null;
+        return r && isNum(r.x) && isNum(r.y) && isNum(r.size) ? { x: r.x, y: r.y, size: r.size } : null;
+      });
     out.push(pose);
   }
   return out;
 }
 
-const KINDS = ['intro', 'get-ready', 'open', 'pinch', 'release', 'move', 'point', 'point-flick', 'swipe', 'come-back', 'turn', 'make', 'pluck'];
+const KINDS = ['intro', 'get-ready', 'open', 'pinch', 'release', 'move', 'point', 'point-flick', 'swipe', 'come-back', 'turn', 'make', 'pluck', 'angle'];
 const INSTRUMENT_IDS: readonly string[] = INSTRUMENTS.map((i) => i.id);
 const SIDES = ['right', 'left', 'both'];
 const ORIENTS = ['palm', 'side', 'back', null];
@@ -114,6 +121,7 @@ function parseLabel(v: unknown): FrameLabel | null {
   if (l.far === true) out.far = true;
   if (typeof l.instrument === 'string' && INSTRUMENT_IDS.includes(l.instrument)) out.instrument = l.instrument as InstrumentId;
   if (l.moving === true) out.moving = true;
+  if (typeof l.angle === 'string' && (HAND_ANGLES as readonly string[]).includes(l.angle)) out.angle = l.angle;
   return out;
 }
 
@@ -147,6 +155,14 @@ export function parseRecording(json: unknown): LandmarkRecording {
     if (label) frame.label = label;
     const poses = parsePoses(fr.poses);
     if (poses) frame.poses = poses;
+    const loop = fr.loop as Partial<FrameLoop> | undefined;
+    if (loop && isNum(loop.lagMs) && isNum(loop.mainMs) && isNum(loop.skipped)) {
+      const l: FrameLoop = { lagMs: loop.lagMs, mainMs: loop.mainMs, skipped: loop.skipped };
+      if (isNum(loop.workerMs)) l.workerMs = loop.workerMs;
+      const r = loop.refind as Partial<NonNullable<FrameLoop['refind']>> | undefined;
+      if (r && isNum(r.crops) && isNum(r.found) && isNum(r.ms)) l.refind = { crops: r.crops, found: r.found, ms: r.ms };
+      frame.loop = l;
+    }
     const size = fr.size as { width?: unknown; height?: unknown } | undefined;
     if (size && isNum(size.width) && isNum(size.height) && size.width > 0 && size.height > 0) frame.size = { width: size.width, height: size.height };
     if (fr.screen === null) frame.screen = null;
@@ -163,6 +179,7 @@ export function parseRecording(json: unknown): LandmarkRecording {
   if (isNum(s.frameRate)) source.frameRate = s.frameRate;
   if (s.delegate === 'GPU' || s.delegate === 'CPU') source.delegate = s.delegate;
   if (s.thread === 'worker' || s.thread === 'main') source.thread = s.thread;
+  if (typeof s.camera === 'string') source.camera = s.camera;
   const out: LandmarkRecording = { format: RECORDING_FORMAT, version: RECORDING_VERSION, recordedAt: r.recordedAt, source, frames };
   const pt = r.pinchTest as Partial<PinchTestInfo> | undefined;
   if (pt && pt.version === 1 && isNum(pt.speed) && Array.isArray(pt.steps)) {

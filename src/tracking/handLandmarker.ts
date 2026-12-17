@@ -7,7 +7,7 @@
  */
 import { createLandmarker, increasingTimestamps, toHandFrames, warmUp } from './landmarker';
 import { TRACKING } from './config';
-import type { Delegate, FromWorker, PoseFrame, ToWorker } from './workerProtocol';
+import type { Delegate, FromPoseWorker, FromWorker, PoseFrame, ToPoseWorker, ToWorker } from './workerProtocol';
 import type { ZoomRect } from './zoom';
 import type { HandFrame } from './types';
 
@@ -23,6 +23,10 @@ export interface DetectResult {
   poseMs?: number;
   /** The zoomed-in crop used for far-away hands on this frame, if any (worker only). */
   zoom?: ZoomRect | null;
+  /** Re-find crops searched on this frame and hands they found (worker only; refind.ts). */
+  refind?: { crops: number; found: number; ms: number };
+  /** Worker time for this frame, from receiving it to posting the result, ms (worker only). */
+  workerMs?: number;
 }
 
 export interface Tracker {
@@ -109,6 +113,56 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
   let useVideoFrame = typeof VideoFrame === 'function';
   let sentVideoFrame = false;
   let pending: { id: number; resolve: (r: DetectResult) => void; reject: (e: Error) => void } | null = null;
+
+  // Pose runs in its own worker (made the first time it is asked for), so it
+  // never holds up hand tracking. Its result is handed to the next hand result.
+  let poseWorker: Worker | null = null;
+  let poseBusy = false;
+  let poseFailed = false;
+  let poseId = 1;
+  let freshPoses: { poses: PoseFrame[]; poseMs: number } | null = null;
+  const startPose = (): Worker | null => {
+    if (poseWorker || poseFailed) return poseWorker;
+    try {
+      poseWorker = new Worker(new URL('./pose.worker.ts', import.meta.url), { type: 'module' });
+    } catch (err) {
+      poseFailed = true;
+      console.warn('Pose worker unavailable; grouping hands by position.', err);
+      return null;
+    }
+    poseWorker.onerror = (e) => {
+      poseFailed = true;
+      poseBusy = false;
+      console.warn('Pose worker failed; grouping hands by position.', e.message);
+    };
+    poseWorker.onmessage = (e: MessageEvent<FromPoseWorker>) => {
+      poseBusy = false;
+      const m = e.data;
+      if (m.error) {
+        console.warn('Pose Landmarker unavailable; grouping hands by position.', m.error);
+        poseFailed = true;
+        return;
+      }
+      if (!m.poses) return;
+      freshPoses = { poses: m.poses, poseMs: m.poseMs };
+      send({ type: 'poses', poses: m.poses });
+    };
+    return poseWorker;
+  };
+  const sendPose = async (video: HTMLVideoElement, timestampMs: number): Promise<void> => {
+    const pw = startPose();
+    if (!pw || poseBusy) return;
+    poseBusy = true;
+    try {
+      const image = useVideoFrame ? new VideoFrame(video, { timestamp: Math.round(timestampMs * 1000) }) : await createImageBitmap(video);
+      const msg: ToPoseWorker = { type: 'pose', id: poseId++, image, timestampMs };
+      pw.postMessage(msg, [image]);
+    } catch (err) {
+      poseBusy = false;
+      console.warn('Could not send a frame to the pose worker.', err);
+    }
+  };
+
   worker.onmessage = (e: MessageEvent<FromWorker>) => {
     const msg = e.data;
     if (!pending || !('id' in msg) || msg.id !== pending.id) return;
@@ -116,9 +170,14 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
     pending = null;
     if (msg.type === 'result') {
       const r: DetectResult = { hands: msg.hands, detectionMs: msg.detectionMs };
-      if (msg.poses) r.poses = msg.poses;
-      if (msg.poseMs !== undefined) r.poseMs = msg.poseMs;
+      if (freshPoses) {
+        r.poses = freshPoses.poses;
+        r.poseMs = freshPoses.poseMs;
+        freshPoses = null;
+      }
       if (msg.zoom !== undefined) r.zoom = msg.zoom;
+      if (msg.refind) r.refind = msg.refind;
+      if (msg.workerMs !== undefined) r.workerMs = msg.workerMs;
       if (msg.poseError) console.warn('Pose Landmarker unavailable; grouping hands by position.', msg.poseError);
       p.resolve(r);
     }
@@ -159,7 +218,8 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
         // camera's own buffer (no pixel copy); ImageBitmap is the fallback.
         const image = useVideoFrame ? new VideoFrame(video, { timestamp: Math.round(timestampMs * 1000) }) : await createImageBitmap(video);
         sentVideoFrame = !(image instanceof ImageBitmap);
-        send({ type: 'frame', id, image, timestampMs, pose: options?.pose ?? false }, [image]);
+        send({ type: 'frame', id, image, timestampMs }, [image]);
+        if (options?.pose) void sendPose(video, timestampMs);
       } catch (err) {
         pending = null;
         if (useVideoFrame) {
@@ -172,6 +232,8 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
     },
     close() {
       send({ type: 'close' });
+      poseWorker?.postMessage({ type: 'close' } satisfies ToPoseWorker);
+      poseWorker = null;
       pending?.reject(new Error('tracker closed'));
       pending = null;
     },

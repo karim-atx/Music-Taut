@@ -2,44 +2,33 @@
 /**
  * Hand detection worker: runs MediaPipe off the main thread, so drawing and
  * sound never wait for it (PLAN.md, Tech stack: Threading).
- * - When asked, it also runs the Pose Landmarker on the same frame (the main
- *   thread asks about once a second, and 5 times a second while more than 2
- *   hands are in view), loading that model the first time.
+ * - Pose runs in its own worker (pose.worker.ts), so it never holds up hands;
+ *   its results are passed on here for the far-hands zoom.
+ * - Re-finding lost hands (refind.ts): when the full frame misses a hand seen
+ *   within the last 650 ms, a single-image hand landmarker searches a crop
+ *   where that hand should be now; a hand found there is mapped back.
  * - Far-away hands (zoom.ts): when the pose shows a far-away person and the
- *   full frame gives fewer than 2 hands, a second hand tracker runs on a
- *   zoomed-in crop around that person; its hands are mapped back.
+ *   full frame finds no hands, a second hand tracker runs on a zoomed-in crop
+ *   around that person; its hands are mapped back.
  * - The main thread sets how many hands the full-frame tracker looks for:
  *   2 for one person, so MediaPipe keeps following both hands from frame to
  *   frame and skips its palm detector; more once a second body is seen.
  */
-import { installNetworkGuard } from './networkGuard';
+import { setUpMediaPipeWorker } from './workerSetup';
 import { createLandmarker, increasingTimestamps, toHandFrames, warmUp } from './landmarker';
-import { createPoseLandmarker, toPoseFrames } from './pose';
-import { ZoomPlanner, cropPixels, fromCrop, mergeHands, squareRect } from './zoom';
+import { ZoomPlanner, cropPixels, fromCrop, mergeHands, squareRect, type ZoomRect } from './zoom';
+import { REFIND, RefindPlanner, addRefound, fromRefindCrop } from './refind';
 import type { FromWorker, PoseFrame, ToWorker } from './workerProtocol';
 import type { HandFrame } from './types';
-import type { HandLandmarker, PoseLandmarker } from '@mediapipe/tasks-vision';
+import type { HandLandmarker } from '@mediapipe/tasks-vision';
 
-installNetworkGuard();
-
-// MediaPipe loads its wasm glue with `self.import(url)` when that exists, and
-// clears `self.ModuleFactory` after each load. A second import() of the same
-// module (the CPU fallback after the GPU try fails, or the pose model) is
-// served from the module cache and does not run again, so set the global
-// from the module's export.
-(self as unknown as { import: (url: string) => Promise<void> }).import = async (url) => {
-  const mod = (await import(/* @vite-ignore */ url)) as { default: unknown };
-  (self as unknown as { ModuleFactory: unknown }).ModuleFactory = mod.default;
-};
+setUpMediaPipeWorker();
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const post = (msg: FromWorker) => scope.postMessage(msg);
 const nextTs = increasingTimestamps();
-const nextPoseTs = increasingTimestamps();
 let landmarker: HandLandmarker | null = null;
-let pose: PoseLandmarker | null = null;
-let poseLoading: Promise<void> | null = null;
-let poseFailed = '';
+let cpuOnly = false;
 // The zoomed-in tracker for far-away hands, made the first time it is needed.
 let zoomLm: HandLandmarker | null = null;
 let zoomLoading: Promise<void> | null = null;
@@ -48,11 +37,19 @@ const nextZoomTs = increasingTimestamps();
 const planner = new ZoomPlanner();
 let crop: OffscreenCanvas | null = null;
 let forceZoom = false;
+// Re-find crops: a single-image landmarker (no tracking state; the crop moves every frame).
+let refindLm: HandLandmarker | null = null;
+let refindLoading: Promise<void> | null = null;
+let refindFailed = false;
+const refind = new RefindPlanner();
+let refindCanvas: OffscreenCanvas | null = null;
+/** The latest pose result from the pose worker, used once by the zoom planner. */
+let freshPoses: PoseFrame[] | null = null;
 
 function loadZoom(): void {
   if (zoomLm || zoomLoading || zoomFailed) return;
   // Stricter than the full-frame tracker: a phantom hand in the crop must not persist (Round 2 recordings).
-  zoomLoading = createLandmarker(true, 2, { minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5 }).then(
+  zoomLoading = createLandmarker(true, 2, { minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5 }, cpuOnly).then(
     (m) => {
       zoomLm = m.landmarker;
     },
@@ -62,33 +59,56 @@ function loadZoom(): void {
   );
 }
 
-function loadPose(): void {
-  if (pose || poseLoading || poseFailed) return;
-  poseLoading = createPoseLandmarker(true).then(
-    (p) => {
-      pose = p;
+/**
+ * The re-find landmarker is made at start (after the main one), so the first
+ * lost hand does not wait for it. One hand per crop. Detection confidence 0.5
+ * (the hand fills much of the crop, so the palm detector is surer than on the
+ * whole frame), presence 0.5.
+ */
+function loadRefind(): void {
+  if (refindLm || refindLoading || refindFailed) return;
+  refindLoading = createLandmarker(true, 1, { minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 }, cpuOnly, 'IMAGE').then(
+    (m) => {
+      refindLm = m.landmarker;
     },
-    (err: unknown) => {
-      poseFailed = err instanceof Error ? err.message : String(err);
+    () => {
+      refindFailed = true;
     },
   );
+}
+
+/** Draws one region of the frame onto a square canvas of `px` pixels. */
+function cropOf(image: ImageBitmap | VideoFrame, rect: ZoomRect, width: number, height: number, px: number, which: 'zoom' | 'refind'): OffscreenCanvas | null {
+  let canvas = which === 'zoom' ? crop : refindCanvas;
+  if (!canvas || canvas.width !== px) {
+    canvas = new OffscreenCanvas(px, px);
+    if (which === 'zoom') crop = canvas;
+    else refindCanvas = canvas;
+  }
+  const c = canvas.getContext('2d');
+  if (!c) return null;
+  c.drawImage(image, rect.x0 * width, rect.y0 * height, rect.w * width, rect.h * height, 0, 0, px, px);
+  return canvas;
 }
 
 scope.onmessage = async (e: MessageEvent<ToWorker>) => {
   const msg = e.data;
   if (msg.type === 'init') {
     forceZoom = msg.forceZoom ?? false;
+    cpuOnly = msg.cpuOnly ?? false;
     try {
       const t0 = performance.now();
-      const made = await createLandmarker(true, msg.maxHands, undefined, msg.cpuOnly ?? false);
+      const made = await createLandmarker(true, msg.maxHands, undefined, cpuOnly);
       landmarker = made.landmarker;
       const loadMs = performance.now() - t0;
       const warmupMs = warmUp(landmarker, nextTs(0));
       post({ type: 'ready', delegate: made.delegate, loadMs, warmupMs });
+      loadRefind();
     } catch (err) {
       post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
     }
   } else if (msg.type === 'frame') {
+    const w0 = performance.now();
     try {
       if (!landmarker) throw new Error('Hand tracking is not ready');
       const image = msg.image;
@@ -105,34 +125,44 @@ scope.onmessage = async (e: MessageEvent<ToWorker>) => {
       if (rect) {
         loadZoom();
         if (zoomLm) {
-          const px = cropPixels(rect, width);
-          if (!crop || crop.width !== px) crop = new OffscreenCanvas(px, px);
-          const c = crop.getContext('2d');
-          if (c) {
-            c.drawImage(image, rect.x0 * width, rect.y0 * height, rect.w * width, rect.h * height, 0, 0, px, px);
-            zoomed = toHandFrames(zoomLm.detectForVideo(crop, nextZoomTs(msg.timestampMs))).map((h) => fromCrop(h, rect));
-          }
+          const canvas = cropOf(image, rect, width, height, cropPixels(rect, width), 'zoom');
+          if (canvas) zoomed = toHandFrames(zoomLm.detectForVideo(canvas, nextZoomTs(msg.timestampMs))).map((h) => fromCrop(h, rect));
         }
       }
+      let hands = mergeHands(full ?? [], zoomed);
       const detectionMs = performance.now() - t0;
-      const out: FromWorker = { type: 'result', id: msg.id, hands: mergeHands(full ?? [], zoomed), detectionMs, zoom: rect, fullFrame: runFull };
-      let poses: PoseFrame[] | null = null;
-      if (msg.pose) {
-        loadPose();
-        if (pose) {
-          const p0 = performance.now();
-          poses = toPoseFrames(pose.detectForVideo(image, nextPoseTs(msg.timestampMs)));
-          out.poses = poses;
-          out.poseMs = performance.now() - p0;
-        } else if (poseFailed) out.poseError = poseFailed;
+      // Lost hands: search where they should be (not while the far-hands zoom runs; it has its own crop).
+      let refindInfo: { crops: number; found: number; ms: number } | undefined;
+      if (!rect && full !== null) {
+        const rects = refind.plan(msg.timestampMs, full, aspect);
+        // A hand the pose shows but nobody has found (fresh pose results only).
+        const seeds = refind.seeds(freshPoses, full, rects, aspect, REFIND.maxCrops - rects.length);
+        if ((rects.length || seeds.length) && refindLm) {
+          const r0 = performance.now();
+          const found: HandFrame[] = [];
+          for (const [r, source] of [...rects.map((r) => [r, 'refind'] as const), ...seeds.map((r) => [r, 'seed'] as const)]) {
+            const canvas = cropOf(image, r, width, height, REFIND.px, 'refind');
+            if (!canvas) continue;
+            for (const h of toHandFrames(refindLm.detect(canvas))) found.push(fromRefindCrop(h, r, source));
+          }
+          const before = hands.length;
+          hands = addRefound(hands, found, aspect);
+          refindInfo = { crops: rects.length + seeds.length, found: hands.length - before, ms: performance.now() - r0 };
+        }
       }
-      planner.update(msg.timestampMs, full, zoomed, poses, aspect);
+      refind.update(msg.timestampMs, hands, aspect);
+      planner.update(msg.timestampMs, full, zoomed, freshPoses, aspect);
+      freshPoses = null;
+      const out: FromWorker = { type: 'result', id: msg.id, hands, detectionMs, zoom: rect, fullFrame: runFull, workerMs: performance.now() - w0 };
+      if (refindInfo) out.refind = refindInfo;
       post(out);
     } catch (err) {
       post({ type: 'error', id: msg.id, message: err instanceof Error ? err.message : String(err) });
     } finally {
       msg.image.close();
     }
+  } else if (msg.type === 'poses') {
+    freshPoses = msg.poses;
   } else if (msg.type === 'max-hands') {
     try {
       await landmarker?.setOptions({ numHands: msg.maxHands });
@@ -141,11 +171,11 @@ scope.onmessage = async (e: MessageEvent<ToWorker>) => {
     }
   } else if (msg.type === 'close') {
     landmarker?.close();
-    pose?.close();
     zoomLm?.close();
+    refindLm?.close();
     landmarker = null;
-    pose = null;
     zoomLm = null;
+    refindLm = null;
     scope.close();
   }
 };

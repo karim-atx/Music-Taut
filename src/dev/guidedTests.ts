@@ -18,8 +18,9 @@
  */
 import { INSTRUMENTS, instrument, type Finger, type InstrumentId } from '../model/instruments';
 import { PINCH_TEST_STEPS, withTotal, type PinchTestStep } from './pinchTest';
+import type { HandAngle } from '../tracking/types';
 
-export type GuidedTestId = 'pinch-test' | 'pinch-test-2' | 'guided-play' | 'quality';
+export type GuidedTestId = 'pinch-test' | 'pinch-test-2' | 'guided-play' | 'quality' | 'angles';
 
 export interface GuidedTest {
   id: GuidedTestId;
@@ -174,6 +175,51 @@ export function qualityCheck(): GuidedTest {
     steps.push({ kind: 'release', hand: 'right', orientation, finger: 'index', ms: 1000, title: 'Release', detail: where });
   }
   return { id: 'quality', name: 'Quality check', steps: withTotal(steps, 'Hold each pose still.') };
+}
+
+/** What each angle card asks for. */
+const ANGLE_TEXT: Record<HandAngle, { title: string; detail: string; orientation: PinchTestStep['orientation'] }> = {
+  palm: { title: 'Palm to the camera', detail: 'Fingers up.', orientation: 'palm' },
+  'thumb-side': { title: 'Slowly turn: thumb towards the camera', detail: 'Thumb side facing the camera, like a thumbs-up.', orientation: 'side' },
+  back: { title: 'Keep turning: back of the hand', detail: 'Back of the hand to the camera.', orientation: 'back' },
+  'pinky-side': { title: 'Keep turning: little finger towards the camera', detail: 'Little finger side facing the camera.', orientation: 'side' },
+  'fingers-at-camera': { title: 'Point your fingers at the camera', detail: 'Palm down, fingertips towards the lens.', orientation: null },
+  'tilt-up': { title: 'Tilt your fingers up and back', detail: 'Palm to the camera, fingers leaning back.', orientation: 'palm' },
+  'tilt-down': { title: 'Tilt your fingers down', detail: 'Palm to the camera, fingers pointing down.', orientation: 'palm' },
+};
+
+/**
+ * Angles test (Round 1.5; about 2 minutes): for each hand, a slow full turn
+ * (palm → thumb side → back → little-finger side → palm), then fingers at the
+ * camera and tilted up and down; once with an open hand and once holding an
+ * index pinch. Each card is labelled with its angle (kind 'angle'), so the
+ * recording measures the share of frames with the hand tracked per angle,
+ * identity changes, pinches held through the turn and jitter per angle.
+ */
+export function anglesTest(): GuidedTest {
+  const steps: PinchTestStep[] = [intro('Angles test')];
+  const order: HandAngle[] = ['palm', 'thumb-side', 'back', 'pinky-side', 'palm', 'fingers-at-camera', 'tilt-up', 'tilt-down'];
+  for (const hand of ['right', 'left'] as const) {
+    const Hand = hand === 'right' ? 'Right' : 'Left';
+    const other = hand === 'right' ? 'left' : 'right';
+    for (const pinch of [false, true]) {
+      const how = pinch ? ' · keep pinching your index' : ' · open hand';
+      steps.push({
+        kind: pinch ? 'pinch' : 'get-ready',
+        hand,
+        orientation: 'palm',
+        finger: pinch ? 'index' : null,
+        ms: pinch ? 2500 : 3000,
+        title: pinch ? `${Hand} hand: pinch your index and hold it` : `${Hand} hand up, palm to the camera`,
+        detail: pinch ? 'Keep the pinch closed through every turn.' : `Keep your ${other} hand down. Move slowly.`,
+      });
+      for (const angle of order) {
+        const a = ANGLE_TEXT[angle];
+        steps.push({ kind: 'angle', hand, orientation: a.orientation, finger: pinch ? 'index' : null, angle, ms: angle === 'palm' ? 2000 : 2500, title: a.title, detail: `${Hand} hand${how}` });
+      }
+    }
+  }
+  return { id: 'angles', name: 'Angles test', steps: withTotal(steps, 'Turn slowly; the camera may lose your fingers at some angles, that is what this measures.') };
 }
 
 /** e.g. taut-guided-play-2026-12-17-1530.json (local time). */

@@ -55,6 +55,58 @@ export const GESTURES = {
      */
     rotationHold: { enabled: true, openImage: 0.35, openWorld: 0.35, strongNone: 0.95, maxMs: 4000 },
     /**
+     * Uncertain frames (pinch.ts): fingers hidden from the one camera, so the
+     * reading is not trusted and the pinch and point state are held.
+     * - `suspectBones`: a frame whose landmarks have this many finger bones
+     *   (of 16) off the hand's own running lengths by more than `boneChange`
+     *   (overall scale divided out), or knuckles out of order, is unsure
+     *   ('landmarks'). Pinch tests: about 1.5% of the active hand's frames,
+     *   mostly in turns, back-on pinches and flicks. The running lengths are
+     *   learned over `warmupFrames` and restart after `resetAfter` unsure
+     *   frames in a row (more frames than `holdMs` lasts even at 50 fps).
+     * - `flatTop`/`flatGap`: side-on, a reading whose top two classes are
+     *   within `flatGap` with the top under `flatTop` is unsure ('flat',
+     *   reported for the dev view). With `flatHolds` it also delays the
+     *   release of a held pinch; off, because on the pinch tests it gained no
+     *   recall and made 2 of 4 laptop side-on releases 70–300 ms later (flat
+     *   readings are 40–60% of side-on frames: too common to hold on).
+     * - `holdMs`: the state is held for at most this long from the first
+     *   unsure frame, then the usual rules apply. 300 ms: the median unsure
+     *   spell in the pinch tests is 133 ms (phone) and 233 ms (laptop), 2–3
+     *   frames at 12–14 fps, so 300 ms covers the typical spell with one
+     *   frame to spare; the longest spells (600–900 ms, p90 ~600 ms) are
+     *   real shape changes that should not be held. It only delays a release
+     *   that the landmarks cannot show anyway.
+     * - Uncertainty only delays the end of a pinch or a point; starting one
+     *   follows the usual rules (blocking starts on unsure frames lost 4–11%
+     *   of back-on recall on the phone).
+     * - `edgeTips`/`edgeOutside`: a hand with this many of its five tips
+     *   (thumb and fingertips), or this many of its 21 landmarks, outside the
+     *   image is cut off ('edge'): MediaPipe guesses them. Its frames are not
+     *   read; held pinch and pointing are kept for `edgeHoldMs`, then end, and
+     *   nothing starts. Phone pinch test: the resting hand, mostly below the
+     *   bottom edge for 50 s (fingertips out: 9–11 landmarks, 4–5 tips), read
+     *   as a side-on hand and made the side-on hint show in a palm-on step. A
+     *   hand with only its wrist and palm out (tips in view) is read as usual.
+     *   `edgeHoldMs` (1 s) is longer than a hand may be fully out of view
+     *   while stretching a string (0.5 s), so a hand half out is never
+     *   treated worse than one that is gone.
+     */
+    uncertain: {
+      enabled: true,
+      suspectBones: 3,
+      boneChange: 0.3,
+      warmupFrames: 3,
+      resetAfter: 15,
+      flatTop: 0.5,
+      flatGap: 0.15,
+      flatHolds: false,
+      holdMs: 300,
+      edgeTips: 2,
+      edgeOutside: 10,
+      edgeHoldMs: 1000,
+    },
+    /**
      * Distance signals: 1 at or below `touch`, 0 at or above `apart`, in hand
      * sizes. World depth is learned and noisy (pinched fingers in the fixtures
      * read 0.4–0.9 hand sizes apart in world space but 0.1–0.26 in the image),

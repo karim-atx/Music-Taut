@@ -62,3 +62,19 @@ describe('the new guided recordings', () => {
     expect([r2(), r2(), r2()]).toEqual(a);
   });
 });
+
+describe('angles test', () => {
+  it('about 2 minutes; each hand turns fully over, points at the camera and tilts, open and pinching', async () => {
+    const { anglesTest } = await import('../../src/dev/guidedTests');
+    const t = anglesTest();
+    const ms = t.steps.reduce((s, x) => s + x.ms, 0);
+    expect(ms).toBeGreaterThan(90_000);
+    expect(ms).toBeLessThan(150_000);
+    expect(t.steps[0]!.detail).toContain(`${t.steps.length} steps`);
+    for (const hand of ['right', 'left'] as const)
+      for (const finger of [null, 'index'] as const) {
+        const seq = t.steps.filter((x) => x.kind === 'angle' && x.hand === hand && x.finger === finger).map((x) => x.angle);
+        expect(seq).toEqual(['palm', 'thumb-side', 'back', 'pinky-side', 'palm', 'fingers-at-camera', 'tilt-up', 'tilt-down']);
+      }
+  });
+});

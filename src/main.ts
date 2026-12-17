@@ -9,7 +9,8 @@
  */
 import './styles/fonts';
 import './styles/app.css';
-import { CameraError, checkFrameRate, onEachVideoFrame, screenIsPortrait, startCamera, type CameraSession } from './camera';
+import { CameraError, checkFrameRate, onEachVideoFrame, prefersLowFrameRate, screenIsPortrait, startCamera, type CameraSession } from './camera';
+import { applyBlurSettings } from './camera/blur';
 import { AdaptiveResolution } from './camera/adaptiveResolution';
 import { AudioEngine } from './audio/engine';
 import { TICK, TWANG, VOICING } from './audio/voicing';
@@ -28,14 +29,16 @@ import { FarHint } from './tracking/farHint';
 import { handSize, type ZoomRect } from './tracking/zoom';
 import { CameraFpsHint } from './tracking/cameraFpsHint';
 import { TRACKING } from './tracking/config';
-import { canvasToSpace, screenSegment as segmentOnScreen, spaceToCanvas, type Pt, type ScreenInfo } from './tracking/space';
+import { canvasToSpace, screenSegment as segmentOnScreen, spaceToCanvas, toSpace, type Pt, type ScreenInfo } from './tracking/space';
+import { RenderPredictor } from './tracking/renderPredict';
 import type { PoseFrame } from './tracking/workerProtocol';
 import { FrameStats, formatDebug } from './dev/debugOverlay';
 import { LandmarkRecorder, downloadRecording } from './dev/recorder';
 import { Replayer, loadRecordingFile } from './dev/replayer';
 import { PinchTestRunner } from './dev/pinchTestUi';
-import { PINCH_TEST, guidedPlay, pinchTest2, qualityCheck, type GuidedTest } from './dev/guidedTests';
+import { PINCH_TEST, anglesTest, guidedPlay, pinchTest2, qualityCheck, type GuidedTest } from './dev/guidedTests';
 import { decisionOf } from './dev/decisionLog';
+import { LoopStats, formatLoop, type FrameLoop } from './dev/loopStats';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
 import { baseThresholds } from './gestures/pinch';
@@ -79,6 +82,12 @@ const startCard = $<HTMLElement>('start-card');
 const startButton = $<HTMLButtonElement>('start-button');
 const startError = $<HTMLElement>('start-error');
 const debugReadout = $<HTMLElement>('debug-readout');
+const loopLine = document.createElement('span');
+loopLine.className = 'loop-line';
+const mainLine = document.createElement('span');
+/** Live loop timings and long tasks (dev/loopStats.ts). */
+const loopStats = new LoopStats();
+loopStats.watchLongTasks();
 const devPanel = $<HTMLElement>('dev-panel');
 const devDetails = $<HTMLDetailsElement>('dev-details');
 const recordButton = $<HTMLButtonElement>('record-button');
@@ -106,6 +115,7 @@ const pinchTestButton = $<HTMLButtonElement>('pinch-test-button');
 const pinchTest2Button = $<HTMLButtonElement>('pinch-test-2-button');
 const guidedPlayButton = $<HTMLButtonElement>('guided-play-button');
 const qualityButton = $<HTMLButtonElement>('quality-button');
+const anglesButton = $<HTMLButtonElement>('angles-button');
 const decisionLogToggle = $<HTMLInputElement>('decision-log-toggle');
 const choiceSelect = $<HTMLSelectElement>('choice-select');
 const intendedSelect = $<HTMLSelectElement>('intended-select');
@@ -114,7 +124,7 @@ const paletteEl = $<HTMLElement>('palette');
 const paletteButton = $<HTMLButtonElement>('palette-button');
 const paletteChips = [...paletteEl.querySelectorAll<HTMLButtonElement>('button[data-instrument]')];
 /** Buttons that start a recording; enabled while live (and, for re-logging a replay, while replaying). */
-const testButtons = [pinchTestButton, pinchTest2Button, guidedPlayButton, qualityButton];
+const testButtons = [pinchTestButton, anglesButton, pinchTest2Button, guidedPlayButton, qualityButton];
 const pinchBars = $<HTMLCanvasElement>('pinch-bars');
 
 type Mode = 'idle' | 'starting' | 'live' | 'replay';
@@ -191,12 +201,47 @@ trackerReady.catch(() => {
 
 // ---------- each detection result ----------
 
+/**
+ * Drawing between detections (Round 1.5): tracked hands are drawn where they
+ * are predicted to be at screen time, at most 100 ms past their newest
+ * detection, gliding to each new one (tracking/renderPredict.ts). Coasting
+ * hands are already predicted by persistence. Only drawing uses this:
+ * gestures and plucks use the detections. `?predict=0` turns it off (A/B).
+ */
+const predictor = new RenderPredictor();
+const predictDrawing = new URLSearchParams(location.search).get('predict') !== '0';
+
+function drawnHands(t: number): ShownHand[] {
+  const shown = persistence.view(t);
+  if (!predictDrawing) return shown;
+  return shown.map((h) => (h.status === 'tracked' ? { ...h, hand: predictor.draw(h.id, h.hand, t) } : h));
+}
+
+/** A live string's held ends follow their hands' predicted pinch points, as the hands are drawn. */
+function liveStringAsDrawn(s: TautString, shown: readonly ShownHand[]): TautString {
+  if (!predictDrawing) return s;
+  const size = state.source ?? { width: 1280, height: 720 };
+  const moved = (handId: number | null, end: Pt): Pt => {
+    if (handId === null) return end;
+    const drawn = shown.find((h) => h.id === handId);
+    const real = pipeline.tracked.find((h) => h.id === handId);
+    const finger = state.play?.hands.find((h) => h.id === handId)?.pinch.finger;
+    if (!drawn || !real || !finger || drawn.status !== 'tracked') return end;
+    const a = toSpace(pinchPoint(drawn.hand, finger), size);
+    const b = toSpace(pinchPoint(real.hand, finger), size);
+    return { x: end.x + a.x - b.x, y: end.y + a.y - b.y };
+  };
+  return { ...s, a: moved(s.aHand, s.a), b: moved(s.bHand, s.b) };
+}
+
 /** Feeds one detection result (live or replayed) through tracking and the play engine (`nowMs`: performance time). */
 function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = null): EngineOutput {
   state.hands = hands;
   const source = state.source ?? { width: 1280, height: 720, mirrored: true };
   const out = pipeline.frame({ t: pt(nowMs), hands, poses, size: { width: source.width, height: source.height }, mirrored: source.mirrored, screen: screenInfo() });
   const tracked = pipeline.tracked;
+  for (const h of tracked) if (h.status === 'tracked') predictor.observe(h.id, h.hand, pt(nowMs));
+  predictor.keep(tracked.map((h) => h.id));
   distanceHintEl.hidden = !distanceHint.update(hands, nowMs, persistence.justLost);
   const src = state.source ?? { width: 1280, height: 720 };
   // "Come a bit closer" (never together with "Move your hand back a little").
@@ -298,6 +343,7 @@ function resetHands(): void {
   state.hands = [];
   state.play = null;
   pipeline.reset();
+  predictor.reset();
   lastCreated = null;
   updateWrongButton();
   distanceHint.reset();
@@ -351,6 +397,7 @@ function screenSegment(s: TautString, view: ViewTransform): [Pt, Pt] | null {
 
 function draw(now: number): void {
   resizeCanvas();
+  loopStats.draw(now);
   if (state.mode === 'replay' && state.replayer) {
     const r = state.replayer.frameAt(now);
     if (r && r.index !== state.replayFrameIndex) {
@@ -386,8 +433,11 @@ function draw(now: number): void {
   videoLayer.draw(ctx, state.mode === 'live' ? video : null, view, theme);
 
   // Strings.
+  // Hands as drawn now: tracked hands predicted between detections (renderPredict.ts).
+  const shown = drawnHands(pt(now));
   const drawable: DrawableString[] = [];
-  for (const s of engine.board.strings) {
+  for (const s0 of engine.board.strings) {
+    const s = s0.state === 'live' ? liveStringAsDrawn(s0, shown) : s0;
     const seg = screenSegment(s, view);
     if (!seg) continue;
     const fade = s.state === 'removing' ? Math.max(0, 1 - (pt(now) - (s.removedAt ?? pt(now))) / 450) : 1;
@@ -399,7 +449,6 @@ function draw(now: number): void {
   drawStringTags(view, dpr);
 
   // Hands, coloured by instrument.
-  const shown = persistence.view(pt(now));
   state.shown = shown.length;
   state.coasting = shown.filter((h) => h.status === 'coasting').length;
   const playHands = new Map((state.play?.hands ?? []).map((h) => [h.id, h]));
@@ -527,10 +576,11 @@ function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, P
 let lastCreated: { id: number; instrument: InstrumentId; fingers: [Finger, Finger] } | null = null;
 
 /** Adds a frame to the recording (if one is running), with its decisions while the decision log is on. */
-function recordFrame(hands: readonly HandFrame[], now: number, detectionMs: number | undefined, poses: readonly PoseFrame[] | null, out: EngineOutput): void {
+function recordFrame(hands: readonly HandFrame[], now: number, detectionMs: number | undefined, poses: readonly PoseFrame[] | null, out: EngineOutput, loop?: FrameLoop): void {
   if (!recorder.isRecording) return;
   const source = state.source ?? { width: 1280, height: 720 };
   const extra: Parameters<typeof recorder.add>[4] = { size: { width: source.width, height: source.height }, screen: screenInfo() };
+  if (loop) extra.loop = loop;
   if (recorder.logsDecisions) extra.decision = decisionOf(pipeline, out);
   recorder.add(hands, now, detectionMs, poses, extra);
 }
@@ -689,6 +739,7 @@ function drawDevBars(shown: readonly ShownHand[], playHands: Map<number, PlayHan
       thresholds: p.thresholds,
       held: p.finger,
       pending: p.pending?.finger ?? null,
+      uncertain: p.uncertain || p.uncertainWhy ? { holding: p.uncertain, why: p.uncertainWhy ?? 'coasting' } : null,
       colours: Object.fromEntries(FINGERS.map((f) => [f, fingerColour(f)])) as Record<Finger, string>,
     });
   });
@@ -744,7 +795,10 @@ function updateDebug(now: number): void {
     const sizes = state.hands.map((h, i) => `${String.fromCharCode(65 + i)} ${Math.round(handSize(h, aspect) * 100)}%${h.source === 'zoom' ? ' zoom' : ''}`);
     info.size = `${sizes.join(' ')}${state.zoom ? `${sizes.length ? ' · ' : ''}zoom ${Math.round(state.zoom.w * 100)}%` : ''}`;
   }
-  debugReadout.textContent = formatDebug(info);
+  // Two lines: the live loop (Round 1.5), then the usual readout.
+  loopLine.textContent = state.mode === 'live' ? formatLoop(loopStats.summary(now), loopStats.watchingLongTasks) : `draw ${loopStats.summary(now).drawFps.toFixed(0)} fps`;
+  mainLine.textContent = formatDebug(info);
+  if (!loopLine.isConnected) debugReadout.replaceChildren(loopLine, mainLine);
   if (recorder.isRecording) {
     devStatus.textContent = `Recording… ${(recorder.elapsed(performance.now()) / 1000).toFixed(1)} s, ${recorder.frameCount} frames`;
   }
@@ -836,8 +890,12 @@ canvas.addEventListener('pointerdown', (e) => {
 
 // ---------- live camera ----------
 
+/** What the camera supports and what was set against motion blur (camera/blur.ts). */
+let cameraInfo: string | null = null;
+
 function cameraSource(cam: CameraSession, tracker: Tracker): SourceInfo {
   const s: SourceInfo = { width: cam.width, height: cam.height, mirrored: true };
+  if (cameraInfo) s.camera = cameraInfo;
   if (cam.frameRate !== undefined) s.frameRate = cam.frameRate;
   s.delegate = tracker.delegate;
   s.thread = tracker.thread;
@@ -869,10 +927,18 @@ async function startLive(): Promise<void> {
   }
   enterLive();
   state.timing.startToLive = performance.now() - state.startedAt;
-  // In the background: drop to 640×480 if this camera is too slow at 1280×720.
-  void checkFrameRate(state.camera).then((switched) => {
-    if (switched && state.camera && state.tracker && state.mode === 'live') state.source = cameraSource(state.camera, state.tracker);
-  });
+  // In the background: drop to 640×480 if this camera is too slow at 1280×720,
+  // then (phones) camera settings against motion blur (camera/blur.ts).
+  const cam = state.camera;
+  void checkFrameRate(cam)
+    .then(async (switched) => {
+      if (switched && state.camera && state.tracker && state.mode === 'live') state.source = cameraSource(state.camera, state.tracker);
+      const track = cam.stream.getVideoTracks()[0];
+      if (!track) return;
+      cameraInfo = await applyBlurSettings(track, video, { mobile: prefersLowFrameRate(), shortExposure: new URLSearchParams(location.search).get('exposure') === 'short' });
+      if (state.camera === cam && state.tracker && state.mode === 'live') state.source = cameraSource(cam, state.tracker);
+    })
+    .catch((err: unknown) => console.warn('Could not read or set the camera settings.', err));
 }
 
 function enterLive(): void {
@@ -883,6 +949,7 @@ function enterLive(): void {
   state.source = cameraSource(cam, tracker);
   resetHands();
   stats.reset();
+  loopStats.reset();
   adaptive = new AdaptiveResolution();
   startCard.hidden = true;
   hud.hidden = false;
@@ -898,21 +965,28 @@ function enterLive(): void {
     videoLayer.markDirty();
     // One frame at a time: while the tracker is busy, newer camera frames are
     // skipped rather than queued, so the hands shown are never stale.
-    if (tracker.busy) return;
+    if (tracker.busy) {
+      loopStats.skip();
+      return;
+    }
     const sent = performance.now();
     const pose =
       tracker.canPose && engine.wantsPose(pt(now), state.hands.length, { fps: TRACKING.poseFps, searchMs: TRACKING.poseSearchMs, censusMs: TRACKING.poseCensusMs });
     tracker.detect(video, now, { pose }).then(
-      ({ hands, detectionMs, poses, poseMs, zoom }) => {
+      ({ hands, detectionMs, poses, poseMs, zoom, refind, workerMs }) => {
         if (state.mode !== 'live' || state.tracker !== tracker) return;
         const done = performance.now();
         if (state.timing.startToFirstResult === null) state.timing.startToFirstResult = done - state.startedAt;
         if (poseMs !== undefined) state.poseMs = poseMs;
         state.zoom = zoom ?? null;
         const out = onHands(hands, now, poses ?? null);
+        const handled = performance.now();
         stats.add(done, detectionMs);
         stats.addLag(done - sent);
-        recordFrame(hands, now, detectionMs, poses ?? null, out);
+        const loopInfo: Omit<FrameLoop, 'skipped'> = { lagMs: done - now, mainMs: handled - done };
+        if (workerMs !== undefined) loopInfo.workerMs = workerMs;
+        if (refind) loopInfo.refind = refind;
+        recordFrame(hands, now, detectionMs, poses ?? null, out, loopStats.frame(done, loopInfo));
         // Detection slower than 30 ms for a few seconds: drop the camera to 640×480.
         if (adaptive.add(detectionMs, done)) void lowerCameraResolution(cam, tracker);
       },
@@ -1065,6 +1139,7 @@ function startTest(test: GuidedTest): void {
 pinchTestButton.addEventListener('click', () => startTest(PINCH_TEST));
 pinchTest2Button.addEventListener('click', () => startTest(pinchTest2()));
 qualityButton.addEventListener('click', () => startTest(qualityCheck()));
+anglesButton.addEventListener('click', () => startTest(anglesTest()));
 guidedPlayButton.addEventListener('click', () => {
   ensureAudio();
   startTest(guidedPlay(Math.floor(Math.random() * 1e9), engine.board.picker ? 'picker' : 'fingers'));
@@ -1117,6 +1192,7 @@ loadInput.addEventListener('change', async () => {
     state.mode = 'replay';
     resetHands();
     stats.reset();
+    loopStats.reset();
     startCard.hidden = true;
     lookingEl.hidden = true;
     hud.hidden = false;
@@ -1161,6 +1237,9 @@ if (devMode) {
         cameraFpsHint: !cameraFpsHintEl.hidden,
         looking: !lookingEl.hidden,
         rejected: persistence.rejectedFrames,
+        loop: { ...loopStats.summary(performance.now()), ...loopStats.totals, watchingLongTasks: loopStats.watchingLongTasks },
+        predictDrawing,
+        camera: cameraInfo,
         lostFast: persistence.lostFast,
         recoveredFast: persistence.recoveredFast,
         cameraSettings: state.camera?.settings() ?? null,

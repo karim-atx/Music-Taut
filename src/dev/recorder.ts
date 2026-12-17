@@ -2,6 +2,7 @@
  * Landmark recorder: collects frames while you perform and saves them as a
  * JSON file (see recordingFormat.ts). The file goes straight to your downloads.
  */
+import type { FrameLoop } from './loopStats';
 import type { FrameLabel, HandFrame, LandmarkFrame, PoseFrame, SourceInfo } from '../tracking/types';
 import type { PlayAction } from '../gestures/pipeline';
 import type { DecisionLogInfo, FrameDecision, WrongInstrumentLabel } from './decisionLog';
@@ -65,7 +66,7 @@ export class LandmarkRecorder {
     nowMs: number,
     detectionMs?: number,
     poses?: readonly PoseFrame[] | null,
-    extra: { size?: { width: number; height: number }; screen?: { width: number; height: number; margin: number } | null; decision?: FrameDecision } = {},
+    extra: { size?: { width: number; height: number }; screen?: { width: number; height: number; margin: number } | null; decision?: FrameDecision; loop?: FrameLoop } = {},
   ): void {
     if (!this.isRecording) return;
     const t = nowMs - this.startMs;
@@ -85,6 +86,13 @@ export class LandmarkRecorder {
       this.lastScreen = key;
     }
     if (this.log && extra.decision) frame.decision = extra.decision;
+    if (extra.loop) {
+      const r1 = (x: number) => Math.round(x * 10) / 10;
+      const loop: FrameLoop = { lagMs: r1(extra.loop.lagMs), mainMs: r1(extra.loop.mainMs), skipped: extra.loop.skipped };
+      if (extra.loop.workerMs !== undefined) loop.workerMs = r1(extra.loop.workerMs);
+      if (extra.loop.refind) loop.refind = { ...extra.loop.refind, ms: r1(extra.loop.refind.ms) };
+      frame.loop = loop;
+    }
     this.frames.push(frame);
   }
 

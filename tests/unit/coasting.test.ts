@@ -111,7 +111,9 @@ describe('HandPersistence (coasting)', () => {
   it('starts a new hand after the window has passed', () => {
     const hp = plain();
     const id = hp.update([realHand], 0)[0]!.id;
-    hp.update([], 100);
+    // Results keep arriving (empty: MediaPipe found no hand). A gap with no result at all is a stall, which does
+    // not count towards the window (see "stalls" below).
+    for (let t = 33; t < 550; t += 33) hp.update([], t);
     const later = hp.update([realHand], 550)[0]!;
     expect(later.id).not.toBe(id);
   });

@@ -54,12 +54,14 @@ test('replays a landmark recording and draws both hands', async ({ page, baseURL
   await page.locator('#load-input').setInputFiles(FIXTURE);
   await expect(page.locator('#dev-status')).toContainText('Replaying synthetic-two-hands.json: 15 frames');
 
-  await expect.poll(async () => (await tautState(page)).hands).toBe(2);
+  // In a full parallel run the live-camera tests share software WebGL with this page, which then draws at 0–1 fps
+  // for several seconds (no main-thread long tasks): the hands arrive, just later.
+  await expect.poll(async () => (await tautState(page)).hands, { timeout: 20_000 }).toBe(2);
   const s = await tautState(page);
   expect(s.mode).toBe('replay');
   // The replay uses the recording's own camera size and mirroring.
   expect(s.source).toEqual({ width: 1280, height: 720, mirrored: true, frameRate: 30 });
-  await expect.poll(async () => (await tautState(page)).replayFrameIndex).toBeGreaterThan(3);
+  await expect.poll(async () => (await tautState(page)).replayFrameIndex, { timeout: 20_000 }).toBeGreaterThan(3);
   expect(foreign).toEqual([]);
 });
 

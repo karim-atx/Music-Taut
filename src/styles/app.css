@@ -413,6 +413,23 @@ button[aria-pressed='true'] {
   pointer-events: none;
 }
 
+/* The live-loop line sits above the usual readout (Round 1.5). */
+.debug-readout .loop-line {
+  display: block;
+  opacity: 0.8;
+}
+
+.debug-readout:has(.loop-line) {
+  border-radius: 14px;
+}
+
+/* Small screens: no room for the loop line (it would cover the hints); recordings still save it per frame. */
+@media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
+  .debug-readout .loop-line {
+    display: none;
+  }
+}
+
 /* Small screens: put the readout under the logo instead of beside it. */
 @media (max-width: 640px) {
   .debug-readout {

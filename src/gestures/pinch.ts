@@ -35,6 +35,30 @@
  *   pinch starts from it, and a held pinch is kept until the hand is really
  *   gone.
  * - A fist (all fingertips folded in) never starts a pinch and ends a held one.
+ * - Uncertain frames (`uncertain`, recognition audit round 2): with one
+ *   camera, fingers hide each other at some angles and MediaPipe guesses
+ *   them. On such frames the state is held instead of flipping:
+ *   - landmarks inconsistent with the hand's own shape (LandmarkConsistency
+ *     in tracking/frameCheck.ts: 3 or more finger bones off by 30% after the
+ *     overall scale, or the knuckles out of order): a held pinch is not
+ *     released and pointing does not end, for at most `holdMs` from the
+ *     first such frame. Then the usual rules apply (a release whose time has
+ *     come happens on the first trusted frame). Starting a pinch or a point
+ *     follows the usual rules (blocking starts there lost back-on pinches);
+ *   - side-on with a flat classifier (its top two classes, "no pinch"
+ *     included, within `flatGap` and the top under `flatTop`): reported as
+ *     'flat'; with `flatHolds` a held pinch's release waits, for at most
+ *     `holdMs` (off by default: no recall gained on the pinch tests, and
+ *     side-on releases came 70–300 ms later);
+ *   - cut off at the image edge (`edgeTips` or more of the five tips, or
+ *     `edgeOutside` or more landmarks, outside the image, where MediaPipe
+ *     guesses them): the frame is not read at all (as while coasting); held
+ *     pinch and pointing are kept for `edgeHoldMs`, then end. Nothing starts
+ *     while the hand is cut off. A hand whose wrist and palm are out but
+ *     whose fingertips are in view is read as usual.
+ *   Uncertainty only ever delays the end of a pinch or a point: it never
+ *   starts one, and frames that are consistent release as before. It
+ *   combines with the hold through rotation (whichever holds longer).
  * - Pointing (point.ts: index straight, the others curled or relaxed, thumb
  *   off the index) means "play", not "choose": while a hand points, its
  *   index score is forced to zero and no new pinch starts (nor while the
@@ -51,6 +75,7 @@ import { PinchFeatureTracker } from './pinchFeatures';
 import { PINCH_MODEL, fingerScores, predict, type PinchModel } from './pinchModel';
 import { MotionSignal, TIP, combine, gap, segDist2, segDist3, staticSignals, thresholds as scoreThresholds, weightsFor, type Signals } from './pinchScore';
 import { applyCalibration, type PinchCalibration } from './calibration';
+import { LandmarkConsistency, landmarksOutside, tipsOutside } from '../tracking/frameCheck';
 
 export { TIP };
 
@@ -101,7 +126,21 @@ export interface PinchState {
   speed: number;
   /** A pinch started palm-on or back-on is being kept through a side-on turn (its score is low, the fingers have not opened). */
   heldThroughTurn: boolean;
+  /**
+   * This frame's reading is not trusted and the state is being held as it
+   * was (GESTURES.pinch.uncertain): a held pinch is not released, or
+   * pointing does not end, because fingers are hidden; or the hand is cut
+   * off at the image edge (then nothing starts either, and held gestures
+   * end after `edgeHoldMs`). Unchanged while the hand coasts.
+   */
+  uncertain: boolean;
+  /** Why this frame's reading is unsure, even once the hold has run out: 'landmarks', 'flat', 'edge', or null. */
+  uncertainWhy: UncertainWhy | null;
+  /** Inconsistency of this frame's landmarks (LandmarkConsistency: suspect finger bones, +16 for knuckles out of order). */
+  inconsistency: number;
 }
+
+export type UncertainWhy = 'landmarks' | 'flat' | 'edge';
 
 export interface PinchOptions {
   cfg?: typeof GESTURES.pinch;
@@ -148,6 +187,14 @@ export class HandPinch {
   private throughTurn = false;
   /** The classifier's "no pinch" probability on the last frame (0 with the 'score' detector, which has none). */
   private pNone = 0;
+  private readonly consistency: LandmarkConsistency;
+  /** Start of the current spell of unsure frames (landmarks or flat), or null. */
+  private unsureSince: number | null = null;
+  /** Start of the current spell of frames cut off at the image edge, or null. */
+  private edgeSince: number | null = null;
+  private uncertain = false;
+  private why: UncertainWhy | null = null;
+  private inconsistency = 0;
   /** Shape of the point pose on the last frame (dev view, tests). */
   get pointShape() {
     return this.point.shape;
@@ -167,21 +214,68 @@ export class HandPinch {
     this.pose = new HandPoseTracker(cfg);
     this.point = new PointDetector(opts.pointCfg ?? GESTURES.point);
     this.motion = { index: new MotionSignal(cfg), middle: new MotionSignal(cfg), ring: new MotionSignal(cfg), pinky: new MotionSignal(cfg) };
+    this.consistency = new LandmarkConsistency(cfg.uncertain);
+  }
+
+  /** Ends the held pinch (and its hold through rotation). */
+  private release(): void {
+    this.finger = null;
+    this.since = null;
+    this.lowSince = null;
+    this.startFacing = null;
+    this.throughTurn = false;
+  }
+
+  /**
+   * Cut off at the image edge: the frame is not read. Held pinch and pointing
+   * are kept for `edgeHoldMs`, then end; nothing starts. Returns the state.
+   */
+  private cutOff(t: number): PinchState {
+    const u = this.cfg.uncertain;
+    this.edgeSince ??= t;
+    this.unsureSince = null;
+    this.why = 'edge';
+    this.uncertain = true;
+    this.pending = null;
+    if (t - this.edgeSince >= u.edgeHoldMs) {
+      if (this.finger) this.release();
+      this.point.reset();
+      this.touching.clear();
+      this.scores = { ...ZERO };
+      this.best = null;
+    }
+    return this.state;
   }
 
   /** `aspect`: camera image width / height (the image landmarks are normalised separately in x and y). */
   update(hand: HandFrame, status: HandStatus, t: number, aspect = 16 / 9): PinchState {
     // Coasting: nothing changes; a held pinch stays held, and nothing new starts.
     if (status !== 'tracked') return this.state;
+    const u = this.cfg.uncertain;
+    if (u.enabled && (tipsOutside(hand) >= u.edgeTips || landmarksOutside(hand) >= u.edgeOutside)) return this.cutOff(t);
+    this.edgeSince = null;
 
     const pose = this.pose.update(hand, aspect);
     if (!(pose.size > 0) || !(pose.scale > 0)) return this.state;
     const w = weightsFor(pose.facing, this.cfg);
-    const pointing = this.point.update(hand, pose, aspect, t, this.finger === null);
     this.updateSpeed(hand, pose.scale * pose.size, aspect, t);
     this.lastFeatures = this.cfg.detector === 'model' ? this.features.update(hand, pose, aspect, t) : null;
     const probs = this.lastFeatures ? predict(this.model, this.lastFeatures) : null;
     const learned = probs ? fingerScores(probs) : null;
+
+    // Is this frame's reading trusted? Fingers hidden (landmarks off the hand's own shape), or side-on and flat.
+    this.inconsistency = u.enabled ? this.consistency.update(hand, u.suspectBones) : 0;
+    const hidden = u.enabled && this.inconsistency >= u.suspectBones;
+    const flat = u.enabled && !hidden && probs !== null && pose.orientation === 'side' && isFlat(probs, u.flatTop, u.flatGap);
+    this.why = hidden ? 'landmarks' : flat ? 'flat' : null;
+    // A flat reading is reported, and holds the state only with `flatHolds` (off: see config.ts).
+    if (hidden || (flat && u.flatHolds)) this.unsureSince ??= t;
+    else this.unsureSince = null;
+    const holding = this.unsureSince !== null && t - this.unsureSince < u.holdMs;
+    // Landmarks not trusted: pointing is held too. A flat reading only delays a release.
+    const frozen = holding && hidden;
+
+    const pointing = this.point.update(hand, pose, aspect, t, this.finger === null, frozen);
     for (const f of FINGERS) {
       const s = { ...staticSignals(hand, f, pose, aspect, this.cfg), motion: this.motion[f].update(gap(hand, f, pose, aspect), t) };
       this.signals[f] = s;
@@ -199,28 +293,28 @@ export class HandPinch {
     const fist = isFist(hand);
     if (this.finger) {
       // Held: release once the score stays below `off` (or the hand is a fist) for releaseMs; longer while the hand
-      // has turned side-on from palm or back and the fingers have not clearly opened (hold through rotation).
+      // has turned side-on from palm or back and the fingers have not clearly opened (hold through rotation), and
+      // not on an unsure frame within the uncertain hold (the release happens on the first trusted frame after it).
       const g = pairGaps(hand, this.finger, pose, aspect);
       this.throughTurn = false;
+      this.uncertain = false;
       if (fist || this.scores[this.finger] < this.th[this.finger].off) {
         this.lowSince ??= t;
         this.throughTurn = !fist && this.keepsThroughTurn(pose.orientation, g);
         if (t - this.lowSince >= (this.throughTurn ? this.cfg.rotationHold.maxMs : this.cfg.releaseMs)) {
-          this.finger = null;
-          this.since = null;
-          this.lowSince = null;
-          this.startFacing = null;
-          this.throughTurn = false;
+          if (holding) this.uncertain = true;
+          else this.release();
         }
       } else this.lowSince = null;
-      // The contact gap: the smallest seen while the score says pinched.
-      if (this.finger && !this.throughTurn && this.lowSince === null) {
+      // The contact gap: the smallest seen while the score says pinched (on trusted frames).
+      if (this.finger && !this.throughTurn && this.lowSince === null && !hidden) {
         this.holdGap.image = Math.min(this.holdGap.image, g.image);
         this.holdGap.world = Math.min(this.holdGap.world, g.world);
       }
       this.pending = null;
       return this.state;
     }
+    this.uncertain = frozen && this.point.active;
 
     // Pointing (or nearly: the hand is closing into the point shape, with the thumb away from every fingertip):
     // play, not choose. Nothing is touching and no pinch starts.
@@ -229,7 +323,6 @@ export class HandPinch {
       this.pending = null;
       return this.state;
     }
-
     // Not held: the best finger must clear `on`, beat the next by `margin`, and stay best for 2 frames and stableMs,
     // while the hand is not moving fast.
     const margin = this.cfg.detector === 'model' ? this.cfg.model.margin : this.cfg.margin;
@@ -292,8 +385,25 @@ export class HandPinch {
       thresholds: this.th,
       speed: this.speed,
       heldThroughTurn: this.throughTurn,
+      uncertain: this.uncertain,
+      uncertainWhy: this.why,
+      inconsistency: this.inconsistency,
     };
   }
+}
+
+/** The classifier cannot decide: its top two classes ("no pinch" included) are within `gap`, and the top is under `top`. */
+export function isFlat(p: Readonly<Record<string, number>>, top: number, gap: number): boolean {
+  let a = 0;
+  let b = 0;
+  for (const k in p) {
+    const v = p[k]!;
+    if (v > a) {
+      b = a;
+      a = v;
+    } else if (v > b) b = v;
+  }
+  return a < top && a - b < gap;
 }
 
 /** Thumb tip to a finger's end bone, in the image and in 3D, in hand sizes (for the hold through rotation). */

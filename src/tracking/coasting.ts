@@ -22,7 +22,27 @@
  * 5. A hand found again near where its coasting track is predicted to be
  *    (within a radius in hand sizes that grows with its speed and the
  *    time lost) is the same hand: same id, so its pinch and point state
- *    carry on.
+ *    carry on. The hand size used here is rotation-stable (`stableSizePx`):
+ *    the larger of the box size and the palm's rigid size (`rigidSizePx`,
+ *    scaled to a box). Edge-on or with the fingers towards the camera the
+ *    box shrinks to about half, which made a hand coming back after a turn
+ *    look too far away.
+ * 6. Hard cases (recognition audit, round 2; TRACKING.matching):
+ *    - Time with no detection result at all (the app stalled) does not
+ *      count towards the coasting window: hands are lost by results that
+ *      miss them, not by results that are late (`stallMaxMs`).
+ *    - A detection that matches no hand and duplicates a hand already
+ *      found in this frame (nearly the same landmarks, or a box almost
+ *      entirely inside that hand's box: MediaPipe sometimes finds the
+ *      fingers of a hand again as a small second hand) is dropped, not
+ *      made a phantom second hand. Nor does a new hand start with its wrist
+ *      within `dupWristSizes` of a hand found in this frame.
+ *    - Crossing hands: each hand keeps a smoothed vote of MediaPipe's
+ *      left/right label. When the vote and a detection's label disagree
+ *      (both confident), matching that pair costs `labelPenalty` hand sizes
+ *      more. It only breaks near-ties (two hands at the crossing point); it
+ *      never decides which hand is which on its own, and a hand is still
+ *      matched to its own detection whatever the label says.
  *
  * Contract for gestures (Phase 1), see `canStartGesture` and `holdsGesture`:
  * - A coasting hand is uncertain: no new pinch may start from it. It may
@@ -79,7 +99,24 @@ export interface PersistenceOptions {
   smooth: boolean;
   /** Camera image size in pixels, for the jump check. */
   imageSize: () => { width: number; height: number };
+  /** Called with every track event (dev tools, audits); no cost when absent. */
+  onEvent?: (e: PersistenceEvent) => void;
 }
+
+/**
+ * What happened to a track in an update (dev tools and audits):
+ * - `new`: a detection matched no track and became a new hand;
+ * - `reject`: its detection failed the bad-frame check (`reason`);
+ * - `miss`: no detection was matched to it (`detections`: how many there were);
+ * - `expire`: lost for longer than its coasting window (gone for good);
+ * - `duplicate`: a detection dropped as a duplicate of another in the same result.
+ */
+export type PersistenceEvent =
+  | { kind: 'new'; id: number; t: number }
+  | { kind: 'reject'; id: number; t: number; reason: string }
+  | { kind: 'miss'; id: number; t: number; detections: number }
+  | { kind: 'expire'; id: number; t: number }
+  | { kind: 'duplicate'; t: number };
 
 export const DEFAULT_PERSISTENCE: PersistenceOptions = {
   maxMatchDistance: 0.45,
@@ -103,6 +140,10 @@ interface Track {
   id: number;
   /** Hand size in pixels (larger side of its bounding box), running average. */
   sizePx: number;
+  /** Rotation-stable hand size in pixels (running average; see `stableSize`). */
+  stableSizePx: number;
+  /** Running vote of MediaPipe's left/right label: > 0 "Left" (only to break near-ties in matching). */
+  labelVote: number;
   /** Recent peak speed of the palm centre in hand sizes per second, at `lastSeenMs`. */
   peak: number;
   /** Last accepted hand as detected (not smoothed), for the speed. */
@@ -154,6 +195,99 @@ function palmCentre(h: HandFrame): { x: number; y: number } {
     y += h.landmarks[i]?.y ?? 0;
   }
   return { x: x / PALM_CENTRE.length, y: y / PALM_CENTRE.length };
+}
+
+/** Rigid palm bones for the palm's rotation-stable size. */
+const RIGID: ReadonlyArray<readonly [number, number]> = [
+  [LM.WRIST, LM.INDEX_MCP],
+  [LM.WRIST, LM.MIDDLE_MCP],
+  [LM.WRIST, LM.PINKY_MCP],
+  [LM.INDEX_MCP, LM.PINKY_MCP],
+];
+
+/**
+ * The palm's size in image pixels whatever its angle: the mean world length
+ * of four rigid palm bones times the image scale (pixels per metre) of the
+ * least foreshortened of them. A bone can only look shorter when it turns
+ * away, and these four point in different directions, so one of them keeps
+ * close to the true scale. Needs plausible world landmarks.
+ */
+export function rigidSizePx(h: HandFrame, width: number, height: number): number {
+  let scale = 0;
+  let sum = 0;
+  for (const [i, j] of RIGID) {
+    const a = h.worldLandmarks[i];
+    const b = h.worldLandmarks[j];
+    const p = h.landmarks[i];
+    const q = h.landmarks[j];
+    if (!a || !b || !p || !q) return 0;
+    const world = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    sum += world;
+    if (world > 1e-4) scale = Math.max(scale, Math.hypot((p.x - q.x) * width, (p.y - q.y) * height) / world);
+  }
+  return (scale * sum) / RIGID.length;
+}
+
+/**
+ * Rotation-stable hand size for matching, in box pixels: the larger of the
+ * box size `boxPx` and the rigid palm size × `rigidK` (a palm-on hand's box
+ * is about 1.6–2 rigid palm sizes), but at most `rigidMax` × the box (broken
+ * world landmarks can make the rigid size huge).
+ */
+export function stableSize(h: HandFrame, boxPx: number, width: number, height: number, m = TRACKING.matching): number {
+  return Math.max(boxPx, Math.min(m.rigidMax * boxPx, m.rigidK * rigidSizePx(h, width, height)));
+}
+
+/** Bounding box of the image landmarks (normalised units). */
+function box(h: HandFrame): { x0: number; y0: number; x1: number; y1: number } {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of h.landmarks) {
+    if (p.x < x0) x0 = p.x;
+    if (p.x > x1) x1 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.y > y1) y1 = p.y;
+  }
+  return { x0, y0, x1, y1 };
+}
+
+/**
+ * Detection `b` duplicates detection `a` (TRACKING.matching): their image
+ * landmarks are on average within `dupSizes` hand sizes of each other, or
+ * `b`'s box lies at least `dupInside` inside `a`'s box (the fingers of a hand
+ * found again as a small second hand).
+ */
+export function isDuplicate(a: HandFrame, b: HandFrame, width: number, height: number, m = TRACKING.matching): boolean {
+  const n = Math.min(a.landmarks.length, b.landmarks.length);
+  if (!n) return false;
+  const size = Math.max(handSizePx(a, width, height), handSizePx(b, width, height));
+  if (!(size > 0)) return false;
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const p = a.landmarks[i]!;
+    const q = b.landmarks[i]!;
+    sum += Math.hypot((p.x - q.x) * width, (p.y - q.y) * height);
+  }
+  if (sum / n / size < m.dupSizes) return true;
+  const A = box(a);
+  const B = box(b);
+  const bArea = (B.x1 - B.x0) * (B.y1 - B.y0);
+  if (!(bArea > 0)) return false;
+  const ix = Math.max(0, Math.min(A.x1, B.x1) - Math.max(A.x0, B.x0));
+  const iy = Math.max(0, Math.min(A.y1, B.y1) - Math.max(A.y0, B.y0));
+  // Only a clearly smaller box: two real hands of about the same size can overlap almost fully as they cross.
+  const sb = Math.max((B.x1 - B.x0) * width, (B.y1 - B.y0) * height);
+  const sa = Math.max((A.x1 - A.x0) * width, (A.y1 - A.y0) * height);
+  const inside = (ix * iy) / bArea;
+  return (sb <= m.dupInsideSize * sa && inside >= m.dupInside) || (sb <= m.dupSmallSize * sa && inside >= m.dupSmallInside);
+}
+
+/** +1 for a confident "Left" label, −1 for a confident "Right", 0 for an unsure one. */
+function labelSign(h: HandFrame, minScore: number): number {
+  if (!(h.handedness.score >= minScore)) return 0;
+  return h.handedness.label === 'Left' ? 1 : h.handedness.label === 'Right' ? -1 : 0;
 }
 
 /**
@@ -238,6 +372,7 @@ export class HandPersistence {
   private lostNow: HandFrame[] = [];
   private lostFastCount = 0;
   private recoveredFastCount = 0;
+  private duplicates = 0;
 
   constructor(options: Partial<PersistenceOptions> = {}) {
     this.opts = { ...DEFAULT_PERSISTENCE, ...options };
@@ -253,6 +388,12 @@ export class HandPersistence {
     this.lostNow = [];
     this.lostFastCount = 0;
     this.recoveredFastCount = 0;
+    this.duplicates = 0;
+  }
+
+  /** Detections dropped as duplicates of a hand already found in the same frame, since the last reset. */
+  get duplicatesDropped(): number {
+    return this.duplicates;
   }
 
   /** Frames rejected as bad since the last reset (one per hand per frame). */
@@ -279,6 +420,27 @@ export class HandPersistence {
     return this.recoveredFastCount;
   }
 
+  /** Per detection: true if it duplicates a larger (or surer) detection of the same result. */
+  private findDuplicates(hands: readonly HandFrame[], width: number, height: number): boolean[] {
+    const dropped = hands.map(() => false);
+    if (hands.length < 2) return dropped;
+    const sizes = hands.map((h) => handSizePx(h, width, height));
+    for (let i = 0; i < hands.length; i++) {
+      for (let j = i + 1; j < hands.length; j++) {
+        if (dropped[i] || dropped[j]) continue;
+        // The bigger box is the hand; a smaller copy inside it is the phantom. About the same size: the surer label wins.
+        const iFirst = Math.abs(sizes[i]! - sizes[j]!) > 0.1 * Math.max(sizes[i]!, sizes[j]!) ? sizes[i]! > sizes[j]! : hands[i]!.handedness.score >= hands[j]!.handedness.score;
+        const [keep, drop] = iFirst ? [i, j] : [j, i];
+        if (isDuplicate(hands[keep]!, hands[drop]!, width, height)) {
+          dropped[drop] = true;
+          this.duplicates++;
+          this.opts.onEvent?.({ kind: 'duplicate', t: this.lastUpdateMs ?? 0 });
+        }
+      }
+    }
+    return dropped;
+  }
+
   /** Current coasting window in ms. */
   get coastMs(): number {
     return this.opts.coastMs ?? coastWindowMs(this.intervalMs);
@@ -303,31 +465,60 @@ export class HandPersistence {
       this.tracks = [];
       this.lastUpdateMs = null;
     }
+    // Time with no result at all (the app stalled), beyond the usual wait: it does not count towards losing a hand.
+    let stallMs = 0;
     if (this.lastUpdateMs !== null) {
       const dt = nowMs - this.lastUpdateMs;
+      const late = dt - (this.intervalMs * 1.5 + 50);
+      if (late > 0 && dt <= TRACKING.matching.stallMaxMs) stallMs = late;
       if (dt > 0 && dt < 1000) this.intervalMs += 0.2 * (dt - this.intervalMs);
     }
     this.lastUpdateMs = nowMs;
 
-    // A hand lost for longer than its coasting window is gone for good.
+    // A hand lost for longer than its coasting window is gone for good. A stall (no result at all) does not count:
+    // a hand is lost by results that miss it, not by results that are late.
     this.tracks = this.tracks.filter((t) => {
-      const keep = nowMs - t.lastSeenMs <= this.windowOf(t);
+      const keep = nowMs - t.lastSeenMs - stallMs <= this.windowOf(t);
       if (!keep && t.missing && t.fastLoss && !this.leftView(t)) this.lostFastCount++;
+      if (!keep) this.opts.onEvent?.({ kind: 'expire', id: t.id, t: nowMs });
       return keep;
     });
 
     const { width, height } = this.opts.imageSize();
+    // Duplicate detections of one hand (isDuplicate): the smaller (or, the same size, the less sure) is dropped
+    // before matching, so it can neither become a phantom hand nor be taken by another hand's track.
+    const dropped = this.findDuplicates(hands, width, height);
     const cost = this.tracks.map((t) => {
       const predicted = this.predict(t, nowMs);
       const lostMs = nowMs - t.lastSeenMs;
       // The speed it had when last seen: the real hand may have kept going while the prediction slowed down.
       const radius = matchRadius(t.peak, lostMs);
-      return hands.map((h) => {
-        if (wristDistance(predicted, h) > this.opts.maxMatchDistance) return Infinity;
-        const sizes = t.sizePx > 0 ? wristDistancePx(predicted, h, width, height) / t.sizePx : 0;
-        return sizes <= radius ? sizes : Infinity;
+      const m = TRACKING.matching;
+      const vote = Math.abs(t.labelVote) >= m.labelVoteMin ? Math.sign(t.labelVote) : 0;
+      return hands.map((h, hi) => {
+        if (dropped[hi] || wristDistance(predicted, h) > this.opts.maxMatchDistance) return Infinity;
+        const size = t.stableSizePx > 0 ? t.stableSizePx : t.sizePx;
+        const sizes = size > 0 ? wristDistancePx(predicted, h, width, height) / size : 0;
+        if (sizes > radius) return Infinity;
+        const disagree = vote !== 0 && labelSign(h, m.labelMinScore) === -vote;
+        // A lost hand reaching beyond the usual radius (it may have moved on) does not take a detection with a
+        // confidently opposite label: that is the other hand.
+        if (disagree && t.missing && sizes > m.sizes) return Infinity;
+        // Otherwise label disagreement only breaks near-ties (crossing hands).
+        return disagree ? sizes + m.labelPenalty : sizes;
       });
     });
+    // A lost hand does not take a detection that a hand still tracked is nearer to: that detection is the other
+    // hand's (or a stray copy of it), not this hand come back. Without this, "more matches first" gave a lost
+    // hand a copy of its neighbour.
+    for (let ti = 0; ti < cost.length; ti++) {
+      if (!this.tracks[ti]!.missing) continue;
+      const row = cost[ti]!;
+      for (let hi = 0; hi < row.length; hi++) {
+        if (!Number.isFinite(row[hi]!)) continue;
+        for (let u = 0; u < cost.length; u++) if (u !== ti && !this.tracks[u]!.missing && cost[u]![hi]! < row[hi]!) row[hi] = Infinity;
+      }
+    }
     const pairs = bestAssignment(cost);
     const matchedTracks = new Set<number>();
     const matchedHands = new Set<number>();
@@ -339,22 +530,37 @@ export class HandPersistence {
       const track = this.tracks[ti]!;
       const raw = hands[hi]!;
       // A hand moving fast (judged from its accepted frames, not this one) gets the motion-blur allowance.
-      if (this.opts.reject && !track.checker.check(raw, nowMs, { fast: this.isFast(track, track.lastSeenMs) }).ok) {
+      const verdict = this.opts.reject ? track.checker.check(raw, nowMs, { fast: this.isFast(track, track.lastSeenMs) }) : null;
+      if (verdict && !verdict.ok) {
         this.rejected++;
+        this.opts.onEvent?.({ kind: 'reject', id: track.id, t: nowMs, reason: verdict.reason });
         this.markMissing(track, nowMs);
         continue;
       }
       this.accept(track, raw, nowMs);
     }
     this.tracks.forEach((track, ti) => {
-      if (!matchedTracks.has(ti)) this.markMissing(track, nowMs);
+      if (matchedTracks.has(ti)) return;
+      this.opts.onEvent?.({ kind: 'miss', id: track.id, t: nowMs, detections: hands.length });
+      this.markMissing(track, nowMs);
     });
-    hands.forEach((raw, hi) => {
-      if (matchedHands.has(hi)) return;
+    for (let hi = 0; hi < hands.length; hi++) {
+      if (matchedHands.has(hi) || dropped[hi]) continue;
+      const raw = hands[hi]!;
+      // A new hand never starts right on top of a hand found in this frame (wrists within `dupWristSizes`): that
+      // is a stray copy of it (a blurred swipe), not a second hand. A real second hand there is a track already.
+      if (pairs.some(([ti, hj]) => wristDistancePx(hands[hj]!, raw, width, height) < TRACKING.matching.dupWristSizes * Math.max(this.tracks[ti]!.stableSizePx, this.tracks[ti]!.sizePx))) {
+        this.duplicates++;
+        this.opts.onEvent?.({ kind: 'duplicate', t: nowMs });
+        continue;
+      }
       const { width: w, height: hgt } = this.opts.imageSize();
+      const size0 = handSizePx(raw, w, hgt);
       const track: Track = {
         id: this.nextId++,
-        sizePx: handSizePx(raw, w, hgt),
+        sizePx: size0,
+        stableSizePx: stableSize(raw, size0, w, hgt),
+        labelVote: labelSign(raw, 0) * Math.max(0.05, raw.handedness.score),
         peak: 0,
         raw,
         seen: 1,
@@ -376,12 +582,13 @@ export class HandPersistence {
         missingSinceMs: 0,
       };
       if (this.opts.reject) track.checker.check(raw, nowMs);
+      this.opts.onEvent?.({ kind: 'new', id: track.id, t: nowMs });
       if (this.opts.smooth) {
         track.last = track.smoother.smooth(raw, nowMs);
         track.contact = track.contactSmoother.smooth(raw, nowMs);
       }
       this.tracks.push(track);
-    });
+    }
     return this.view(nowMs);
   }
 
@@ -448,8 +655,9 @@ export class HandPersistence {
    */
   private leftView(track: Track): boolean {
     const { width, height } = this.opts.imageSize();
-    const mx = (0.5 * track.sizePx) / width;
-    const my = (0.5 * track.sizePx) / height;
+    const size = Math.max(track.sizePx, track.stableSizePx);
+    const mx = (0.5 * size) / width;
+    const my = (0.5 * size) / height;
     const near = (h: HandFrame) => {
       const c = palmCentre(h);
       return c.x < mx || c.x > 1 - mx || c.y < my || c.y > 1 - my;
@@ -476,6 +684,9 @@ export class HandPersistence {
     const { width, height } = this.opts.imageSize();
     const size = handSizePx(raw, width, height);
     if (size > 0) track.sizePx = track.sizePx > 0 ? track.sizePx + 0.3 * (size - track.sizePx) : size;
+    // Rotation-stable size: an edge-on hand (half its box) keeps about its full size.
+    if (size > 0) track.stableSizePx += 0.3 * (stableSize(raw, track.sizePx, width, height) - track.stableSizePx);
+    track.labelVote = Math.max(-5, Math.min(5, track.labelVote * 0.9 + labelSign(raw, 0) * Math.max(0.05, raw.handedness.score)));
     // Palm centre speed in hand sizes per second, from the detected (not
     // smoothed) landmarks: smoothing lags most at a wave's turns, where hands
     // are often lost. The hand size (bounding box), unlike the palm length,

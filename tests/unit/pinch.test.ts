@@ -5,7 +5,7 @@ import { GESTURES } from '../../src/gestures/config';
 import { HandPersistence } from '../../src/tracking/coasting';
 import { HandPoseTracker } from '../../src/gestures/handPose';
 import { CLASSES, type SharedModel } from '../../src/gestures/pinchModel';
-import { OPEN_HAND, depthError, loadRecording, pinching, placed, rotated } from '../helpers/synthetic';
+import { OPEN_HAND, depthError, loadRecording, pinching, placed, rotated as rotatedAbout } from '../helpers/synthetic';
 
 /** Feeds the same hand for `ms` at 30 fps; returns the last state. */
 function hold(p: HandPinch, hand: typeof OPEN_HAND, from: number, ms: number, status: 'tracked' | 'coasting' = 'tracked') {
@@ -15,6 +15,13 @@ function hold(p: HandPinch, hand: typeof OPEN_HAND, from: number, ms: number, st
 }
 
 const ASPECT = 4 / 3;
+
+/**
+ * The test hand turned about its wrist. Its wrist is at x = 0.23: turned 180°,
+ * its fingertips would reach past the left edge of the image, where a hand
+ * counts as cut off (GESTURES.pinch.uncertain). So it is first moved to the middle.
+ */
+const rotated = (h: typeof OPEN_HAND, deg: number, aspect: number) => rotatedAbout(placed(h, 0.5, 0.63), deg, aspect);
 
 /**
  * The synthetic hands below (a real hand with a fingertip moved onto the

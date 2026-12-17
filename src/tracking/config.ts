@@ -21,9 +21,21 @@ export const TRACKING = {
    * same at 8 fps and 30 fps.
    * - image: landmarks in normalised image units (0..1 of the frame).
    * - world: landmarks in metres, relative to the hand's centre.
+   *
+   * Image values re-checked with the drawing predictor on top (Round 1.5):
+   * - `npm run audit:smooth` (pinch tests, drawn at 60 Hz): a higher beta
+   *   lowers lag while moving (0.5/40: −11% laptop, −19% phone);
+   * - but on the jitter tests' measure (still moments in the short clips,
+   *   tests/unit/jitter.test.ts) beta 20 and up let pinch-hold noise through,
+   *   worse than unsmoothed in some clips.
+   * The drawing predictor already makes up for the lag, so the choice is
+   * the lowest jitter: min cutoff 0.3 Hz (was 0.5), beta 12. Less jitter on
+   * both measures (clips 26.96 vs 28.75 mm in total; pinch tests laptop 0.38
+   * vs 0.43, phone 0.67 vs 0.74) for about the same lag (+2%). The same on
+   * both devices.
    */
   oneEuro: {
-    image: { minCutoff: 0.5, beta: 12, dCutoff: 1 } as OneEuroParams,
+    image: { minCutoff: 0.3, beta: 12, dCutoff: 1 } as OneEuroParams,
     world: { minCutoff: 0.5, beta: 12, dCutoff: 1 } as OneEuroParams,
   },
   /**
@@ -58,8 +70,13 @@ export const TRACKING = {
   poseFps: 5,
   /** Otherwise a pose result this often: to notice a second person, and a far-away person whose hands need the zoom, ms. */
   poseCensusMs: 1000,
-  /** …and this often while fewer than 2 hands are found (someone may be too far away), ms. */
-  poseSearchMs: 500,
+  /**
+   * …and this often while fewer than 2 hands are found (someone may be too far
+   * away, or a hand at a hard angle that the pose can point out: refind.ts), ms.
+   * 250 since pose has its own worker and no longer delays hand results
+   * (Round 1.5; was 500).
+   */
+  poseSearchMs: 250,
 
   /** Bad-frame rejection (see frameCheck.ts). */
   rejection: {
@@ -91,6 +108,23 @@ export const TRACKING = {
     fastBoneChange: 0.4,
     fastBoneFactor: 2,
     fastScaleFactor: 1.7,
+    /**
+     * Hard angles (frameCheck.ts): while the hand is edge-on (|palm normal
+     * depth| below `edgeOnDepth`, now or at its last accepted frame) or has
+     * turned by `depthChange` since its last accepted frame, a frame the usual
+     * check rejects is looked at again with the overall scale divided out
+     * (margin `boneChange`) and, edge-on, without the three knuckle bones. It
+     * stays bad with `badBones` other bones off, any bone off by more than
+     * `turnBoneFactor`, or the overall scale by more than `turnScaleFactor`.
+     * Pinch tests: most bone rejections around turns had every bone 20–30%
+     * off together and 0–3 bones off after that; edge-on, the knuckle bones
+     * read up to 2.4× their length.
+     */
+    turn: { enabled: true, edgeOnDepth: 0.5, depthChange: 0.25 },
+    turnBoneFactor: 2,
+    turnScaleFactor: 1.5,
+    /** Jump check: the palm's size in the image is the longest of wrist→index and wrist→middle knuckle and this × the knuckle width (palmScalePx). */
+    palmWidthK: 1.25,
   },
 
   /**
@@ -143,6 +177,60 @@ export const TRACKING = {
     speedGrowth: 0.5,
     /** Never more than this, hand sizes. */
     maxSizes: 3,
+    /**
+     * The hand size for matching is rotation-stable (coasting.ts stableSize):
+     * the larger of the box size and `rigidK` × the palm's rigid size (world
+     * palm bones × the least foreshortened bone's image scale), at most
+     * `rigidMax` × the box. Pinch tests, palm-on: the box is 1.6–2.1 rigid
+     * sizes (p10–p90). Edge-on or with the fingers towards the camera the box
+     * shrinks to about half (laptop: 69 px for a 124 px hand), which shrank
+     * the radius just when a hand coming back after a turn needs it.
+     */
+    rigidK: 1.6,
+    rigidMax: 2,
+    /**
+     * Time with no detection result at all (the app stalled) beyond the usual
+     * wait, for gaps up to this long (ms), does not count towards a hand's
+     * coasting window. The laptop pinch test has six 500 ms gaps with no
+     * result; each made new hand ids.
+     */
+    stallMaxMs: 1500,
+    /** A new hand never starts with its wrist within this many hand sizes of a hand found in the same frame (phone swipe: a stray copy 0.3–0.4 away). */
+    dupWristSizes: 0.5,
+    /**
+     * Duplicate detections (isDuplicate): image landmarks on average within
+     * this many hand sizes of a hand found in the same frame (phone pinch
+     * test: 0.17)…
+     */
+    dupSizes: 0.25,
+    /** …or a box this much inside that hand's box (laptop pinch test: the fingers found again as a small hand, 100% inside). */
+    dupInside: 0.85,
+    /** …and only for a box at most this × the hand's size (those phantoms: 0.3–0.77; two real hands crossing are about the same size)… */
+    dupInsideSize: 0.8,
+    /**
+     * …or a box at most this × the hand's size and at least this much inside it.
+     * Laptop side-on block: the phantom (0.3–0.5 × the hand) lay 45–100% inside
+     * the hand's box for 15 s.
+     */
+    dupSmallSize: 0.6,
+    dupSmallInside: 0.4,
+    /**
+     * Crossing hands: a hand's label vote (±5 at most) counts from this size…
+     * A lost hand reaching beyond `sizes` never takes a detection whose
+     * confident label disagrees with its vote, and a lost hand never takes a
+     * detection that a tracked hand is nearer to (phone swipe: a lost left
+     * hand took a stray copy of the right hand 1.8 sizes away).
+     */
+    labelVoteMin: Infinity,
+    /**
+     * …and a detection's label from this score; a disagreeing pair costs this many hand sizes more (a tie-break only).
+     * OFF (Infinity / 0): PLAN.md says hands are told apart by position only, never by
+     * MediaPipe's left/right label. Tested values, waiting for a decision: labelVoteMin 2.5,
+     * labelPenalty 0.75. The stray-copy guard (a lost hand never takes a detection a tracked
+     * hand is nearer to) does not use the label and stays on.
+     */
+    labelMinScore: 0.85,
+    labelPenalty: 0,
   },
 
   /**
