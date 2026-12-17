@@ -1,0 +1,77 @@
+/**
+ * Landmark data shared by live tracking, the recorder, the replayer and
+ * (from Phase 1) the gesture engine. Pure data: no DOM types.
+ */
+
+/** A MediaPipe landmark. */
+export interface Point3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * One detected hand in one frame.
+ * - `landmarks`: 21 points normalised to the *unmirrored* camera image (0..1).
+ * - `worldLandmarks`: the same 21 points in metres, centred on the hand.
+ * - `handedness`: MediaPipe's own label and score. Taut never uses the label
+ *   to decide which hand is which (see PLAN.md); it is recorded for analysis.
+ */
+export interface HandFrame {
+  landmarks: Point3[];
+  worldLandmarks: Point3[];
+  handedness: { label: string; score: number };
+}
+
+/** All hands seen in one camera frame. */
+export interface LandmarkFrame {
+  /** Milliseconds since the start of the session or recording. */
+  t: number;
+  /** How long hand detection took for this frame, in ms (if measured). */
+  detectionMs?: number;
+  hands: HandFrame[];
+}
+
+/** The camera image the landmarks refer to. */
+export interface SourceInfo {
+  /** Camera resolution in pixels. */
+  width: number;
+  height: number;
+  /** True when the view was drawn mirrored, like a mirror (left is left). */
+  mirrored: boolean;
+  /** The frame rate the camera reported, if known. */
+  frameRate?: number;
+}
+
+/** Number of landmarks MediaPipe returns per hand. */
+export const LANDMARKS_PER_HAND = 21;
+
+/** Landmark indices (MediaPipe hand model). */
+export const LM = {
+  WRIST: 0,
+  THUMB_TIP: 4,
+  INDEX_MCP: 5,
+  INDEX_TIP: 8,
+  MIDDLE_MCP: 9,
+  MIDDLE_TIP: 12,
+  RING_MCP: 13,
+  RING_TIP: 16,
+  PINKY_MCP: 17,
+  PINKY_TIP: 20,
+} as const;
+
+export const FINGERTIPS = [4, 8, 12, 16, 20] as const;
+
+/** Bones along each finger, as pairs of landmark indices. */
+export const FINGER_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
+  [0, 1], [1, 2], [2, 3], [3, 4], // thumb
+  [5, 6], [6, 7], [7, 8], // index
+  [9, 10], [10, 11], [11, 12], // middle
+  [13, 14], [14, 15], [15, 16], // ring
+  [17, 18], [18, 19], [19, 20], // pinky
+];
+
+/** Lines across the palm. */
+export const PALM_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
+  [0, 5], [5, 9], [9, 13], [13, 17], [0, 17],
+];

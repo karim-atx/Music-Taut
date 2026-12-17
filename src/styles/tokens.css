@@ -1,0 +1,54 @@
+/*
+ * Colour tokens from docs/PLAN.md ("Concept and brand").
+ * Dark mode is the default; light mode follows the device setting.
+ * (The sun/moon switch arrives with the HUD in Phase 3.)
+ */
+:root {
+  color-scheme: dark light;
+
+  --color-bg: #07070b; /* Night */
+  --color-surface: #111119;
+  --color-line: #24242f;
+  --color-ink: #f4f2ec;
+  --color-muted: #9c99aa;
+  --color-core: #fff8e7; /* white-hot string centre (dark mode only) */
+  --color-record: #ff3b30;
+
+  /* String colours per instrument */
+  --string-guitar: #ffc24b; /* Solar */
+  --string-violin: #ff4f7b; /* Rose */
+  --string-harp: #5ce1ff; /* Glacier */
+  --string-oud: #a98bff; /* Amethyst */
+  --string-bass: #3df0a0; /* Jade */
+  --string-sitar: #ff7a3d; /* Ember */
+
+  /* Camera darkened to about 35% */
+  --camera-wash: rgb(7 7 11 / 0.65);
+
+  --font-heading: 'Space Grotesk', system-ui, sans-serif;
+  --font-ui: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --color-bg: #f6f5f1;
+    --color-surface: #ffffff;
+    --color-line: #dedcd5;
+    --color-ink: #16161d;
+    --color-muted: #5f5c70;
+    --color-record: #e5281e;
+    /* No white core in light mode */
+    --color-core: transparent;
+
+    --string-guitar: #d98a00;
+    --string-violin: #e0245e;
+    --string-harp: #0094c6;
+    --string-oud: #6b47dc;
+    --string-bass: #00a36a;
+    --string-sitar: #e0561a;
+
+    /* Pale camera wash */
+    --camera-wash: rgb(246 245 241 / 0.6);
+  }
+}

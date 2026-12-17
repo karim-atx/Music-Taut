@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#07070b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)" />
+    <meta name="description" content="Taut: pull music out of thin air. A webcam string instrument that runs entirely in your browser." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Taut — Pull music out of thin air</title>
+  </head>
+  <body>
+    <canvas id="stage" aria-label="Camera view with hand tracking"></canvas>
+    <video id="camera" playsinline muted hidden></video>
+
+    <header class="topbar">
+      <img class="logo" src="/logo.svg" alt="" />
+      <picture>
+        <source srcset="/wordmark-light.svg" media="(prefers-color-scheme: light)" />
+        <img class="wordmark" src="/wordmark.svg" alt="Taut" />
+      </picture>
+    </header>
+
+    <section id="start-card" class="card" aria-labelledby="start-title">
+      <h1 id="start-title">Pull music out of thin air</h1>
+      <p>Taut uses your camera to follow your hands. The video stays on this device: nothing is uploaded or recorded unless you choose to save it.</p>
+      <p id="start-error" class="error" role="alert" hidden></p>
+      <button id="start-button" class="primary" type="button">Start camera</button>
+    </section>
+
+    <div id="debug-readout" class="debug-readout" aria-live="off" hidden></div>
+
+    <aside id="dev-panel" class="dev-panel" aria-label="Developer tools" hidden>
+      <h2>Dev tools</h2>
+      <div class="row">
+        <button id="record-button" type="button" aria-pressed="false" disabled>Record landmarks</button>
+        <button id="load-button" type="button">Load recording…</button>
+        <button id="stop-replay-button" type="button" hidden>Stop replay</button>
+      </div>
+      <input id="load-input" class="visually-hidden" type="file" accept="application/json,.json" tabindex="-1" aria-hidden="true" />
+      <output id="dev-status" aria-live="polite"></output>
+    </aside>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
