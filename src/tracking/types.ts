@@ -21,6 +21,20 @@ export interface HandFrame {
   landmarks: Point3[];
   worldLandmarks: Point3[];
   handedness: { label: string; score: number };
+  /** 'zoom': found in a zoomed-in crop around a far-away person (tracking/zoom.ts), mapped back to the full image. */
+  source?: 'zoom';
+}
+
+/** One person's body from the Pose Landmarker, in normalised image coordinates. */
+export interface PoseFrame {
+  /** Left and right wrist (pose landmarks 15 and 16), null if not visible. */
+  wrists: ({ x: number; y: number } | null)[];
+  /** Between the shoulders. */
+  centre: { x: number; y: number };
+  /** Bounding box of the visible body points. */
+  box: { x0: number; y0: number; x1: number; y1: number };
+  /** Distance between the shoulders (normalised x units), if both are visible. */
+  shoulderWidth?: number;
 }
 
 /** All hands seen in one camera frame. */
@@ -32,16 +46,20 @@ export interface LandmarkFrame {
   hands: HandFrame[];
   /** What the person was asked to do at this moment (pinch test recordings only). */
   label?: FrameLabel;
+  /** Bodies from the Pose Landmarker, on the frames where it ran. */
+  poses?: PoseFrame[];
 }
 
 /** One instruction of the guided pinch test (dev/pinchTest.ts). */
 export interface FrameLabel {
   /** Index of the step in the test. */
   step: number;
-  kind: 'intro' | 'get-ready' | 'open' | 'pinch' | 'release' | 'move';
+  kind: 'intro' | 'get-ready' | 'open' | 'pinch' | 'release' | 'move' | 'point' | 'point-flick' | 'swipe' | 'come-back';
   hand: 'right' | 'left' | 'both';
   orientation: 'palm' | 'side' | 'back' | null;
   finger: 'index' | 'middle' | 'ring' | 'pinky' | null;
+  /** True on the steps done standing back, about 1.5–2 m from the camera. */
+  far?: boolean;
 }
 
 /** The camera image the landmarks refer to. */

@@ -104,6 +104,18 @@ Taut is one static web app (Vite + TypeScript) hosted on GitHub Pages. The same 
 
 A new string is made only when **both hands pinch at the same time**. One-hand gestures are tools that act on strings already on screen. This one rule keeps drawing and editing from being confused.
 
+**Gesture grammar: pinch = choose, point = play.**
+
+- **Pinch** (the thumb touching a finger) chooses the instrument and makes a string.
+- **Point** (index straight; middle, ring and pinky curled or relaxed; thumb not touching the index) is your pick for plucking. While a hand points, its index pinch score is forced to zero and no new pinch can start. Pinches are also held off while the hand is close to the point shape, so a hand closing into a point never passes through a pinch on the way. A glowing sun-yellow pick dot sits on the pointing fingertip, and that fingertip has the most sensitive pluck detection (see Playing).
+- **How pointing is detected** (`src/gestures/point.ts`), from world landmarks, so it works at any hand angle:
+  - **Index straight:** the most bent of its two finger joints under 50°, and the knuckle under 45°. MediaPipe reads a straight finger as 30–45° at its most bent joint, so the limit is not 0.
+  - **Other fingers curled or relaxed:** middle, ring and pinky together average at least 95° of total bend (knuckle plus two joints), each at least 65°, and on average 40° more than the index.
+  - **Thumb not touching the index:** the thumb tip is at least 0.3 hand sizes from the index between its middle joint and tip, in 3D or in the image. Side-on, the thumb overlaps the index in the image without touching it, so either measure is enough. The thumb may rest on the curled middle finger, as in a natural point.
+  - **Hysteresis:** to keep pointing, looser limits (60°, 55°, 85°, 55°, 30°, 0.22) must fail for 150 ms; the strict limits must hold for 60 ms to start.
+  - **A held pinch never turns into a point.**
+  - On the recorded fixtures, the two flick recordings (index pointed, the other fingers curled) now read as pointing 57% and 73% of the time and make no pinch. They used to read as a middle-finger pinch, which switched the instrument. No pinch, fist or open-hand recording reads as pointing.
+
 **Pinch detection**
 
 - A pinch is the thumb tip (landmark 4) touching one or more fingertips of the same hand: index (8), middle (12), ring (16), pinky (20).
@@ -131,22 +143,26 @@ A new string is made only when **both hands pinch at the same time**. One-hand g
 
 **Playing**
 
-- **Pluck:** a fingertip of a free hand crosses a string between two camera frames. The app tests the fingertip’s whole path against the string, so fast flicks are not missed.
-- **Strength** = fingertip speed across the string, measured in palm lengths per second, so it does not depend on distance to the camera.
+- **Pluck:** every frame, the swept path (previous to current position) of **all five fingertips and the palm centre** is tested against every string. A whole-hand swipe plucks as well as a fingertip. The test covers the whole path, and the crossing time is interpolated within the frame, so fast moves at a low frame rate never jump over a string.
+- **Strength** = speed across the string, measured in palm lengths per second, so it does not depend on distance to the camera.
 - **Direction** (down or up across the string) and **position along the string** (0 to 1) are kept; they shape the sound.
-- Each string ignores new plucks for 50 ms after one, so a single flick never sounds twice. Crossings slower than about 1 palm length per second make no sound, so hands can move slowly past strings and an open palm can settle on a string to mute it. Several fingertips crossing one after another count as separate plucks, which gives natural strums.
-- A hand that is pinching or making a fist never plucks. So drawing a new string through old ones does not set them off.
+- **Strum, not burst:** points of one hand crossing the same string one after another, each within 50 ms of the one before, count as one pluck. Its strength is that of the fastest point. Each string also ignores any new pluck for 50 ms after one, so a single flick never sounds twice.
+- Crossings slower than about 1 palm length per second make no sound, so hands can move slowly past strings and an open palm can settle on a string to mute it. The **pointing fingertip** (the pick) needs only 0.5 palm lengths per second: the most sensitive.
+- **Coasting:** when tracking is lost for a frame or two during a fast move, the hand's predicted path (its last velocity) still plucks. If tracking comes back and the path crosses straight back over that string within 300 ms, the prediction overshot, and that crossing is silent.
+- A hand that is pinching or making a fist never plucks. So drawing a new string through old ones does not set them off. A hand that is only about to pinch (thumb near a finger, not yet a pinch) can pluck. That matters for a relaxed open hand, whose thumb often rests near the index.
 - **Bow** (violin, and any string in Drone style): a fingertip that stays on a string and slides along it bows it. The note lasts while the finger moves and gets louder when it moves faster.
 
 **Several people: the main player**
 
 Only one person plays at a time: the **main player**. Only the main player's hands make, pin and pluck strings. Everyone else's hands are drawn faded and grey, and their pinches and flicks do nothing.
 
-- **Seeing everyone:** the hand tracker looks for up to 6 hands.
-- **Whose hands are whose:** while more than 2 hands are in view, MediaPipe Pose Landmarker (lite, bundled like the hand model) runs about 5 times a second in the same worker. Each hand goes to the person whose pose wrist is nearest (within 2.5 palm lengths). People keep their identity between pose results by body position, and a hand keeps its person between pose results, so two people standing close do not swap. With only 1 or 2 hands in view, pose does not run and the hands are one person. Without pose (still loading, failed, or a replayed recording), new hands pair up by position, closest first, within arm's reach (9 palm lengths). Like the rest of Taut, this never uses MediaPipe's left/right label.
+- **One person unless a second body is confirmed.** Hands are only split between people while MediaPipe Pose Landmarker (lite, bundled like the hand model, run in the same worker) actually sees more than one body, in a pose result within the last 2.5 s. Otherwise every hand belongs to the one person on camera, however far apart the hands are, even 3 hands (a ghost detection). That person keeps the same id for the whole session, even when their hands leave the frame and come back.
+- **Seeing everyone:** with one person, the hand tracker looks for 2 hands. MediaPipe then follows both from frame to frame and skips its whole-frame palm detector, which it otherwise runs on every frame while it follows fewer hands than it looks for. While a second body is seen (and for 5 s after), it looks for up to 6 hands.
+- **Pose timing:** pose runs about once a second to notice a second person, every 0.5 s while fewer than 2 hands are found (someone may be too far away; see Latency and performance: far hands), and 5 times a second while more than 2 hands are in view.
+- **Whose hands are whose** (second body confirmed): each hand goes to the person whose pose wrist is nearest (within 2.5 palm lengths). People keep their identity between pose results by body position, and a hand keeps its person between pose results, so two people standing close do not swap. A new hand between pose results pairs up by position, closest first, within arm's reach (9 palm lengths). Recordings save the pose results, so replays group people the same way. Like the rest of Taut, this never uses MediaPipe's left/right label.
 - **Who is main:** at first nobody is. The first person to pinch becomes the main player. A small “Main player” tag then shows under their hands whenever someone else is in view.
 - **Switching:** tap or click on another person, or press **Switch player** (shown when 2 or more people are in view; it cycles through them left to right). Switching resets everything: strings are cleared, ringing sounds fade out quickly, and pinch states start over. If there are strings, the app asks first: “Switch to this player? Your strings will be cleared.” with Switch and Cancel.
-- **Leaving:** if the main player is out of view for more than 3 s, their strings stay but they stop being the main player. The next person to pinch takes over, which counts as a switch. With strings on screen the app asks first. If nobody answers within 8 s (for example, no one is at the screen), it just switches and resets. Choosing “Keep strings” lets the new person play the strings that are there.
+- **Leaving:** if the main player is out of view for more than 3 s, their strings stay but they stop being the main player. The next person to pinch takes over, which counts as a switch. With strings on screen the app asks first. If nobody answers within 8 s (for example, no one is at the screen), it just switches and resets. Choosing “Keep strings” lets the new person play the strings that are there. **The same person coming back is never asked:** if the one who pinches is the player who left, they simply carry on.
 
 **One-hand tools**
 
@@ -406,7 +422,7 @@ Target: **under 100 ms from a flick to its sound.** About 100 ms is the usual li
 | --- | --- | --- |
 | Wait for the next camera frame | Up to 33 ms at 30 fps; 17 ms at 60 fps | Ask for 60 fps on laptops and desktops where the camera offers it; phones stay at 30 fps to save power and heat |
 | Camera capture inside the device | Varies by device | Not controllable; measure it to know |
-| Hand detection | Roughly 10–30 ms | GPU delegate, max 2 hands, Web Worker if needed |
+| Hand detection | Roughly 10–30 ms | GPU delegate, Web Worker; 2 hands for one person, so MediaPipe follows them frame to frame and skips the palm detector |
 | Smoothing filter | A few ms when tuned | Tune the One Euro filter for fast motion |
 | Audio output | Small on built-in speakers; much larger on Bluetooth | `latencyHint: "interactive"`; warn when `outputLatency` shows Bluetooth-sized delay |
 
@@ -415,12 +431,35 @@ Target: **under 100 ms from a flick to its sound.** About 100 ms is the usual li
 - **Predictive plucking** (optional, off by default): trigger a pluck about one frame early by extending the fingertip’s path. Off by default because it can cause false plucks.
 - **Frame budget:** at 30 fps each frame has 33 ms; detection + gestures + drawing should stay under about 20 ms on a mid-range laptop.
 
+**Hand tracking reach: far hands and the back of the hand** (`src/tracking/zoom.ts`, `src/tracking/farHint.ts`)
+
+- **Far hands (zoomed-in crop):** MediaPipe's palm detector sees the whole frame shrunk to 192×192 pixels, so a far hand becomes too small to find.
+  - **When it zooms:** the pose tracker sees a far-away person (shoulders narrower than 24% of the frame width) and the full frame gives fewer than 2 hands.
+  - **How:** the worker crops a pixel-square region around that person's wrists and upper body (3.4 shoulder widths, 20–70% of the frame width). It scales the crop to 320–640 pixels and runs a second hand tracker on it, in VIDEO mode so it follows the hands inside the crop. Found hands are mapped back to the full image.
+  - **Keeping the crop steady:** it stays put while the hands are well inside it, so the tracker's frame-to-frame regions stay valid, and re-centres only when a hand nears its edge.
+  - **Cost:** while zoomed in, the full frame runs every other frame.
+  - **When it ends:** the person comes closer (full-frame hands at least 14% of the frame tall), or 1.5 s pass without a hand in the crop.
+  - **Not on the main thread:** the zoom runs only in the worker, and the second tracker loads the first time it is needed. `?zoom=1` (dev) keeps a centre crop on, for testing.
+- **"Come a bit closer":** a friendly Memphis hint. It shows when the pose tracker sees a body but no hand has been found for 2 s, or when every hand found is tiny (under 7% of the frame) for 1.5 s. It hides 0.8 s after that stops.
+- **Readout:** each hand's size as a share of the frame (`size A 14% B 3% zoom`), and the crop's width when zoomed in. Recordings mark hands found in the crop (`source: "zoom"`) and keep the pose results, so the distance range can be measured from the pinch test's "far" steps.
+- **Back of the hand:** the palm detector is weak on the back of the hand, but once a hand is found the landmark model keeps following it from its previous-frame region.
+  - **Presence threshold:** that model's own "is the hand still there" score must stay above `minHandPresenceConfidence`, or the hand is dropped and must be found again by the palm detector. It is 0.3, lowered from the default 0.5, so a hand turning over is not dropped when the score dips.
+  - **What catches bad frames:** broken landmarks that this lets through are caught by the bad-frame check.
+  - **Other thresholds:** detection stays 0.35 (hands close to the camera), and tracking (box overlap with the last frame) stays 0.5.
+
 ## Testing and quality checks
 
 Claude Code cannot see a webcam or hear sound, so the plan gives it tools that test the app without either. You record your hands once; after that, every change is checked automatically.
 
 1. **Landmark recorder:** a dev button saves your hand landmarks with timestamps to a JSON file while you perform. Record one set of fixtures covering every pinch shape on both hands, all seven styles, slow and fast plucks, mute, grab, delete, re-tune, a hand leaving the frame, and a dim room.
-   - **Pinch test** (`?dev=1`): a guided recording of about 3 minutes. For each hand, each orientation (palm, side-on, back) and each finger: open hand 2 s, pinch and hold 2 s, release 1 s. Then 10 s of moving around without pinching in each orientation. Every frame carries its instruction label. It saves `taut-pinch-test-<date-time>.json`, which replays with the normal replayer and is used to measure recall, wrong-finger rate, false pinches and delay.
+   - **Pinch test** (`?dev=1`): a guided recording of 4 minutes, 106 steps, with the total time and step count on the first card. It covers:
+     - for each hand, each orientation (palm, side-on, back) and each finger: open hand 2 s, pinch and hold 2 s, release 1 s;
+     - 10 s of moving around without pinching in each orientation;
+     - "Point your index finger" and "Point and flick through the air", palm-on and side-on (no pinch should be detected);
+     - "Swipe your whole hand quickly";
+     - "Step back to about 1.5–2 m", then open, pinch the index and release (labelled `far`).
+
+     Every frame carries its instruction label and the pose results. It saves `taut-pinch-test-<date-time>.json`, which replays with the normal replayer and is used to measure recall, wrong-finger rate, false pinches, false points and delay.
    - **Pinch score bars** (`?dev=1`, in the dev panel): each finger's live score with the on and off thresholds, and each hand's orientation, also shown in the readout.
 2. **Unit tests (Vitest)** feed those fixtures to the gesture engine and string model and check the events that come out, e.g. “Chord string on guitar, pinned at G3”.
 3. **Audio tests** render notes offline with `OfflineAudioContext` and check that each is in tune within ±5 cents. Another test checks that six ringing chord strings never peak above −1 dBFS after the limiter.

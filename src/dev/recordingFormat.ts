@@ -2,7 +2,7 @@
  * The JSON file the landmark recorder writes and the replayer reads.
  * Pure logic (no DOM), so it is unit-tested.
  */
-import { LANDMARKS_PER_HAND, type FrameLabel, type HandFrame, type LandmarkFrame, type Point3, type SourceInfo } from '../tracking/types';
+import { LANDMARKS_PER_HAND, type FrameLabel, type HandFrame, type LandmarkFrame, type Point3, type PoseFrame, type SourceInfo } from '../tracking/types';
 import type { PinchTestInfo } from './pinchTest';
 
 export const RECORDING_FORMAT = 'taut-landmarks';
@@ -72,10 +72,30 @@ function parseHand(v: unknown, where: string): HandFrame {
     landmarks: parsePoints(h.landmarks, `${where}.landmarks`),
     worldLandmarks: parsePoints(h.worldLandmarks, `${where}.worldLandmarks`),
     handedness: { label: hd.label, score: hd.score },
+    ...(h.source === 'zoom' ? { source: 'zoom' as const } : {}),
   };
 }
 
-const KINDS = ['intro', 'get-ready', 'open', 'pinch', 'release', 'move'];
+function parsePoses(v: unknown): PoseFrame[] | null {
+  if (!Array.isArray(v)) return null;
+  const pt = (p: unknown) => {
+    const q = p as { x?: unknown; y?: unknown } | null;
+    return q && isNum(q.x) && isNum(q.y) ? { x: q.x, y: q.y } : null;
+  };
+  const out: PoseFrame[] = [];
+  for (const x of v) {
+    const q = x as Partial<Record<keyof PoseFrame, unknown>> | null;
+    const centre = pt(q?.centre);
+    const b = q?.box as Partial<PoseFrame['box']> | undefined;
+    if (!q || !centre || !Array.isArray(q.wrists) || !b || !isNum(b.x0) || !isNum(b.y0) || !isNum(b.x1) || !isNum(b.y1)) continue;
+    const pose: PoseFrame = { wrists: q.wrists.map(pt), centre, box: { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 } };
+    if (isNum(q.shoulderWidth)) pose.shoulderWidth = q.shoulderWidth;
+    out.push(pose);
+  }
+  return out;
+}
+
+const KINDS = ['intro', 'get-ready', 'open', 'pinch', 'release', 'move', 'point', 'point-flick', 'swipe', 'come-back'];
 const SIDES = ['right', 'left', 'both'];
 const ORIENTS = ['palm', 'side', 'back', null];
 const FINGER_NAMES = ['index', 'middle', 'ring', 'pinky', null];
@@ -85,7 +105,9 @@ function parseLabel(v: unknown): FrameLabel | null {
   if (!l || typeof l !== 'object' || !isNum(l.step)) return null;
   if (!KINDS.includes(l.kind as string) || !SIDES.includes(l.hand as string)) return null;
   if (!ORIENTS.includes(l.orientation ?? null) || !FINGER_NAMES.includes(l.finger ?? null)) return null;
-  return { step: l.step, kind: l.kind!, hand: l.hand!, orientation: l.orientation ?? null, finger: l.finger ?? null };
+  const out: FrameLabel = { step: l.step, kind: l.kind!, hand: l.hand!, orientation: l.orientation ?? null, finger: l.finger ?? null };
+  if (l.far === true) out.far = true;
+  return out;
 }
 
 /** Checks a parsed JSON value and returns a typed recording, or throws RecordingError. */
@@ -116,6 +138,8 @@ export function parseRecording(json: unknown): LandmarkRecording {
     if (isNum(fr.detectionMs)) frame.detectionMs = fr.detectionMs;
     const label = parseLabel(fr.label);
     if (label) frame.label = label;
+    const poses = parsePoses(fr.poses);
+    if (poses) frame.poses = poses;
     return frame;
   });
 

@@ -16,7 +16,10 @@
  *    at 400 ms (config.ts).
  *
  * Contract for gestures (Phase 1), see `canStartGesture` and `holdsGesture`:
- * - A coasting hand is uncertain: no new pinch or pluck may start from it.
+ * - A coasting hand is uncertain: no new pinch may start from it. It may
+ *   pluck along its predicted path (a fast swipe often loses tracking for a
+ *   frame or two); pluck.ts silences the crossing back if the prediction
+ *   overshot.
  * - An existing pinch is not released while the hand coasts; only when the
  *   hand is really gone (removed from the list).
  */
@@ -62,7 +65,7 @@ export const DEFAULT_PERSISTENCE: PersistenceOptions = {
   imageSize: () => ({ width: 1280, height: 720 }),
 };
 
-/** A new pinch or pluck may only start from a hand detected (and accepted) in this frame. */
+/** A new pinch may only start from a hand detected (and accepted) in this frame. */
 export function canStartGesture(h: TrackedHand): boolean {
   return h.status === 'tracked';
 }

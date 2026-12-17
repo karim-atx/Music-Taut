@@ -43,7 +43,7 @@ const near = (d: number, lo: number, hi: number) => clamp01((hi - d) / (hi - lo)
 const d3 = (a: Point3, b: Point3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 /** Distance from point p to segment ab, in 3D. */
-function segDist3(p: Point3, a: Point3, b: Point3): number {
+export function segDist3(p: Point3, a: Point3, b: Point3): number {
   const ab = [b.x - a.x, b.y - a.y, b.z - a.z];
   const ap = [p.x - a.x, p.y - a.y, p.z - a.z];
   const l2 = ab[0]! ** 2 + ab[1]! ** 2 + ab[2]! ** 2;
@@ -52,7 +52,7 @@ function segDist3(p: Point3, a: Point3, b: Point3): number {
 }
 
 /** Distance from point p to segment ab in the image (x scaled by aspect). */
-function segDist2(p: Point3, a: Point3, b: Point3, aspect: number): number {
+export function segDist2(p: Point3, a: Point3, b: Point3, aspect: number): number {
   const abx = (b.x - a.x) * aspect;
   const aby = b.y - a.y;
   const apx = (p.x - a.x) * aspect;
@@ -63,7 +63,7 @@ function segDist2(p: Point3, a: Point3, b: Point3, aspect: number): number {
 }
 
 /** Bend at joint b (between bones a→b and b→c), degrees: 0 straight, 180 folded back. */
-function bend(a: Point3, b: Point3, c: Point3): number {
+export function bend(a: Point3, b: Point3, c: Point3): number {
   const u = [b.x - a.x, b.y - a.y, b.z - a.z];
   const v = [c.x - b.x, c.y - b.y, c.z - b.z];
   const lu = Math.hypot(u[0]!, u[1]!, u[2]!);

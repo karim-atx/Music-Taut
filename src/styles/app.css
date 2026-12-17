@@ -690,7 +690,10 @@ button[aria-pressed='true'] {
 .pinch-test[data-kind='pinch'] #pt-seconds {
   background: var(--memphis-coral);
 }
-.pinch-test[data-kind='move'] #pt-seconds {
+.pinch-test[data-kind='move'] #pt-seconds,
+.pinch-test[data-kind='point'] #pt-seconds,
+.pinch-test[data-kind='point-flick'] #pt-seconds,
+.pinch-test[data-kind='swipe'] #pt-seconds {
   background: var(--memphis-mint);
 }
 

@@ -2,7 +2,7 @@
  * Landmark recorder: collects frames while you perform and saves them as a
  * JSON file (see recordingFormat.ts). The file goes straight to your downloads.
  */
-import type { FrameLabel, HandFrame, LandmarkFrame, SourceInfo } from '../tracking/types';
+import type { FrameLabel, HandFrame, LandmarkFrame, PoseFrame, SourceInfo } from '../tracking/types';
 import {
   RECORDING_FORMAT,
   RECORDING_VERSION,
@@ -41,10 +41,11 @@ export class LandmarkRecorder {
   }
 
   /** Adds one camera frame. Frames with no hands are kept too, so timing is exact. */
-  add(hands: readonly HandFrame[], nowMs: number, detectionMs?: number): void {
+  add(hands: readonly HandFrame[], nowMs: number, detectionMs?: number, poses?: readonly PoseFrame[] | null): void {
     if (!this.isRecording) return;
     const frame: LandmarkFrame = { t: Math.round((nowMs - this.startMs) * 10) / 10, hands: [...hands] };
     if (detectionMs !== undefined) frame.detectionMs = Math.round(detectionMs * 10) / 10;
+    if (poses) frame.poses = [...poses];
     const label = this.labelAt?.(frame.t);
     if (label) frame.label = label;
     this.frames.push(frame);

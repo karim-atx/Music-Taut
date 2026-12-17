@@ -18,12 +18,18 @@
  *   pinch starts from it, and a held pinch is kept until the hand is really
  *   gone.
  * - A fist (all fingertips folded in) never starts a pinch and ends a held one.
+ * - Pointing (point.ts: index straight, the others curled or relaxed, thumb
+ *   off the index) means "play", not "choose": while a hand points, its
+ *   index score is forced to zero and no new pinch starts (nor while the
+ *   hand is close to the point shape, so a hand closing into a point never
+ *   passes through a pinch).
  */
 import { FINGERS, type Finger } from '../model/instruments';
 import type { HandStatus } from '../tracking/coasting';
 import { LM, type HandFrame, type Point3 } from '../tracking/types';
 import { GESTURES } from './config';
 import { HandPoseTracker, type Facing } from './handPose';
+import { PointDetector } from './point';
 import { MotionSignal, TIP, combine, gap, staticSignals, thresholds, weightsFor, type Signals } from './pinchScore';
 
 export { TIP };
@@ -67,6 +73,8 @@ export interface PinchState {
   /** +1 palm to camera … 0 side-on … −1 back to camera. */
   facing: number;
   orientation: Facing;
+  /** The hand is pointing its index finger (a pick for plucking): no pinch starts. */
+  pointing: boolean;
 }
 
 const ZERO: Record<Finger, number> = { index: 0, middle: 0, ring: 0, pinky: 0 };
@@ -76,6 +84,7 @@ export class HandPinch {
   private readonly pose: HandPoseTracker;
   private readonly motion: Record<Finger, MotionSignal>;
   private readonly touching = new Set<Finger>();
+  private readonly point: PointDetector;
   private scores: Record<Finger, number> = { ...ZERO };
   private best: Finger | null = null;
   private pending: { finger: Finger; since: number } | null = null;
@@ -83,11 +92,16 @@ export class HandPinch {
   private finger: Finger | null = null;
   private since: number | null = null;
   private serial = 0;
+  /** Shape of the point pose on the last frame (dev view, tests). */
+  get pointShape() {
+    return this.point.shape;
+  }
   /** Last signals per finger (for the dev view and the tests). */
   signals: Partial<Record<Finger, Signals>> = {};
 
-  constructor(private readonly cfg = GESTURES.pinch) {
+  constructor(private readonly cfg = GESTURES.pinch, pointCfg = GESTURES.point) {
     this.pose = new HandPoseTracker(cfg);
+    this.point = new PointDetector(pointCfg);
     this.motion = { index: new MotionSignal(cfg), middle: new MotionSignal(cfg), ring: new MotionSignal(cfg), pinky: new MotionSignal(cfg) };
   }
 
@@ -99,10 +113,11 @@ export class HandPinch {
     const pose = this.pose.update(hand, aspect);
     if (!(pose.size > 0) || !(pose.scale > 0)) return this.state;
     const w = weightsFor(pose.facing, this.cfg);
+    const pointing = this.point.update(hand, pose, aspect, t, this.finger === null);
     for (const f of FINGERS) {
       const s = { ...staticSignals(hand, f, pose, aspect, this.cfg), motion: this.motion[f].update(gap(hand, f, pose, aspect), t) };
       this.signals[f] = s;
-      this.scores[f] = combine(s, w);
+      this.scores[f] = pointing && f === 'index' ? 0 : combine(s, w);
       const th = thresholds(f, this.cfg);
       if (this.touching.has(f)) {
         if (this.scores[f] < th.off) this.touching.delete(f);
@@ -123,6 +138,13 @@ export class HandPinch {
           this.lowSince = null;
         }
       } else this.lowSince = null;
+      this.pending = null;
+      return this.state;
+    }
+
+    // Pointing (or nearly: the hand is closing into the point shape): play, not choose. Nothing is touching and no pinch starts.
+    if (pointing || this.point.near) {
+      this.touching.clear();
       this.pending = null;
       return this.state;
     }
@@ -153,6 +175,7 @@ export class HandPinch {
       pending: this.pending ? { ...this.pending } : null,
       facing: p.facing,
       orientation: p.orientation,
+      pointing: this.point.active,
     };
   }
 }

@@ -172,26 +172,33 @@ describe('pinches in the recordings', () => {
     const tracker = new PinchTracker();
     const fingers = new Set<string>();
     let pinchedFrames = 0;
+    let pointingFrames = 0;
     let handFrames = 0;
     for (const f of rec.frames) {
       const view = hp.update(f.hands, f.t);
       for (const s of tracker.update(view.map((h) => ({ id: h.id, hand: h.hand, status: h.status })), f.t, rec.source.width / rec.source.height).values()) {
         handFrames++;
+        if (s.pointing) pointingFrames++;
         if (s.finger) {
           fingers.add(s.finger);
           pinchedFrames++;
         }
       }
     }
-    return Object.assign(fingers, { share: pinchedFrames / handFrames });
+    return Object.assign(fingers, { share: pinchedFrames / handFrames, pointing: pointingFrames / handFrames });
   };
 
   it('a still open hand never pinches (still.json)', () => {
     expect(run('still').size).toBe(0);
   });
 
-  it('a middle-finger flick held against the thumb reads as a middle pinch (flick-fast.json)', () => {
-    expect(run('flick-fast')).toEqual(new Set(['middle']));
+  it('flicking with the index pointed is "play", not a pinch (flick.json, flick-fast.json)', () => {
+    // These used to read as middle pinches (the thumb rests on the curled middle finger), which switched the instrument.
+    for (const name of ['flick', 'flick-fast']) {
+      const r = run(name);
+      expect(r.size, name).toBe(0);
+      expect(r.pointing, name).toBeGreaterThan(0.5);
+    }
   });
 
   it('the index pinch in stretch.json is found', () => {

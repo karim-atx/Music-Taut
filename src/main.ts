@@ -24,6 +24,8 @@ import type { StringEvent, TautString } from './model/strings';
 import { Vibration, tauFromT60, visibleFrequency } from './model/vibration';
 import { HandPersistence } from './tracking/coasting';
 import { DistanceHint } from './tracking/distanceHint';
+import { FarHint } from './tracking/farHint';
+import { handSize, type ZoomRect } from './tracking/zoom';
 import { CameraFpsHint } from './tracking/cameraFpsHint';
 import { TRACKING } from './tracking/config';
 import { canvasToSpace, clipSegment, spaceToCanvas, type Pt } from './tracking/space';
@@ -36,6 +38,7 @@ import {
   PULSE_MS,
   VideoLayer,
   drawHandOverlay,
+  drawPickDots,
   drawPinchBars,
   drawPinchRings,
   drawStrings,
@@ -46,10 +49,12 @@ import {
   type BarHand,
   type DrawableString,
   type OverlayHand,
+  type PickDot,
   type PinchPulse,
   type PinchRing,
 } from './render';
 import { coverTransform, type HandFrame, type SourceInfo, type ViewTransform } from './tracking';
+import { LM } from './tracking/types';
 import type { Tracker } from './tracking/handLandmarker';
 
 const devMode = import.meta.env.DEV || new URLSearchParams(location.search).has('dev');
@@ -76,6 +81,7 @@ const loadInput = $<HTMLInputElement>('load-input');
 const stopReplayButton = $<HTMLButtonElement>('stop-replay-button');
 const devStatus = $<HTMLOutputElement>('dev-status');
 const distanceHintEl = $<HTMLElement>('distance-hint');
+const farHintEl = $<HTMLElement>('far-hint');
 const cameraFpsHintEl = $<HTMLElement>('camera-fps-hint');
 const toastEl = $<HTMLElement>('toast');
 const lookingEl = $<HTMLElement>('looking');
@@ -106,6 +112,8 @@ const state = {
   /** The last play engine output (hands, colours, tags). */
   play: null as EngineOutput | null,
   poseMs: null as number | null,
+  /** The zoomed-in crop for far-away hands on the last frame, or null. */
+  zoom: null as ZoomRect | null,
   /** Timings for "time to first hand", ms from the Start tap. */
   timing: { pageToTrackerReady: null as number | null, startToLive: null as number | null, startToFirstResult: null as number | null, startToFirstHand: null as number | null },
   startedAt: 0,
@@ -119,6 +127,9 @@ const persistence = new HandPersistence({
 });
 const engine = new PlayEngine();
 const distanceHint = new DistanceHint();
+const farHint = new FarHint();
+/** Last time the pose tracker saw a second body (for going back to tracking 2 hands). */
+let lastMultiBody = -Infinity;
 const cameraFpsHint = new CameraFpsHint();
 let adaptive = new AdaptiveResolution();
 let audio: AudioEngine | null = null;
@@ -151,6 +162,9 @@ function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = 
   state.hands = hands;
   const tracked = persistence.update(hands, nowMs);
   distanceHintEl.hidden = !distanceHint.update(hands, nowMs, persistence.justLost);
+  const src = state.source ?? { width: 1280, height: 720 };
+  // "Come a bit closer" (never together with "Move your hand back a little").
+  farHintEl.hidden = !farHint.update(hands, poses, nowMs, src.width / src.height) || !distanceHintEl.hidden;
   if (hands.length > 0 && !state.foundHand) {
     state.foundHand = true;
     if (state.mode === 'live') state.timing.startToFirstHand = performance.now() - state.startedAt;
@@ -170,6 +184,12 @@ function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = 
     },
   });
   state.play = out;
+  // One person: the tracker looks for 2 hands (it can then skip its palm detector); several: up to 6.
+  const tracker = state.tracker;
+  if (state.mode === 'live' && tracker && !tracker.fixedHands) {
+    if (engine.multiBody(nowMs)) lastMultiBody = nowMs;
+    tracker.setMaxHands(nowMs - lastMultiBody < TRACKING.soloAfterMs ? TRACKING.maxHands : TRACKING.soloHands);
+  }
   handleOutput(out, nowMs);
 }
 
@@ -226,6 +246,10 @@ function resetHands(): void {
   persistence.reset();
   distanceHint.reset();
   distanceHintEl.hidden = true;
+  farHint.reset();
+  farHintEl.hidden = true;
+  state.zoom = null;
+  lastMultiBody = -Infinity;
   cameraFpsHint.reset();
   cameraFpsHintEl.hidden = true;
   engine.reset();
@@ -296,7 +320,7 @@ function draw(now: number): void {
       const end = frames[r.index]?.t ?? 0;
       for (let i = from; i <= r.index; i++) {
         const f = frames[i];
-        onHands(f?.hands ?? [], now - (end - (f?.t ?? end)));
+        onHands(f?.hands ?? [], now - (end - (f?.t ?? end)), f?.poses ?? null);
       }
       state.replayFrameIndex = r.index;
       stats.add(now, r.frame?.detectionMs);
@@ -358,6 +382,15 @@ function draw(now: number): void {
   });
 
   drawPinchFeedback(shown, playHands, overlay, view, dpr, now);
+  // Pointing: a glowing pick dot on the index fingertip, ready to pluck.
+  const dots: PickDot[] = [];
+  shown.forEach((h, i) => {
+    const ph = playHands.get(h.id);
+    if (ph?.pinch.pointing && !overlay[i]!.other) dots.push({ ...toCanvasPt(h.hand.landmarks[LM.INDEX_TIP]!, view), alpha: h.opacity });
+  });
+  feedback.pickDots = dots.length;
+  if (dots.length) feedback.pickDotsSeen++;
+  drawPickDots(ctx, dots, theme, dpr);
   stats.addDraw(performance.now() - t0);
   if (devMode && devDetails.open) drawDevBars(shown, playHands);
   pinchTest.tick(now);
@@ -371,7 +404,7 @@ requestAnimationFrame(draw);
 
 const ringFill = new Map<number, number>();
 /** Counts of drawn rings and pulses (read by the browser tests). */
-const feedback = { rings: 0, pulses: 0, ringsSeen: 0, pulsesSeen: 0 };
+const feedback = { rings: 0, pulses: 0, ringsSeen: 0, pulsesSeen: 0, pickDots: 0, pickDotsSeen: 0 };
 const lastSerial = new Map<number, number>();
 const pulses = new Map<number, PinchPulse & { t0: number }>();
 
@@ -488,6 +521,12 @@ function updateDebug(now: number): void {
   info.people = engine.persons.filter((p) => p.handIds.length > 0).length;
   const orients = (state.play?.hands ?? []).map((h, i) => `${String.fromCharCode(65 + i)} ${h.pinch.orientation} ${h.pinch.facing >= 0 ? '+' : ''}${h.pinch.facing.toFixed(2)}`);
   if (orients.length && devMode) info.orient = orients.join(' ');
+  // Each hand's size as a share of the frame (how far it is), and whether the far-away zoom is on.
+  if (state.hands.length || state.zoom) {
+    const aspect = s ? s.width / s.height : 16 / 9;
+    const sizes = state.hands.map((h, i) => `${String.fromCharCode(65 + i)} ${Math.round(handSize(h, aspect) * 100)}%${h.source === 'zoom' ? ' zoom' : ''}`);
+    info.size = `${sizes.join(' ')}${state.zoom ? `${sizes.length ? ' · ' : ''}zoom ${Math.round(state.zoom.w * 100)}%` : ''}`;
+  }
   debugReadout.textContent = formatDebug(info);
   if (recorder.isRecording) {
     devStatus.textContent = `Recording… ${(recorder.elapsed(performance.now()) / 1000).toFixed(1)} s, ${recorder.frameCount} frames`;
@@ -639,17 +678,19 @@ function enterLive(): void {
     // skipped rather than queued, so the hands shown are never stale.
     if (tracker.busy) return;
     const sent = performance.now();
-    const pose = tracker.canPose && engine.wantsPose(now, TRACKING.poseFps, state.hands.length);
+    const pose =
+      tracker.canPose && engine.wantsPose(now, state.hands.length, { fps: TRACKING.poseFps, searchMs: TRACKING.poseSearchMs, censusMs: TRACKING.poseCensusMs });
     tracker.detect(video, now, { pose }).then(
-      ({ hands, detectionMs, poses, poseMs }) => {
+      ({ hands, detectionMs, poses, poseMs, zoom }) => {
         if (state.mode !== 'live' || state.tracker !== tracker) return;
         const done = performance.now();
         if (state.timing.startToFirstResult === null) state.timing.startToFirstResult = done - state.startedAt;
         if (poseMs !== undefined) state.poseMs = poseMs;
+        state.zoom = zoom ?? null;
         onHands(hands, now, poses ?? null);
         stats.add(done, detectionMs);
         stats.addLag(done - sent);
-        recorder.add(hands, now, detectionMs);
+        recorder.add(hands, now, detectionMs, poses ?? null);
         // Detection slower than 30 ms for a few seconds: drop the camera to 640×480.
         if (adaptive.add(detectionMs, done)) void lowerCameraResolution(cam, tracker);
       },
@@ -866,7 +907,10 @@ if (devMode) {
             screen: seg ? seg.map((p) => ({ x: p.x / dpr, y: p.y / dpr })) : null,
           };
         }),
-        pinches: (state.play?.hands ?? []).map((h) => ({ id: h.id, finger: h.pinch.finger, best: h.pinch.best, scores: h.pinch.scores, orientation: h.pinch.orientation, facing: h.pinch.facing, serial: h.pinch.serial })),
+        pinches: (state.play?.hands ?? []).map((h) => ({ id: h.id, finger: h.pinch.finger, best: h.pinch.best, scores: h.pinch.scores, orientation: h.pinch.orientation, facing: h.pinch.facing, serial: h.pinch.serial, pointing: h.pinch.pointing })),
+        farHint: !farHintEl.hidden,
+        zoom: state.zoom,
+        handSources: state.hands.map((h) => h.source ?? 'full'),
         pinchTestRunning: pinchTest.isRunning,
         pinchFeedback: { ...feedback },
         handColours: (state.play?.hands ?? []).map((h) => ({ id: h.id, main: h.main, personId: h.personId, finger: h.pinch.finger, tag: h.tag, colour: mixToCss(engine.colourAt(h.id, now), theme) })),
@@ -894,5 +938,7 @@ if (devMode) {
     },
     /** Shows a message (for the layout tests). */
     toast: (text: string) => showToast(text),
+    /** Changes how many hands the tracker looks for, as a second person would (for the browser tests). */
+    setMaxHands: (n: number) => state.tracker?.setMaxHands(n),
   };
 }

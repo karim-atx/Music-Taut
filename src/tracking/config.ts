@@ -28,13 +28,25 @@ export const TRACKING = {
   },
 
   /**
-   * Most hands the tracker looks for: up to 3 people. Add ?hands=2 to the URL
-   * to compare the cost (see the readout's detect time).
+   * Most hands the tracker looks for while several people are on camera (up
+   * to 3 people). ?hands=N in the URL fixes the number instead.
    */
   maxHands: 6,
+  /**
+   * Hands looked for with one person on camera. MediaPipe only runs its palm
+   * detector (the expensive whole-frame search) while it follows fewer hands
+   * than this; at 6 it ran on every frame even with both hands tracked.
+   */
+  soloHands: 2,
+  /** Back to `soloHands` this long after the last sight of a second body, ms. */
+  soloAfterMs: 5000,
 
   /** Pose results per second while more than 2 hands are in view (to tell whose hands are whose). */
   poseFps: 5,
+  /** Otherwise a pose result this often: to notice a second person, and a far-away person whose hands need the zoom, ms. */
+  poseCensusMs: 1000,
+  /** …and this often while fewer than 2 hands are found (someone may be too far away), ms. */
+  poseSearchMs: 500,
 
   /** Bad-frame rejection (see frameCheck.ts). */
   rejection: {
@@ -63,13 +75,21 @@ export const TRACKING = {
   },
 
   /**
-   * MediaPipe Hand Landmarker confidence (defaults 0.5). Detection is lowered
-   * so hands close to the camera are found; presence and tracking stay at
-   * 0.5 so low-quality landmarks during fast motion are not kept.
+   * MediaPipe Hand Landmarker confidence (defaults 0.5).
+   * - Detection is lowered so hands close to the camera are found.
+   * - Presence is the landmark model's own "is there still a hand in last
+   *   frame's region" score. In VIDEO mode, while it stays above this value
+   *   the tracker keeps following the hand from its previous-frame region,
+   *   without the palm detector. The palm detector is weak on the back of the
+   *   hand, so once a hand is found it should not be dropped just because
+   *   presence dips while the hand turns over: lowered from 0.5 to 0.3.
+   *   Broken landmarks that this lets through are caught by the bad-frame
+   *   check (frameCheck.ts).
+   * - Tracking (how much a hand's box must overlap last frame's) stays 0.5.
    */
   confidence: {
     minHandDetectionConfidence: 0.35,
-    minHandPresenceConfidence: 0.5,
+    minHandPresenceConfidence: 0.3,
     minTrackingConfidence: 0.5,
   },
 };

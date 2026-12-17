@@ -177,7 +177,15 @@ export function twoPeopleScenario(totalMs = 6000, dt = 33): LandmarkFrame[] {
   for (let t = 0; t < totalMs; t += dt) {
     const bPinch = t >= 200 && t < 800 ? 'index' : null;
     const spread = t < 200 ? 0 : Math.min(0.04, ((t - 200) / 500) * 0.04);
-    frames.push({ t, hands: [L(0.12, null), R(0.3, null), L(0.66 - spread, bPinch), R(0.84 + spread, bPinch)] });
+    const frame: LandmarkFrame = { t, hands: [L(0.12, null), R(0.3, null), L(0.66 - spread, bPinch), R(0.84 + spread, bPinch)] };
+    // The pose tracker sees both bodies (about 5 results a second), so the hands are split between 2 people.
+    if (Math.round(t / dt) % 6 === 0) {
+      frame.poses = [
+        { wrists: [{ x: 0.12, y: 0.85 }, { x: 0.3, y: 0.85 }], centre: { x: 0.21, y: 0.45 }, box: { x0: 0.02, y0: 0.15, x1: 0.42, y1: 1 }, shoulderWidth: 0.2 },
+        { wrists: [{ x: 0.66 - spread, y: 0.85 }, { x: 0.84 + spread, y: 0.85 }], centre: { x: 0.75, y: 0.45 }, box: { x0: 0.56, y0: 0.15, x1: 0.96, y1: 1 }, shoulderWidth: 0.2 },
+      ];
+    }
+    frames.push(frame);
   }
   return frames;
 }
@@ -217,4 +225,65 @@ export function depthError(h: HandFrame, index: number, dz: number): HandFrame {
   const p = c.worldLandmarks[index]!;
   c.worldLandmarks[index] = { ...p, z: p.z + dz };
   return c;
+}
+
+type V = { x: number; y: number; z: number };
+const sub = (a: V, b: V): V => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const add = (a: V, b: V): V => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
+const crossV = (a: V, b: V): V => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+const unit = (a: V): V => {
+  const l = Math.hypot(a.x, a.y, a.z) || 1;
+  return { x: a.x / l, y: a.y / l, z: a.z / l };
+};
+/** Rodrigues: p rotated about the axis `k` (unit) through `o` by `a` radians. */
+function rotateAbout(p: V, o: V, k: V, a: number): V {
+  const v = sub(p, o);
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const kv = crossV(k, v);
+  const d = k.x * v.x + k.y * v.y + k.z * v.z;
+  return add(o, { x: v.x * c + kv.x * s + k.x * d * (1 - c), y: v.y * c + kv.y * s + k.y * d * (1 - c), z: v.z * c + kv.z * s + k.z * d * (1 - c) });
+}
+
+/**
+ * Fingers folded towards the palm by `deg` at the knuckle, middle and end
+ * joints (in world landmarks; image landmarks follow at the hand's own image
+ * scale). [70, 90, 60] is a closed finger; [25, 35, 20] a relaxed one.
+ */
+export function folded(h: HandFrame, fingers: Finger[], deg: [number, number, number] = [70, 90, 60], aspect = 4 / 3): HandFrame {
+  const c = clone(h);
+  const w = c.worldLandmarks;
+  const palmN = unit(crossV(sub(w[LM.INDEX_MCP]!, w[LM.WRIST]!), sub(w[LM.PINKY_MCP]!, w[LM.WRIST]!)));
+  for (const f of fingers) {
+    const mcp = TIP[f] - 3;
+    for (let j = 0; j < 3; j++) {
+      const o = w[mcp + j]!;
+      const dir = unit(sub(w[mcp + j + 1]!, o));
+      let k = unit(crossV(dir, palmN));
+      const a = (deg[j]! * Math.PI) / 180;
+      // Fold towards the camera side the palm faces (smaller z): pick the axis sign that does that.
+      const test = rotateAbout(w[TIP[f]]!, o, k, 0.1);
+      if (test.z > w[TIP[f]]!.z) k = { x: -k.x, y: -k.y, z: -k.z };
+      for (let i = mcp + j + 1; i <= TIP[f]; i++) w[i] = rotateAbout(w[i]!, o, k, a);
+    }
+  }
+  // Image units per metre, from the palm.
+  const im = (i: number, j: number) => Math.hypot((h.landmarks[i]!.x - h.landmarks[j]!.x) * aspect, h.landmarks[i]!.y - h.landmarks[j]!.y);
+  const wl = (i: number, j: number) => Math.hypot(h.worldLandmarks[i]!.x - h.worldLandmarks[j]!.x, h.worldLandmarks[i]!.y - h.worldLandmarks[j]!.y, h.worldLandmarks[i]!.z - h.worldLandmarks[j]!.z);
+  const scale = Math.max(im(0, 5) / wl(0, 5), im(0, 9) / wl(0, 9), im(5, 17) / wl(5, 17));
+  c.landmarks = c.landmarks.map((p, i) => {
+    const d = sub(w[i]!, h.worldLandmarks[i]!);
+    return { x: p.x + (d.x * scale) / aspect, y: p.y + d.y * scale, z: p.z };
+  });
+  return c;
+}
+
+/** Pointing: index straight, middle, ring and pinky closed (`relaxed`: only half bent), thumb resting on the middle finger. */
+export function pointingHand(h: HandFrame = OPEN_HAND, relaxed = false): HandFrame {
+  const p = folded(h, ['middle', 'ring', 'pinky'], relaxed ? [30, 40, 25] : [70, 90, 60]);
+  // Thumb tip onto the curled middle finger (as in a natural point).
+  const mid = LM.MIDDLE_MCP + 2;
+  p.worldLandmarks[LM.THUMB_TIP] = { ...p.worldLandmarks[mid]! };
+  p.landmarks[LM.THUMB_TIP] = { ...p.landmarks[mid]! };
+  return p;
 }

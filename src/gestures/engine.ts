@@ -63,6 +63,15 @@ export function palmLength(hand: HandFrame, size: { width: number; height: numbe
   return dist(toSpace(hand.landmarks[LM.WRIST]!, size), toSpace(hand.landmarks[LM.MIDDLE_MCP]!, size));
 }
 
+/** Palm centre in image coordinates: the mean of the wrist and the four knuckles. */
+export function palmCentre(hand: HandFrame): { x: number; y: number } {
+  const ids: number[] = [LM.WRIST, LM.INDEX_MCP, LM.MIDDLE_MCP, LM.RING_MCP, LM.PINKY_MCP];
+  return {
+    x: ids.reduce((s, i) => s + hand.landmarks[i]!.x, 0) / ids.length,
+    y: ids.reduce((s, i) => s + hand.landmarks[i]!.y, 0) / ids.length,
+  };
+}
+
 function toPose(p: PoseFrame, size: { width: number; height: number }): PoseObs {
   const a = toSpace({ x: p.box.x0, y: p.box.y0 }, size);
   const b = toSpace({ x: p.box.x1, y: p.box.y1 }, size);
@@ -94,9 +103,20 @@ export class PlayEngine {
     return this.people.list;
   }
 
-  /** True while more than 2 hands are in view and a pose result is due (at about `fps` per second). */
-  wantsPose(t: number, fps: number, handsInView: number): boolean {
-    return handsInView > 2 && t - this.lastPoseT >= 1000 / fps;
+  /**
+   * Whether a pose result is due: 5 a second while more than 2 hands are in
+   * view (whose hands are whose), every 0.5 s while fewer than 2 are found
+   * (someone may be too far away: zoom.ts), and otherwise once a second (to
+   * notice a second person).
+   */
+  wantsPose(t: number, handsInView: number, cfg = { fps: 5, searchMs: 500, censusMs: 1000 }): boolean {
+    const every = handsInView > 2 ? 1000 / cfg.fps : handsInView < 2 ? cfg.searchMs : cfg.censusMs;
+    return t - this.lastPoseT >= every;
+  }
+
+  /** True while the pose tracker has recently seen more than one body. */
+  multiBody(t: number): boolean {
+    return this.people.multiBody(t);
   }
 
   update(input: EngineInput): EngineOutput {
@@ -168,9 +188,12 @@ export class PlayEngine {
       const p = pinch.get(h.id)!;
       return {
         id: h.id,
-        tips: FINGERTIPS.map((i) => toSpace(h.hand.landmarks[i]!, size)),
+        points: [...FINGERTIPS.map((i) => toSpace(h.hand.landmarks[i]!, size)), toSpace(palmCentre(h.hand), size)],
         palm: palmLength(h.hand, size),
-        blocked: h.status !== 'tracked' || p.finger !== null || p.touching.length > 0 || isFist(h.hand),
+        // A coasting hand keeps plucking along its predicted path; a pinch or a fist never plucks.
+        blocked: p.finger !== null || isFist(h.hand),
+        pointing: p.pointing,
+        predicted: h.status !== 'tracked',
       };
     });
     const byId = new Map(this.board.strings.map((s) => [s.id, s]));

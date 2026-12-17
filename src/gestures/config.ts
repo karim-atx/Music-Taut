@@ -64,15 +64,32 @@ export const GESTURES = {
     /** New plucks are ignored this long after a string is pinned (the releasing fingers are next to it). */
     settleMs: 250,
   },
+  /** The point pose (point.ts): index straight, the others curled or relaxed, thumb off the index. */
+  point: {
+    /** Limits to start pointing. */
+    enter: { indexBendDeg: 50, knuckleDeg: 45, othersMeanDeg: 95, othersMinDeg: 65, othersMoreDeg: 40, thumbGap: 0.3, tipGap: 0 },
+    /** Looser limits to keep pointing (and, while not pointing yet, to hold off new pinches). */
+    stay: { indexBendDeg: 60, knuckleDeg: 55, othersMeanDeg: 85, othersMinDeg: 55, othersMoreDeg: 30, thumbGap: 0.22, tipGap: 0 },
+    /** The shape must hold this long to start pointing, ms. */
+    enterMs: 60,
+    /** And fail this long to stop, ms. */
+    exitMs: 150,
+  },
   pluck: {
     /** Each string ignores new plucks this long after one. */
     lockoutMs: 50,
     /** Crossings slower than this (palm lengths per second, across the string) make no sound. */
     minSpeed: 1,
+    /** The pointing index fingertip (the pick) needs only this speed: the most sensitive. */
+    pointerMinSpeed: 0.5,
     /** Crossing speed that gives full strength. */
     fullSpeed: 10,
-    /** Frames further apart than this are not joined into one fingertip path. */
-    maxGapMs: 160,
+    /** Points of one hand crossing the same string within this long are one pluck (a strum), ms. */
+    strumMs: 50,
+    /** A crossing back over a string within this long of a crossing on a predicted (coasting) path is the prediction being corrected: silent, ms. */
+    correctionMs: 300,
+    /** Frames further apart than this are not joined into one path (coasting frames keep paths joined), ms. */
+    maxGapMs: 300,
   },
   player: {
     /** The main player is released after being out of view this long (strings are kept). */
