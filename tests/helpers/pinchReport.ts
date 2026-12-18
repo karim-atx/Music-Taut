@@ -1,12 +1,12 @@
 /** Shared by scripts/eval-pinch.script.ts and the regression tests: loading, detectors, report tables. */
-import { readFileSync } from 'node:fs';
-import { parseRecording, type LandmarkRecording } from '../../src/dev/recordingFormat';
+import { type LandmarkRecording } from '../../src/dev/recordingFormat';
 import { GESTURES } from '../../src/gestures/config';
 import { PinchTracker } from '../../src/gestures/pinch';
 import { HandPersistence } from '../../src/tracking/coasting';
 import { handSize } from '../../src/tracking/zoom';
 import { LegacyPinchTracker } from './legacyPinch';
 import { evaluate, median, summarise, type Detector, type EvalResult } from './pinchEval';
+import { loadFixture } from './fixtures';
 
 const cache = new Map<string, LandmarkRecording>();
 
@@ -20,7 +20,7 @@ const cache = new Map<string, LandmarkRecording>();
 export function loadPinchTest(device: 'laptop' | 'phone' | 'laptop-2' | 'phone-2'): LandmarkRecording {
   const hit = cache.get(device);
   if (hit) return hit;
-  const raw = parseRecording(JSON.parse(readFileSync(`tests/fixtures/pinch-test/${device}.json`, 'utf8')));
+  const raw = loadFixture(`pinch-test/${device}`);
   const full = raw.frames.map((f) => ({ ...f, hands: f.hands.filter((h) => h.source !== 'zoom') }));
   const frames = full.filter((f, i) => {
     if (f.hands.length) return true;
@@ -35,7 +35,7 @@ export function loadPinchTest(device: 'laptop' | 'phone' | 'laptop-2' | 'phone-2
 
 /** How many frames the cleaning removed, and how many crop hands it dropped. */
 export function cleaningStats(device: 'laptop' | 'phone') {
-  const raw = parseRecording(JSON.parse(readFileSync(`tests/fixtures/pinch-test/${device}.json`, 'utf8')));
+  const raw = loadFixture(`pinch-test/${device}`);
   const clean = loadPinchTest(device);
   return { frames: raw.frames.length - clean.frames.length, zoomHands: raw.frames.reduce((n, f) => n + f.hands.filter((h) => h.source === 'zoom').length, 0) };
 }

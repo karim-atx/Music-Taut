@@ -6,15 +6,16 @@
  *
  *   npm run ablation
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { it } from 'vitest';
-import { parseRecording, type LandmarkRecording } from '../src/dev/recordingFormat';
-import { MECHANISMS, PROFILES, applyProfile, withMechanism, type Profile } from '../src/tracking/profiles';
+import { type LandmarkRecording } from '../src/dev/recordingFormat';
+import { DEFAULT_PROFILE, MECHANISMS, PROFILES, applyProfile, withMechanism, type Profile } from '../src/tracking/profiles';
 import { judge } from '../tests/helpers/phantomJudge';
 import { evaluateTracking, forgetResults, pinchResults, type CropSource } from '../tests/helpers/trackEval';
+import { hasFixture, loadFixture } from '../tests/helpers/fixtures';
 
 const DEVICES = ['laptop', 'phone'] as const;
-const load = (p: string): LandmarkRecording | null => (existsSync(p) ? parseRecording(JSON.parse(readFileSync(p, 'utf8'))) : null);
+const load = (name: string): LandmarkRecording | null => (hasFixture(name) ? loadFixture(name) : null);
 
 function sourcesOf(p: Profile): Set<CropSource> {
   const s = new Set<CropSource>();
@@ -34,11 +35,11 @@ it('ablation', () => {
     DEVICES.map((d) => [
       d,
       {
-        angles: load(`tests/fixtures/angles/${d}.json`),
-        pinch: load(`tests/fixtures/pinch-test/${d}-2.json`),
-        quality: load(`tests/fixtures/quality/${d}-480-gpu.json`),
+        angles: load(`angles/${d}`),
+        pinch: load(`pinch-test/${d}-2`),
+        quality: load(`quality/${d}-480-gpu`),
         // The PR #7 pinch test (training data for the classifier; here only for tracking: it has fast swipes).
-        pinch1: load(`tests/fixtures/pinch-test/${d}.json`),
+        pinch1: load(`pinch-test/${d}`),
       },
     ]),
   );
@@ -65,6 +66,7 @@ it('ablation', () => {
   for (const m of MECHANISMS) rows.push({ name: `+ ${m}`, profile: withMechanism(PROFILES.baseline, m, true), liveOnly: m === 'loweredThresholds' });
   rows.push({ name: 'current (Round 1.5)', profile: PROFILES.current });
   rows.push({ name: 'tuned', profile: PROFILES.tuned });
+  rows.push({ name: 'new (default)', profile: PROFILES.new });
   for (const m of MECHANISMS) {
     if (m === 'loweredThresholds') continue;
     const on = JSON.stringify(withMechanism(PROFILES.tuned, m, true)) === JSON.stringify(PROFILES.tuned);
@@ -116,7 +118,7 @@ it('ablation', () => {
       out.push(`${row.name}: ${Object.entries(a.perAngle).map(([k, v]) => `${k} ${pc(v.tracked)}`).join(', ')}`);
     }
   }
-  applyProfile(PROFILES.tuned);
+  applyProfile(PROFILES[DEFAULT_PROFILE]);
   const text = out.join('\n');
   writeFileSync(new URL('./ablation.last.txt', import.meta.url), text + '\n');
   console.log(text);

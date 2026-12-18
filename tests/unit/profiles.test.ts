@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { GESTURES } from '../../src/gestures/config';
 import { TRACKING } from '../../src/tracking/config';
-import { LIVE_ONLY, MECHANISMS, PROFILES, applyProfile, profileFromParams, withMechanism } from '../../src/tracking/profiles';
+import { DEFAULT_PROFILE, LIVE_ONLY, MECHANISMS, PROFILES, applyProfile, profileFromParams, withMechanism } from '../../src/tracking/profiles';
 
-afterEach(() => applyProfile(PROFILES.tuned));
+afterEach(() => applyProfile(PROFILES[DEFAULT_PROFILE]));
 
 describe('tracking profiles', () => {
-  it('the built-in settings are the tuned profile (the app default)', () => {
-    const t = PROFILES.tuned;
+  it('the built-in settings are the default profile (new)', () => {
+    expect(DEFAULT_PROFILE).toBe('new');
+    const t = PROFILES.new;
     expect(TRACKING.confidence).toEqual({ minHandDetectionConfidence: t.confidence.detection, minHandPresenceConfidence: t.confidence.presence, minTrackingConfidence: t.confidence.tracking });
     expect({ minMs: TRACKING.coasting.minMs, frames: TRACKING.coasting.frames, maxMs: TRACKING.coasting.maxMs }).toEqual(t.coasting);
     expect(TRACKING.oneEuro.image).toEqual(t.oneEuro);
@@ -43,8 +44,8 @@ describe('tracking profiles', () => {
     expect(p.profile.features.refindCrops).toBe(true);
     expect(p.profile.features.confirmFrames).toBe(3);
     expect(p.changed).toEqual(['+refindCrops', '+confirmFrames']);
-    expect(profileFromParams(new URLSearchParams('')).name).toBe('tuned');
-    expect(profileFromParams(new URLSearchParams('config=nope')).name).toBe('tuned');
+    expect(profileFromParams(new URLSearchParams('')).name).toBe('new');
+    expect(profileFromParams(new URLSearchParams('config=nope')).name).toBe('new');
   });
 
   it('applyProfile sets the tracking and gesture settings', () => {

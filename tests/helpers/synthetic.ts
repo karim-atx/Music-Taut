@@ -3,14 +3,14 @@
  * Fingertips are moved onto the thumb tip (in both image and world
  * coordinates) to make pinches; hands are moved and scaled in the image.
  */
-import { readFileSync } from 'node:fs';
-import { parseRecording, type LandmarkRecording as Recording } from '../../src/dev/recordingFormat';
+import { type LandmarkRecording as Recording } from '../../src/dev/recordingFormat';
 import type { Finger } from '../../src/model/instruments';
 import { TIP } from '../../src/gestures/pinch';
 import { LM, type HandFrame, type LandmarkFrame, type Point3 } from '../../src/tracking/types';
+import { loadFixture } from './fixtures';
 
 export const loadRecording = (name: string): Recording =>
-  parseRecording(JSON.parse(readFileSync(new URL(`../fixtures/recordings/${name}.json`, import.meta.url), 'utf8')));
+  loadFixture(`recordings/${name}`);
 
 /** A real, relaxed open hand (every fingertip 8+ cm from the thumb tip). */
 export const OPEN_HAND: HandFrame = loadRecording('still').frames.find((f) => f.hands.length === 1)!.hands[0]!;

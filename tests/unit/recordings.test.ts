@@ -1,7 +1,6 @@
-import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseRecording } from '../../src/dev/recordingFormat';
 import { LANDMARKS_PER_HAND } from '../../src/tracking/types';
+import { fixtureNames, loadFixture } from '../helpers/fixtures';
 
 // Real hand recordings made with the Phase 0 recorder, in the order they were recorded.
 const EXPECTED = [
@@ -24,12 +23,11 @@ const EXPECTED = [
   'flick-fast',
 ];
 
-const dir = new URL('../fixtures/recordings/', import.meta.url);
-const load = (name: string) => parseRecording(JSON.parse(readFileSync(new URL(`${name}.json`, dir), 'utf8')));
+const load = (name: string) => loadFixture(`recordings/${name}`);
 
 describe('recorded hand fixtures', () => {
   it('has all 15 recordings and nothing else', () => {
-    const files = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, ''));
+    const files = fixtureNames('recordings');
     expect(files.sort()).toEqual([...EXPECTED].sort());
   });
 

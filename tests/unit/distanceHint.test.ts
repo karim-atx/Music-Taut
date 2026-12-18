@@ -1,12 +1,11 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseRecording } from '../../src/dev/recordingFormat';
 import { HandPersistence } from '../../src/tracking/coasting';
 import { DistanceHint, edgeLandmarkCount, handAreaShare, isTooClose } from '../../src/tracking/distanceHint';
 import type { HandFrame } from '../../src/tracking/types';
+import { loadFixture } from '../helpers/fixtures';
 
 const load = (name: string) =>
-  parseRecording(JSON.parse(readFileSync(new URL(`../fixtures/recordings/${name}.json`, import.meta.url), 'utf8')));
+  loadFixture(`recordings/${name}`);
 
 const realHand: HandFrame = load('stretch').frames.find((f) => f.hands.length === 2)!.hands[0]!;
 

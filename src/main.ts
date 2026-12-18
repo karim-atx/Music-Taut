@@ -66,7 +66,7 @@ import {
 import { coverTransform, type HandFrame, type SourceInfo, type ViewTransform } from './tracking';
 import { LM } from './tracking/types';
 import type { Tracker } from './tracking/handLandmarker';
-import { applyProfile, profileFromParams } from './tracking/profiles';
+import { DEFAULT_PROFILE, applyProfile, profileFromParams } from './tracking/profiles';
 
 const devMode = import.meta.env.DEV || new URLSearchParams(location.search).has('dev');
 /**
@@ -853,7 +853,7 @@ function updateDebug(now: number): void {
     if (s.thread) info.thread = s.thread;
   }
   info.people = engine.persons.filter((p) => p.handIds.length > 0).length;
-  if (trackingProfile.name !== 'tuned' || trackingProfile.changed.length) info.config = [trackingProfile.name, ...trackingProfile.changed].join(' ');
+  if (trackingProfile.name !== DEFAULT_PROFILE || trackingProfile.changed.length) info.config = [trackingProfile.name, ...trackingProfile.changed].join(' ');
   const orients = (state.play?.hands ?? []).map((h, i) => `${String.fromCharCode(65 + i)} ${h.pinch.orientation} ${h.pinch.facing >= 0 ? '+' : ''}${h.pinch.facing.toFixed(2)}`);
   if (orients.length && devMode) info.orient = orients.join(' ');
   // Each hand's size as a share of the frame (how far it is), and whether the far-away zoom is on.

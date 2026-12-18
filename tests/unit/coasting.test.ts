@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { countDropouts } from '../../src/dev/dropouts';
-import { parseRecording } from '../../src/dev/recordingFormat';
 import { GESTURES } from '../../src/gestures/config';
 import { PinchTracker } from '../../src/gestures/pinch';
 import { PluckDetector, type PluckHand } from '../../src/gestures/pluck';
@@ -13,13 +11,14 @@ import { FINGERTIPS, LM, type HandFrame } from '../../src/tracking/types';
 import { loadPinchTest } from '../helpers/pinchReport';
 import { moved, placed, pointingHand } from '../helpers/synthetic';
 import { useProfile } from '../helpers/profile';
+import { loadFixture } from '../helpers/fixtures';
 
 // These tests are about Round 1.5 mechanisms that the tuned configuration leaves off (bad-frame rules, longer and
 // motion-aware coasting, matching extras, the hidden-finger hold): they run with the Round 1.5 settings.
 useProfile('current');
 
 const load = (name: string) =>
-  parseRecording(JSON.parse(readFileSync(new URL(`../fixtures/recordings/${name}.json`, import.meta.url), 'utf8')));
+  loadFixture(`recordings/${name}`);
 
 /** A real hand from the stretch recording. */
 const realHand: HandFrame = load('stretch').frames.find((f) => f.hands.length === 2)!.hands[0]!;

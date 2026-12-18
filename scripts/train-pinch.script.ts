@@ -23,21 +23,22 @@
  * and worse on the held-out Angles test, so the PR #7-era model stays (PLAN.md).
  * Output also goes to scripts/train-pinch.last.txt.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { it } from 'vitest';
 import { GESTURES } from '../src/gestures/config';
 import { PinchTracker } from '../src/gestures/pinch';
 import { CLASSES, PINCH_MODEL, type PinchModel } from '../src/gestures/pinchModel';
-import { parseRecording, type LandmarkRecording } from '../src/dev/recordingFormat';
+import { type LandmarkRecording } from '../src/dev/recordingFormat';
 import type { Finger } from '../src/model/instruments';
 import { LM } from '../src/tracking/types';
-import { PROFILES, applyProfile } from '../src/tracking/profiles';
+import { DEFAULT_PROFILE, PROFILES, applyProfile } from '../src/tracking/profiles';
 import { samples, type Sample } from '../tests/helpers/pinchData';
 import { activeHand, mergeEval, replay, type EvalResult } from '../tests/helpers/pinchEval';
 import { loadPinchTest, table } from '../tests/helpers/pinchReport';
 import { addMatrix, emptyMatrix, matrixText, type Matrix } from '../tests/helpers/confusion';
 import { judge } from '../tests/helpers/phantomJudge';
 import { TRAIN_SHARED, fit, runFold, withLevels, type Levels, type Recipe } from './pinchTrain';
+import { loadFixture } from '../tests/helpers/fixtures';
 
 const GROUPS = { laptop: ['laptop', 'laptop-2'], phone: ['phone', 'phone-2'] } as const;
 type Device = keyof typeof GROUPS;
@@ -135,7 +136,7 @@ function pinchStepStages(rec: LandmarkRecording, res: EvalResult['frames'], into
 }
 
 function loadAngles(device: Device): LandmarkRecording {
-  return parseRecording(JSON.parse(readFileSync(`tests/fixtures/angles/${device}.json`, 'utf8')));
+  return loadFixture(`angles/${device}`);
 }
 
 /** The Angles test with one model: per angle, index pinch held right / as another finger / not; false pinch time in open steps. */
@@ -174,10 +175,10 @@ function anglesReport(rec: LandmarkRecording, model: PinchModel, levels: Levels,
 }
 
 it('train the pinch classifier', () => {
-  applyProfile(PROFILES.tuned);
+  applyProfile(PROFILES[DEFAULT_PROFILE]);
   const recs = Object.fromEntries(DEVICES.flatMap((d) => GROUPS[d].map((n) => [n, loadPinchTest(n)]))) as Record<string, LandmarkRecording>;
   const data = Object.fromEntries(Object.entries(recs).map(([n, r]) => [n, samples(r)])) as Record<string, Sample[]>;
-  log(`Tracking: tuned profile (tracking/profiles.ts). Training recordings: ${Object.keys(recs).join(', ')}. Held out: angles/laptop, angles/phone.`);
+  log(`Tracking: the default profile, ${DEFAULT_PROFILE} (tracking/profiles.ts). Training recordings: ${Object.keys(recs).join(', ')}. Held out: angles/laptop, angles/phone.`);
   for (const [n, d] of Object.entries(data)) log(`${n}: ${d.length} labelled frames (${CLASSES.map((c, k) => `${c} ${d.filter((s) => s.y === k).length}`).join(', ')})`);
   const stages: Record<string, number> = {};
   const stagesShipped: Record<string, number> = {};

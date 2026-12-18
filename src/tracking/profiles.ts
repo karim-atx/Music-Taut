@@ -17,8 +17,10 @@
 import { GESTURES } from '../gestures/config';
 import { TRACKING, type OneEuroParams } from './config';
 
-export type ProfileName = 'baseline' | 'current' | 'tuned';
-export const PROFILE_NAMES: readonly ProfileName[] = ['baseline', 'current', 'tuned'];
+export type ProfileName = 'baseline' | 'current' | 'tuned' | 'new';
+/** `new` is the app's default (Round 2b). */
+export const DEFAULT_PROFILE: ProfileName = 'new';
+export const PROFILE_NAMES: readonly ProfileName[] = ['baseline', 'current', 'tuned', 'new'];
 
 type Features = typeof TRACKING.features;
 
@@ -49,6 +51,11 @@ export type Mechanism =
 
 const LIGHT_EURO: OneEuroParams = { minCutoff: 2.5, beta: 20, dCutoff: 1 };
 const DISPLAY_EURO: OneEuroParams = { minCutoff: 0.3, beta: 12, dCutoff: 1 };
+/**
+ * Round 2b display filter: steadier than LIGHT_EURO for a still hand (drawn motion −10%, bone wobble −6%) for
+ * almost no lag (+0.002 hand sizes), where 0.3/12 lags +8% (npm run audit:display).
+ */
+const STEADY_EURO: OneEuroParams = { minCutoff: 1.5, beta: 5, dCutoff: 1 };
 
 const OFF: Features = {
   refindCrops: false,
@@ -108,6 +115,20 @@ export const PROFILES: Record<ProfileName, Profile> = {
     hiddenHold: false,
     edgeCut: true,
     predict: true,
+  },
+  // Round 2b, the default: plain MediaPipe (baseline), plus only what costs no smoothness (npm run audit:display):
+  // duplicate dropping, the left/right tie-break, motion-aware coasting, and a steadier light display filter. No display prediction
+  // (it made the still hand move 24–28% more and wobble 14–26% more, for no lag gain). Everything else: ?mech=.
+  new: {
+    confidence: { detection: 0.5, presence: 0.5, tracking: 0.5 },
+    coasting: { minMs: 200, frames: 3, maxMs: 400 },
+    oneEuro: STEADY_EURO,
+    // Motion-aware coasting: a hand lost while moving fast is kept up to 650 ms (fast moves lost 12 → 4 laptop,
+    // 8 → 6 phone; wrong finger unchanged with the 3D pinch check; npm run audit:fast).
+    features: { ...OFF, duplicates: true, labelTiebreak: true, fastCoast: true },
+    hiddenHold: false,
+    edgeCut: true, // a pinch rule only (no effect on the drawing): no pinch from a hand cut off at the image edge
+    predict: false,
   },
 };
 
@@ -185,7 +206,7 @@ export function applyProfile(p: Profile): void {
 /** The profile a URL asks for: `?config=` (default `tuned`) and `?mech=+a,-b`. Unknown names are ignored. */
 export function profileFromParams(params: URLSearchParams): { name: ProfileName; profile: Profile; changed: string[] } {
   const asked = params.get('config');
-  const name: ProfileName = PROFILE_NAMES.includes(asked as ProfileName) ? (asked as ProfileName) : 'tuned';
+  const name: ProfileName = PROFILE_NAMES.includes(asked as ProfileName) ? (asked as ProfileName) : DEFAULT_PROFILE;
   let profile = PROFILES[name];
   const changed: string[] = [];
   for (const part of (params.get('mech') ?? '').split(',')) {

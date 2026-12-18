@@ -12,16 +12,14 @@
  *   npm run guided            (tests/fixtures/guided-play/*.json)
  *   GUIDED_FILES=a.json,b.json npm run guided
  */
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { it } from 'vitest';
-import { parseRecording } from '../src/dev/recordingFormat';
 import { evaluateGuided, guidedReport, guidedTries, guidedTriesReport } from '../tests/helpers/guidedEval';
+import { fixtureFiles, loadRecordingFile } from '../tests/helpers/fixtures';
 
 it('guided play report', async () => {
-  const dir = new URL('../tests/fixtures/guided-play/', import.meta.url).pathname;
-  const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => join(dir, f)) : [];
+  const files = fixtureFiles('guided-play');
   for (const f of (process.env.GUIDED_FILES ?? '').split(',').filter(Boolean)) files.push(f.replace(/^~/, homedir()));
   const models: [string, Parameters<typeof evaluateGuided>[1]][] = [['shipped model', {}]];
   const pr7 = new URL('./pinchModel.pr7.json', import.meta.url).pathname;
@@ -31,7 +29,7 @@ it('guided play report', async () => {
     models.push(['PR #7 model', loadModelFor(pr7, 'display', { on: 0.6, off: 0.3, margin: 0.2 })]);
   }
   const out: string[] = [];
-  const recs = files.map((file) => ({ file, rec: parseRecording(JSON.parse(readFileSync(file, 'utf8'))) }));
+  const recs = files.map((file) => ({ file, rec: loadRecordingFile(file) }));
   // Guided play version 2 (tasks that wait for the player): tries per view and mode, from the saved results.
   const tries = guidedTries(recs.map((r) => r.rec));
   if (tries) out.push(guidedTriesReport(`all version-2 files (${recs.filter((r) => r.rec.guidedPlay).length})`, tries));

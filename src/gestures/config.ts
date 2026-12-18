@@ -55,6 +55,28 @@ export const GESTURES = {
      */
     rotationHold: { enabled: true, openImage: 0.35, openWorld: 0.35, strongNone: 0.95, maxMs: 4000 },
     /**
+     * A pinch never starts on image overlap alone (Round 2b): the thumb tip must
+     * also be near the finger in MediaPipe's 3D hand landmarks (distance to the
+     * finger's last bone over the palm length, wrist to middle knuckle).
+     * Measured at the start of real pinches (all pinch tests and Angles tests,
+     * scripts/pinch-gap.script.ts): palm-on and back-on index ≤ 0.36, middle
+     * and ring ≤ 0.56, pinky ≤ 0.48. Side-on, MediaPipe's depth is poor: index
+     * ≤ 0.70, middle up to 0.95, ring up to 1.27 (there the index looks nearest
+     * even during a real ring pinch, so "nearest finger in 3D" does not work
+     * either). The pinky is usually right (0.30–0.51), and the false Oud with
+     * the pinky towards the camera was 0.76: side-on the pinky gets the strict
+     * limit and, with the ring, a higher score.
+     */
+    depth: {
+      enabled: true,
+      /** Palm-on and back-on. */
+      max: { index: 0.45, middle: 0.6, ring: 0.6, pinky: 0.55 },
+      /** Side-on. */
+      sideMax: { index: 0.75, middle: 1.0, ring: 0.9, pinky: 0.6 },
+      /** Side-on, added to the finger's `on` level. */
+      sideOnBoost: { index: 0, middle: 0, ring: 0.05, pinky: 0.05 },
+    },
+    /**
      * Uncertain frames (pinch.ts): fingers hidden from the one camera, so the
      * reading is not trusted and the pinch and point state are held.
      * - `suspectBones`: a frame whose landmarks have this many finger bones

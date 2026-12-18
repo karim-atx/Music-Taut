@@ -1,17 +1,18 @@
 /**
  * Recognition regression tests on the real recordings (Round 2), with the
- * app's tracking configuration (tracking/profiles.ts, tuned). Numbers from
+ * tracking configurations (tracking/profiles.ts): most tests pin the tuned
+ * numbers; the default, new, has its own block. Numbers from
  * `npm run ablation` (scripts/ablation.last.txt); PLAN.md, Tracking
  * configuration. Phantoms are judged by tests/helpers/phantomJudge.ts.
  */
-import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { parseRecording, type LandmarkRecording } from '../../src/dev/recordingFormat';
+import { type LandmarkRecording } from '../../src/dev/recordingFormat';
 import { PROFILES, applyProfile } from '../../src/tracking/profiles';
 import { evaluateTracking, pinchResults, type CropSource } from '../helpers/trackEval';
 import { useProfile } from '../helpers/profile';
+import { loadFixture } from '../helpers/fixtures';
 
-const load = (path: string): LandmarkRecording => parseRecording(JSON.parse(readFileSync(`tests/fixtures/${path}.json`, 'utf8')));
+const load = (path: string): LandmarkRecording => loadFixture(path);
 /** The tuned configuration runs no crop searches: hands the recordings got from crops are left out. */
 const NO_CROPS: ReadonlySet<CropSource> = new Set();
 const ALL_CROPS: ReadonlySet<CropSource> = new Set(['refind', 'seed', 'zoom']);
@@ -36,6 +37,25 @@ describe('phantom hands (a hand shown where there is none)', () => {
     applyProfile(PROFILES.current);
     const r = evaluateTracking(load('pinch-test/phone-2'), ALL_CROPS);
     expect(r.phantomsPerMin).toBeGreaterThan(5);
+  });
+});
+
+describe('the default (new, Round 2b): plain MediaPipe plus duplicate dropping, the left/right tie-break and fast coasting', () => {
+  it('fewer phantom hands than MediaPipe alone (0.5/min vs 2.1/min on these recordings), as many frames tracked, no more id changes', () => {
+    let phNew = 0;
+    let phBase = 0;
+    for (const f of FILES) {
+      applyProfile(PROFILES.new);
+      const n = evaluateTracking(load(f), NO_CROPS);
+      applyProfile(PROFILES.baseline);
+      const b = evaluateTracking(load(f), NO_CROPS);
+      phNew += n.phantomsPerMin * n.minutes;
+      phBase += b.phantomsPerMin * b.minutes;
+      expect(n.trackedShare, f).toBeGreaterThanOrEqual(b.trackedShare - 0.01);
+      expect(n.idChanges, f).toBeLessThanOrEqual(b.idChanges);
+    }
+    expect(Math.round(phNew)).toBeLessThanOrEqual(11);
+    expect(phNew).toBeLessThan(phBase / 3);
   });
 });
 
@@ -65,7 +85,9 @@ describe('pinch results (Pinch test 2)', () => {
   // Share of pinch hold time read as the right finger, per orientation; wrong finger overall. The model is the shipped
   // one (retraining did not help, PLAN.md). Side-on is poor: MediaPipe's landmarks mostly do not show the pinch.
   it.each([
-    ['laptop', { palm: 0.78, side: 0.18, back: 0.73 }, 0.07, 16],
+    // Round 2b: laptop side 0.18 → 0.03 and missed steps 16 → 18, the 3D check (GESTURES.pinch.depth): side-on wrong
+    // finger went to 0 instead.
+    ['laptop', { palm: 0.74, side: 0.03, back: 0.73 }, 0.07, 18],
     ['phone', { palm: 0.66, side: 0.03, back: 0.84 }, 0.09, 19],
   ] as const)('%s', (device, recall, wrong, missed) => {
     const r = pinchResults(load(`pinch-test/${device}-2`), NO_CROPS);

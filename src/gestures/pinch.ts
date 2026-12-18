@@ -328,8 +328,11 @@ export class HandPinch {
     // Not held: the best finger must clear `on`, beat the next by `margin`, and stay best for 2 frames and stableMs,
     // while the hand is not moving fast.
     const margin = this.cfg.detector === 'model' ? this.cfg.model.margin : this.cfg.margin;
+    const dc = this.cfg.depth;
+    const side = pose.orientation === 'side';
     const clear =
-      this.scores[top] >= this.th[top].on &&
+      this.scores[top] >= this.th[top].on + (dc.enabled && side ? dc.sideOnBoost[top] : 0) &&
+      (!dc.enabled || depthGap(hand, top) <= (side ? dc.sideMax : dc.max)[top]) &&
       this.scores[top] - this.scores[ranked[1]!] >= margin &&
       !fist &&
       this.speed <= this.cfg.fastHandSizesPerS;
@@ -422,6 +425,19 @@ function pairGaps(hand: HandFrame, f: Finger, pose: { size: number; scale: numbe
     image: segDist2(l[LM.THUMB_TIP]!, l[tip - 1]!, l[tip]!, aspect) / pose.scale / pose.size,
     world: segDist3(w[LM.THUMB_TIP]!, w[tip - 1]!, w[tip]!) / pose.size,
   };
+}
+
+/**
+ * The thumb tip's distance to finger `f`'s last bone in MediaPipe's 3D hand
+ * landmarks, over the 3D palm length (wrist to middle knuckle). Without
+ * world landmarks it is 0 (no 3D check possible).
+ */
+export function depthGap(hand: HandFrame, f: Finger): number {
+  const w = hand.worldLandmarks;
+  if (!w || w.length < 21) return 0;
+  const tip = TIP[f];
+  const palm = Math.hypot(w[LM.WRIST]!.x - w[LM.MIDDLE_MCP]!.x, w[LM.WRIST]!.y - w[LM.MIDDLE_MCP]!.y, w[LM.WRIST]!.z - w[LM.MIDDLE_MCP]!.z);
+  return palm > 0 ? segDist3(w[LM.THUMB_TIP]!, w[tip - 1]!, w[tip]!) / palm : 0;
 }
 
 /** A hand as the pinch tracker gets it: display landmarks, and (optionally) the lightly smoothed contact landmarks. */

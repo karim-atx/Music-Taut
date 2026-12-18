@@ -6,9 +6,9 @@
  * - live (fake camera): one person, so the tracker follows 2 hands.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 import { OPEN_HAND, placed, recording } from '../helpers/synthetic';
 import type { LandmarkFrame } from '../../src/tracking/types';
+import { fixtureText } from '../helpers/fixtures';
 
 type S = {
   trackerReady: boolean;
@@ -28,7 +28,7 @@ async function replay(page: Page, name: string, json: string): Promise<void> {
 }
 
 test('pointing: the pick dot shows on the fingertip and no pinch is made (flick-fast.json)', async ({ page }) => {
-  await replay(page, 'flick-fast.json', readFileSync('tests/fixtures/recordings/flick-fast.json', 'utf8'));
+  await replay(page, 'flick-fast.json', fixtureText('recordings/flick-fast'));
   await expect.poll(async () => (await state(page)).pinchFeedback.pickDotsSeen, { timeout: 8000 }).toBeGreaterThan(5);
   // Play a while longer: still no pinch at all.
   await page.waitForTimeout(1500);

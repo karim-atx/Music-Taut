@@ -7,20 +7,17 @@
  *   npm run parity
  *   PARITY_FILES=~/Downloads/taut-decision-log-….json npm run parity
  */
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { it } from 'vitest';
 import { compareDecisions, parityReport, replayDecisions } from '../src/dev/decisionLog';
-import { parseRecording } from '../src/dev/recordingFormat';
+import { fixtureFiles, loadRecordingFile } from '../tests/helpers/fixtures';
 
 it('live vs replay parity', () => {
-  const dir = new URL('../tests/fixtures/decision-log/', import.meta.url).pathname;
-  const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => join(dir, f)) : [];
+  const files = fixtureFiles('decision-log');
   for (const f of (process.env.PARITY_FILES ?? '').split(',').filter(Boolean)) files.push(f.replace(/^~/, homedir()));
   const lines: string[] = [];
   for (const file of files) {
-    const rec = parseRecording(JSON.parse(readFileSync(file, 'utf8')));
+    const rec = loadRecordingFile(file);
     if (!rec.decisionLog) {
       lines.push(`${file}: no decision log`);
       continue;

@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseRecording } from '../../src/dev/recordingFormat';
 import { BONES, FrameChecker, boneLengths, palmLengthPx, suspectBones } from '../../src/tracking/frameCheck';
 import { LM, type HandFrame } from '../../src/tracking/types';
+import { loadFixture } from '../helpers/fixtures';
 
 const load = (name: string) =>
-  parseRecording(JSON.parse(readFileSync(new URL(`../fixtures/recordings/${name}.json`, import.meta.url), 'utf8')));
+  loadFixture(`recordings/${name}`);
 const hand: HandFrame = load('stretch').frames.find((f) => f.hands.length === 2)!.hands[0]!;
 const size = { width: 1280, height: 720 };
 const checker = () => new FrameChecker(() => size);

@@ -28,14 +28,16 @@ export const TRACKING = {
    * - but on the jitter tests' measure (still moments in the short clips,
    *   tests/unit/jitter.test.ts) beta 20 and up let pinch-hold noise through,
    *   worse than unsmoothed in some clips.
-   * The drawing predictor already makes up for the lag, so the choice is
-   * the lowest jitter: min cutoff 0.3 Hz (was 0.5), beta 12. Less jitter on
+   * Round 2b (the default, profiles.ts `new`): min cutoff 1.5 Hz, beta 5, and
+   * no drawing predictor: the predictor made a still hand look jittery, and
+   * 0.3/12 lagged (npm run audit:display). Round 1.5 had: min cutoff 0.3 Hz
+   * (was 0.5), beta 12. Less jitter on
    * both measures (clips 26.96 vs 28.75 mm in total; pinch tests laptop 0.38
    * vs 0.43, phone 0.67 vs 0.74) for about the same lag (+2%). The same on
    * both devices.
    */
   oneEuro: {
-    image: { minCutoff: 0.3, beta: 12, dCutoff: 1 } as OneEuroParams,
+    image: { minCutoff: 1.5, beta: 5, dCutoff: 1 } as OneEuroParams,
     world: { minCutoff: 0.5, beta: 12, dCutoff: 1 } as OneEuroParams,
   },
   /**
@@ -239,21 +241,23 @@ export const TRACKING = {
    *   the tracker keeps following the hand from its previous-frame region,
    *   without the palm detector. The palm detector is weak on the back of the
    *   hand, so once a hand is found it should not be dropped just because
-   *   presence dips while the hand turns over: lowered from 0.5 to 0.3.
+   *   presence dips while the hand turns over: Round 1.5 lowered it to 0.3.
+   *   Round 2b default: MediaPipe's 0.5 for all three (live, the lowered
+   *   values felt less smooth; profiles.ts `tuned` keeps 0.35 / 0.3).
    *   Broken landmarks that this lets through are caught by the bad-frame
    *   check (frameCheck.ts).
    * - Tracking (how much a hand's box must overlap last frame's) stays 0.5.
    */
   confidence: {
-    minHandDetectionConfidence: 0.35 as number,
-    minHandPresenceConfidence: 0.3 as number,
+    minHandDetectionConfidence: 0.5 as number,
+    minHandPresenceConfidence: 0.5 as number,
     minTrackingConfidence: 0.5 as number,
   },
 
   /**
    * Tracking mechanisms, each one switchable (Round 2 ablation; presets in
    * profiles.ts, chosen with ?config= and changed one by one with ?mech= in
-   * dev). The values here are the tuned configuration (the app's default);
+   * dev). The values here are the `new` configuration (the app's default);
    * applyProfile() overwrites them.
    */
   features: {
@@ -266,11 +270,11 @@ export const TRACKING = {
     /** Bad-frame rejection (frameCheck.ts), with its motion-blur and turning allowances. */
     rejection: false as boolean,
     /** A hand lost while moving fast coasts for `coasting.fastMs`. */
-    fastCoast: false as boolean,
+    fastCoast: true as boolean,
     /** Rotation-stable matching size (stableSize). Off: the box size. */
     stableSize: false as boolean,
     /** Time with no result at all does not count against a hand's coasting window. */
-    stalls: true as boolean,
+    stalls: false as boolean,
     /** Duplicate detections of one hand are dropped (isDuplicate, `matching.dupWristSizes`). */
     duplicates: true as boolean,
     /** A lost hand never takes a detection that a tracked hand is nearer to. */
@@ -284,9 +288,9 @@ export const TRACKING = {
      * (within `returnMs` and `returnSizes` hand sizes) is shown at once: phantoms
      * appear where no hand was, a flickering real hand comes back where it was.
      */
-    confirmFrames: 3,
+    confirmFrames: 1,
     /** A new hand must be plausible (`plausible`): its size, and near a hand of the pose when the pose sees the person. */
-    plausibility: true as boolean,
+    plausibility: false as boolean,
   },
 
   /** Plausibility of a new hand (features.plausibility). */
