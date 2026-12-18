@@ -65,8 +65,13 @@
       <h2 id="pt-title" aria-live="polite"></h2>
       <p id="pt-detail" class="pt-detail"></p>
       <p class="pt-timer"><span id="pt-seconds">0</span></p>
+      <p id="pt-feedback" class="pt-feedback" aria-live="polite" hidden></p>
       <progress id="pt-progress" max="1" value="0" aria-label="Time left in this step"></progress>
-      <button id="pt-stop" type="button">Stop test</button>
+      <div class="pt-buttons">
+        <button id="pt-retry" type="button" aria-label="Retry: clear the strings and try this task again" hidden>Retry</button>
+        <button id="pt-skip" type="button" aria-label="Skip this task" hidden>Skip</button>
+        <button id="pt-stop" type="button">Stop test</button>
+      </div>
     </section>
 
     <section id="calibrate" class="pinch-test" aria-label="Pinch calibration" hidden>
@@ -87,7 +92,7 @@
     </div>
 
     <nav id="hud" class="hud" aria-label="Playing controls" hidden>
-      <button id="palette-button" type="button" aria-pressed="false" aria-label="Instrument picker" title="Choose the instrument from a palette instead of by finger pairs">Picker</button>
+      <button id="finger-mode-button" type="button" aria-pressed="false" title="Off: choose the instrument on the palette, then pinch index fingers. On: the fingers you pinch choose it.">Advanced: choose instrument by finger</button>
       <button id="switch-button" type="button" hidden>Switch player</button>
       <output id="string-count" class="count" aria-label="Strings">0/6</output>
       <button id="clear-button" type="button" disabled>Clear all</button>
@@ -114,10 +119,12 @@
       </div>
       <div class="row dev-options">
         <label><input id="decision-log-toggle" type="checkbox" /> Log decisions</label>
+        <label><input id="source-colour-toggle" type="checkbox" /> Colour hands by source</label>
+        <label><input id="raw-only-toggle" type="checkbox" /> Raw MediaPipe only</label>
         <label for="choice-select">Instrument choice</label>
         <select id="choice-select">
-          <option value="fingers" selected>Finger pairs</option>
-          <option value="picker">Instrument picker</option>
+          <option value="picker" selected>Instrument picker</option>
+          <option value="fingers">Finger pairs</option>
         </select>
       </div>
       <div class="row dev-options">

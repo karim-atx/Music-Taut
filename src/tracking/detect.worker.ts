@@ -43,6 +43,8 @@ let refindLoading: Promise<void> | null = null;
 let refindFailed = false;
 const refind = new RefindPlanner();
 let refindCanvas: OffscreenCanvas | null = null;
+/** Which crop searches run (sent at init from TRACKING.features; profiles.ts). */
+let crops = { refind: true, seeds: true, zoom: true };
 /** The latest pose result from the pose worker, used once by the zoom planner. */
 let freshPoses: PoseFrame[] | null = null;
 
@@ -96,14 +98,15 @@ scope.onmessage = async (e: MessageEvent<ToWorker>) => {
   if (msg.type === 'init') {
     forceZoom = msg.forceZoom ?? false;
     cpuOnly = msg.cpuOnly ?? false;
+    if (msg.crops) crops = msg.crops;
     try {
       const t0 = performance.now();
-      const made = await createLandmarker(true, msg.maxHands, undefined, cpuOnly);
+      const made = await createLandmarker(true, msg.maxHands, msg.confidence, cpuOnly);
       landmarker = made.landmarker;
       const loadMs = performance.now() - t0;
       const warmupMs = warmUp(landmarker, nextTs(0));
       post({ type: 'ready', delegate: made.delegate, loadMs, warmupMs });
-      loadRefind();
+      if (crops.refind || crops.seeds) loadRefind();
     } catch (err) {
       post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
     }
@@ -117,6 +120,8 @@ scope.onmessage = async (e: MessageEvent<ToWorker>) => {
       const aspect = width / height;
       const t0 = performance.now();
       if (forceZoom && !planner.rect) planner.rect = squareRect(0.5, 0.5, 0.4, aspect);
+      // Without the zoom crop (crops.zoom off) the full frame always runs and no crop is planned.
+      if (!crops.zoom) planner.rect = null;
       const runFull = planner.runFull;
       const full: HandFrame[] | null = runFull ? toHandFrames(landmarker.detectForVideo(image, nextTs(msg.timestampMs))) : null;
       // Far-away hands: the zoomed-in crop.
@@ -134,9 +139,9 @@ scope.onmessage = async (e: MessageEvent<ToWorker>) => {
       // Lost hands: search where they should be (not while the far-hands zoom runs; it has its own crop).
       let refindInfo: { crops: number; found: number; ms: number } | undefined;
       if (!rect && full !== null) {
-        const rects = refind.plan(msg.timestampMs, full, aspect);
+        const rects = crops.refind ? refind.plan(msg.timestampMs, full, aspect) : [];
         // A hand the pose shows but nobody has found (fresh pose results only).
-        const seeds = refind.seeds(freshPoses, full, rects, aspect, REFIND.maxCrops - rects.length);
+        const seeds = crops.seeds ? refind.seeds(freshPoses, full, rects, aspect, REFIND.maxCrops - rects.length) : [];
         if ((rects.length || seeds.length) && refindLm) {
           const r0 = performance.now();
           const found: HandFrame[] = [];

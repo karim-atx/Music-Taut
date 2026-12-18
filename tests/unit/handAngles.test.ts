@@ -4,13 +4,18 @@
  * (frameCheck.ts) on synthetic hands that turn, tilt, cross, overlap, slide
  * out of the image or are found twice.
  */
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { HandPersistence, handSizePx, isDuplicate, type PersistenceEvent, type TrackedHand } from '../../src/tracking/coasting';
 import { TRACKING } from '../../src/tracking/config';
 import { BONES, FrameChecker, KNUCKLE_BONES, boneLengths, palmDepth, palmLengthPx, palmScalePx, suspectBones, suspectBonesTurned } from '../../src/tracking/frameCheck';
 import { LM, type HandFrame, type Point3 } from '../../src/tracking/types';
 import { loadPinchTest } from '../helpers/pinchReport';
 import { OPEN_HAND, otherHand, placed, rotated } from '../helpers/synthetic';
+import { useProfile } from '../helpers/profile';
+
+// These tests are about Round 1.5 mechanisms that the tuned configuration leaves off (bad-frame rules, longer and
+// motion-aware coasting, matching extras, the hidden-finger hold): they run with the Round 1.5 settings.
+useProfile('current');
 
 const SIZE = { width: 640, height: 480 };
 const ASPECT = SIZE.width / SIZE.height;
@@ -311,32 +316,34 @@ describe('two hands crossing and overlapping', () => {
     expect(isDuplicate(b, a, SIZE.width, SIZE.height)).toBe(false);
   });
 
-  it('label tie-break (off by default, PLAN.md; when switched on): a lost hand does not take a detection with a confidently opposite label beyond the usual radius', () => {
-    const m = TRACKING.matching;
-    const saved = { labelVoteMin: m.labelVoteMin, labelPenalty: m.labelPenalty };
-    m.labelVoteMin = 2.5;
-    m.labelPenalty = 0.75;
-    onTestFinished(() => {
-      Object.assign(m, saved);
-    });
-    const hp = persistence();
-    const size = handSizePx(A, SIZE.width, SIZE.height);
-    let t = 0;
-    let id = 0;
-    // A moves right fast (2 hand sizes per second) for 8 frames, building a confident "Right" vote.
-    for (let i = 0; i < 8; i++, t += DT) id = hp.update([shiftedBy(placed(A, 0.3, 0.7), (2 * size * (t / 1000)) / SIZE.width)], t)[0]!.id;
-    // Lost for one frame; found again two frames after it was last seen, 1.75 hand sizes on from there: beyond the
-    // usual radius (1.5), within the one grown by its speed. With the same label it is the same hand.
-    const ahead = (2 * size * ((t - DT) / 1000) + 1.75 * size) / SIZE.width;
-    const probe = (label: 'Left' | 'Right') => {
+  it('the left/right label breaks a tie only where position cannot tell (features.labelTiebreak)', () => {
+    TRACKING.features.labelTiebreak = true;
+    // Two hands 0.2 of the image apart for 8 frames: each builds a confident label vote.
+    const build = () => {
       const p = persistence();
-      let tt = 0;
-      for (let i = 0; i < 8; i++, tt += DT) p.update([shiftedBy(placed(A, 0.3, 0.7), (2 * size * (tt / 1000)) / SIZE.width)], tt);
-      p.update([], tt);
-      return p.update([withLabel(shiftedBy(placed(A, 0.3, 0.7), ahead), label)], tt + DT).find((h) => h.status === 'tracked')!.id;
+      let t = 0;
+      let idR = 0;
+      let idL = 0;
+      for (let i = 0; i < 8; i++, t += DT) {
+        const out = p.update([withLabel(placed(A, 0.4, 0.7), 'Right'), withLabel(placed(A, 0.6, 0.7), 'Left')], t);
+        idR = out.find((h) => h.hand.handedness.label === 'Right')!.id;
+        idL = out.find((h) => h.hand.handedness.label === 'Left')!.id;
+      }
+      return { p, t, idR, idL };
     };
-    expect(probe('Right')).toBe(id);
-    expect(probe('Left')).not.toBe(id);
+    const after = (x: number, label: 'Left' | 'Right') => {
+      const b = build();
+      const id = b.p.update([withLabel(placed(A, x, 0.7), label)], b.t).find((h) => h.status === 'tracked')!.id;
+      return { ...b, id };
+    };
+    // One detection halfway between them (as near to both): its label decides.
+    const l = after(0.5, 'Left');
+    expect(l.id).toBe(l.idL);
+    const r = after(0.5, 'Right');
+    expect(r.id).toBe(r.idR);
+    // Right on one hand: position decides, whatever the label says.
+    const near = after(0.41, 'Left');
+    expect(near.id).toBe(near.idR);
   });
 
   it('a lost hand does not take a detection right next to another hand (a stray copy of that hand)', () => {

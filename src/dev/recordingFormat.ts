@@ -7,6 +7,7 @@ import type { FrameLoop } from './loopStats';
 import { LANDMARKS_PER_HAND, type FrameLabel, type HandFrame, type LandmarkFrame, type Point3, type PoseFrame, type SourceInfo } from '../tracking/types';
 import type { PinchTestInfo } from './pinchTest';
 import type { DecisionLogInfo, FrameDecision } from './decisionLog';
+import type { GuidedOutcome, GuidedPlayInfo, GuidedTaskResult } from './guidedSession';
 import { INSTRUMENTS, type InstrumentId } from '../model/instruments';
 
 export const RECORDING_FORMAT = 'taut-landmarks';
@@ -25,6 +26,8 @@ export interface LandmarkRecording {
   pinchTest?: PinchTestInfo;
   /** Recorded with the decision log on (dev/decisionLog.ts): settings, player actions and "Wrong instrument?" labels. Frames carry a `decision` too. */
   decisionLog?: DecisionLogInfo;
+  /** Guided play (version 2, tasks that wait for the player): the mode, and per task the outcome, tries and instruments made. Older Guided play files have only `pinchTest`. */
+  guidedPlay?: GuidedPlayInfo;
 }
 
 /** e.g. taut-recording-2026-12-17-0215.json (local time). */
@@ -125,6 +128,22 @@ function parseLabel(v: unknown): FrameLabel | null {
   return out;
 }
 
+const OUTCOMES: readonly GuidedOutcome[] = ['success', 'skipped', 'timeout'];
+
+function parseGuidedPlay(v: unknown): GuidedPlayInfo | null {
+  const g = v as Partial<GuidedPlayInfo> | null;
+  if (!g || typeof g !== 'object' || g.version !== 2 || (g.mode !== 'fingers' && g.mode !== 'picker') || !isNum(g.seed) || !isNum(g.taskMs) || !Array.isArray(g.tasks)) return null;
+  const tasks = g.tasks.flatMap((x): GuidedTaskResult[] => {
+    const t = x as Partial<GuidedTaskResult> | null;
+    if (!t || !isNum(t.task) || !isNum(t.step) || !INSTRUMENT_IDS.includes(t.instrument as string)) return [];
+    if (t.orientation !== 'palm' && t.orientation !== 'side' && t.orientation !== 'back') return [];
+    if (!OUTCOMES.includes(t.outcome as GuidedOutcome) || !isNum(t.tries) || !isNum(t.wrongTries) || !isNum(t.noStringTries) || !isNum(t.timeMs) || !Array.isArray(t.made)) return [];
+    const made = t.made.filter((m): m is InstrumentId => typeof m === 'string' && INSTRUMENT_IDS.includes(m));
+    return [{ task: t.task, step: t.step, instrument: t.instrument!, orientation: t.orientation, outcome: t.outcome!, tries: t.tries, wrongTries: t.wrongTries, noStringTries: t.noStringTries, made, timeMs: t.timeMs }];
+  });
+  return { version: 2, mode: g.mode, seed: g.seed, taskMs: g.taskMs, tasks };
+}
+
 /** Checks a parsed JSON value and returns a typed recording, or throws RecordingError. */
 export function parseRecording(json: unknown): LandmarkRecording {
   const r = json as Record<string, unknown> | null;
@@ -202,6 +221,8 @@ export function parseRecording(json: unknown): LandmarkRecording {
       wrongInstrument: Array.isArray(dl.wrongInstrument) ? dl.wrongInstrument.filter((w) => w && isNum(w.t) && isNum(w.stringId)) : [],
     };
   }
+  const gp = parseGuidedPlay(r.guidedPlay);
+  if (gp) out.guidedPlay = gp;
   return out;
 }
 

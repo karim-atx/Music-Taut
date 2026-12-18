@@ -41,6 +41,7 @@ import { decisionOf } from './dev/decisionLog';
 import { LoopStats, formatLoop, type FrameLoop } from './dev/loopStats';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
+import { loadFingerMode, saveFingerMode } from './ui/choiceStore';
 import { baseThresholds } from './gestures/pinch';
 import { SideOnHint } from './gestures/sideHint';
 import {
@@ -65,8 +66,16 @@ import {
 import { coverTransform, type HandFrame, type SourceInfo, type ViewTransform } from './tracking';
 import { LM } from './tracking/types';
 import type { Tracker } from './tracking/handLandmarker';
+import { applyProfile, profileFromParams } from './tracking/profiles';
 
 const devMode = import.meta.env.DEV || new URLSearchParams(location.search).has('dev');
+/**
+ * Tracking configuration (tracking/profiles.ts): `?config=baseline|current|tuned`
+ * (default tuned) and `?mech=+name,-name` to switch single mechanisms, for
+ * comparing them live. Applied before anything else reads the settings.
+ */
+const trackingProfile = profileFromParams(new URLSearchParams(location.search));
+applyProfile(trackingProfile.profile);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function $<T extends HTMLElement>(id: string): T {
@@ -117,11 +126,14 @@ const guidedPlayButton = $<HTMLButtonElement>('guided-play-button');
 const qualityButton = $<HTMLButtonElement>('quality-button');
 const anglesButton = $<HTMLButtonElement>('angles-button');
 const decisionLogToggle = $<HTMLInputElement>('decision-log-toggle');
+/** Debug view (?dev=1): colour each drawn hand by where it came from; or draw MediaPipe's raw output only. */
+const sourceColourToggle = $<HTMLInputElement>('source-colour-toggle');
+const rawOnlyToggle = $<HTMLInputElement>('raw-only-toggle');
 const choiceSelect = $<HTMLSelectElement>('choice-select');
 const intendedSelect = $<HTMLSelectElement>('intended-select');
 const wrongInstrumentButton = $<HTMLButtonElement>('wrong-instrument-button');
 const paletteEl = $<HTMLElement>('palette');
-const paletteButton = $<HTMLButtonElement>('palette-button');
+const fingerModeButton = $<HTMLButtonElement>('finger-mode-button');
 const paletteChips = [...paletteEl.querySelectorAll<HTMLButtonElement>('button[data-instrument]')];
 /** Buttons that start a recording; enabled while live (and, for re-logging a replay, while replaying). */
 const testButtons = [pinchTestButton, anglesButton, pinchTest2Button, guidedPlayButton, qualityButton];
@@ -209,7 +221,7 @@ trackerReady.catch(() => {
  * gestures and plucks use the detections. `?predict=0` turns it off (A/B).
  */
 const predictor = new RenderPredictor();
-const predictDrawing = new URLSearchParams(location.search).get('predict') !== '0';
+const predictDrawing = trackingProfile.profile.predict && new URLSearchParams(location.search).get('predict') !== '0';
 
 function drawnHands(t: number): ShownHand[] {
   const shown = persistence.view(t);
@@ -319,6 +331,8 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
     } else if (e.type === 'created') {
       lastCreated = { id: e.string.id, instrument: e.string.instrument, fingers: [...e.string.fingers] };
       updateWrongButton();
+      // Guided play waits for the string it asked for.
+      pinchTest.stringMade(e.string.instrument, nowMs);
     } else if (e.type === 'instrument') {
       showToast(`Changed to ${instrument(e.string.instrument).name}`);
       vibrationFor(e.string).excite(nowMs, 0.25, 0.5);
@@ -453,6 +467,8 @@ function draw(now: number): void {
   state.coasting = shown.filter((h) => h.status === 'coasting').length;
   const playHands = new Map((state.play?.hands ?? []).map((h) => [h.id, h]));
   const othersVisible = engine.persons.filter((p) => p.handIds.length > 0).length > 1;
+  const bySource = devMode && sourceColourToggle.checked;
+  const rawOnly = devMode && rawOnlyToggle.checked;
   const overlay: OverlayHand[] = shown.map((h) => {
     const ph = playHands.get(h.id);
     const mix = engine.colourAt(h.id, pt(now));
@@ -465,9 +481,19 @@ function draw(now: number): void {
       pinch: ph?.pinch.finger ? `${ph.pinch.finger.toUpperCase()} PINCH` : null,
       pinchTips: pinchTips(ph?.pinch.finger ?? null),
     };
+    if (bySource) {
+      const ahead = h.status === 'tracked' && predictDrawing ? (predictor.aheadMs(h.id, pt(now)) ?? 0) : 0;
+      const src: HandOrigin = h.status === 'coasting' ? 'coasting' : ahead >= PREDICTED_MS ? 'predicted' : (h.raw.source ?? 'full');
+      item.colour = item.palmColour = sourceColour(src);
+      item.note = `${src}${src === 'predicted' ? ` +${Math.round(ahead)} ms` : ''} · age ${h.age}`;
+    }
     return item;
   });
-  const boxes = drawHandOverlay(ctx, overlay, view, theme, dpr);
+  // Raw only: what MediaPipe returned for the newest frame, as it came (no smoothing, coasting or prediction).
+  const raw: OverlayHand[] = rawOnly
+    ? state.hands.map((h) => ({ hand: h, opacity: 1, colour: sourceColour(h.source ?? 'full'), palmColour: sourceColour(h.source ?? 'full'), note: `raw ${h.source ?? 'full'}` }))
+    : [];
+  const boxes = rawOnly ? (drawHandOverlay(ctx, raw, view, theme, dpr), []) : drawHandOverlay(ctx, overlay, view, theme, dpr);
 
   // Tags: instrument names near pinching hands, "Main player" when others are visible.
   shown.forEach((h, i) => {
@@ -485,12 +511,12 @@ function draw(now: number): void {
     }
   });
 
-  drawPinchFeedback(shown, playHands, overlay, view, dpr, now);
+  if (!rawOnly) drawPinchFeedback(shown, playHands, overlay, view, dpr, now);
   // Pointing: a glowing pick dot on the index fingertip, ready to pluck.
   const dots: PickDot[] = [];
   shown.forEach((h, i) => {
     const ph = playHands.get(h.id);
-    if (ph?.pinch.pointing && !overlay[i]!.other) dots.push({ ...toCanvasPt(h.hand.landmarks[LM.INDEX_TIP]!, view), alpha: h.opacity });
+    if (ph?.pinch.pointing && !overlay[i]!.other && !rawOnly) dots.push({ ...toCanvasPt(h.hand.landmarks[LM.INDEX_TIP]!, view), alpha: h.opacity });
   });
   feedback.pickDots = dots.length;
   if (dots.length) feedback.pickDotsSeen++;
@@ -515,6 +541,28 @@ const lastSerial = new Map<number, number>();
 const pulses = new Map<number, PinchPulse & { t0: number }>();
 
 type ShownHand = ReturnType<typeof persistence.view>[number];
+
+/** Where a drawn hand came from, for the debug view. */
+type HandOrigin = 'full' | 'refind' | 'seed' | 'zoom' | 'coasting' | 'predicted';
+/** A tracked hand drawn at least this far (ms) past its newest detection counts as "predicted" in the debug view. */
+const PREDICTED_MS = 50;
+/** Debug colours (brand instrument colours, reused): full frame cyan, re-find pink, pose seed orange, zoom violet, coasting grey, predicted yellow. */
+function sourceColour(src: HandOrigin): string {
+  switch (src) {
+    case 'full':
+      return theme.instrument.harp;
+    case 'refind':
+      return theme.instrument.violin;
+    case 'seed':
+      return theme.instrument.sitar;
+    case 'zoom':
+      return theme.instrument.oud;
+    case 'coasting':
+      return theme.muted;
+    case 'predicted':
+      return theme.instrument.guitar;
+  }
+}
 type PlayHand = EngineOutput['hands'][number];
 const fingerColour = (f: Finger) => theme.instrument[instrumentForSingleFinger(f)];
 
@@ -695,27 +743,45 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
   if (st.selected !== null) cycleString(st.selected, now);
 }
 
+/**
+ * How the player chooses the instrument (PLAN.md, Instrument picker): the
+ * picker by default (its chosen instrument for every string, made with an
+ * index-finger pinch on both hands), or finger pairs under "Advanced: choose
+ * instrument by finger", remembered on this device. A replay plays in its
+ * own logged mode; live play goes back to this choice.
+ */
+const choice = { fingers: loadFingerMode(), picked: 'guitar' as InstrumentId };
+
 /** Shows the palette and its chosen chip as the board has them (also after a replayed picker action). */
 function syncPickerUi(): void {
   const picked = engine.board.picker;
-  paletteEl.hidden = picked === null;
-  paletteButton.setAttribute('aria-pressed', String(picked !== null));
+  paletteEl.hidden = picked === null || hud.hidden;
+  fingerModeButton.setAttribute('aria-pressed', String(picked === null));
   choiceSelect.value = picked ? 'picker' : 'fingers';
   if (picked) for (const b of paletteChips) b.setAttribute('aria-pressed', String(b.dataset.instrument === picked));
 }
 
-/** The instrument picker: on (palette shown, its instrument for every string) or off (finger pairs). */
-function setPickerMode(on: boolean): void {
-  const chosen = paletteChips.find((b) => b.getAttribute('aria-pressed') === 'true')?.dataset.instrument as InstrumentId | undefined;
-  doAction({ type: 'picker', instrument: on ? (chosen ?? 'guitar') : null });
+/** Puts the player's own choice on the board (at start, entering live play, and before a replay). */
+function applyChoice(now = performance.now()): void {
+  const want = choice.fingers ? null : choice.picked;
+  if (engine.board.picker !== want) doAction({ type: 'picker', instrument: want }, now);
+  else syncPickerUi();
+}
+
+/** "Advanced: choose instrument by finger": on (finger pairs) or off (the instrument picker). Remembered. */
+function setFingerMode(on: boolean): void {
+  choice.fingers = on;
+  saveFingerMode(on);
+  applyChoice();
 }
 
 function choosePicked(id: InstrumentId, now = performance.now()): void {
+  choice.picked = id;
   if (engine.board.picker !== id) doAction({ type: 'picker', instrument: id }, now);
 }
 
-paletteButton.addEventListener('click', () => setPickerMode(engine.board.picker === null));
-choiceSelect.addEventListener('change', () => setPickerMode(choiceSelect.value === 'picker'));
+fingerModeButton.addEventListener('click', () => setFingerMode(engine.board.picker !== null));
+choiceSelect.addEventListener('change', () => setFingerMode(choiceSelect.value === 'fingers'));
 for (const b of paletteChips) {
   b.addEventListener('click', () => {
     ensureAudio();
@@ -787,6 +853,7 @@ function updateDebug(now: number): void {
     if (s.thread) info.thread = s.thread;
   }
   info.people = engine.persons.filter((p) => p.handIds.length > 0).length;
+  if (trackingProfile.name !== 'tuned' || trackingProfile.changed.length) info.config = [trackingProfile.name, ...trackingProfile.changed].join(' ');
   const orients = (state.play?.hands ?? []).map((h, i) => `${String.fromCharCode(65 + i)} ${h.pinch.orientation} ${h.pinch.facing >= 0 ? '+' : ''}${h.pinch.facing.toFixed(2)}`);
   if (orients.length && devMode) info.orient = orients.join(' ');
   // Each hand's size as a share of the frame (how far it is), and whether the far-away zoom is on.
@@ -953,6 +1020,8 @@ function enterLive(): void {
   adaptive = new AdaptiveResolution();
   startCard.hidden = true;
   hud.hidden = false;
+  // Live play is in the player's own instrument choice (a replay may have left its logged one).
+  applyChoice();
   lookingEl.hidden = state.foundHand;
   recordButton.disabled = false;
   for (const b of testButtons) b.disabled = false;
@@ -1070,6 +1139,9 @@ const pinchTest = new PinchTestRunner(
     seconds: $('pt-seconds'),
     progress: $<HTMLProgressElement>('pt-progress'),
     stop: $<HTMLButtonElement>('pt-stop'),
+    feedback: $('pt-feedback'),
+    retry: $<HTMLButtonElement>('pt-retry'),
+    skip: $<HTMLButtonElement>('pt-skip'),
   },
   recorder,
   (message) => {
@@ -1077,6 +1149,11 @@ const pinchTest = new PinchTestRunner(
     for (const b of testButtons) b.disabled = state.mode !== 'live';
     recordButton.disabled = state.mode !== 'live';
     updateWrongButton();
+  },
+  // Guided play clears the strings at each task and on Retry.
+  (now) => {
+    audio?.stop(150);
+    doAction({ type: 'clear' }, now);
   },
 );
 
@@ -1102,6 +1179,9 @@ const calibration = new CalibrationRunner(
   },
 );
 pipeline.act({ type: 'calibration', calibration: loadCalibration() }, 0);
+// The instrument picker by default; finger pairs if the player chose them ("Advanced: choose instrument by finger").
+pipeline.act({ type: 'picker', instrument: choice.fingers ? null : choice.picked }, 0);
+syncPickerUi();
 resetCalibrationButton.disabled = loadCalibration() === null;
 
 function startCalibration(): void {
@@ -1196,6 +1276,8 @@ loadInput.addEventListener('change', async () => {
     startCard.hidden = true;
     lookingEl.hidden = true;
     hud.hidden = false;
+    // A plain recording replays in the player's choice; a decision log in its own logged one (from its first frame).
+    applyChoice();
     recordButton.disabled = !decisionLogToggle.checked;
     for (const b of testButtons) b.disabled = true;
     stopReplayButton.hidden = false;
@@ -1217,6 +1299,7 @@ stopReplayButton.addEventListener('click', () => {
     resetHands();
     startCard.hidden = false;
     hud.hidden = true;
+    syncPickerUi();
   }
 });
 
@@ -1239,6 +1322,7 @@ if (devMode) {
         rejected: persistence.rejectedFrames,
         loop: { ...loopStats.summary(performance.now()), ...loopStats.totals, watchingLongTasks: loopStats.watchingLongTasks },
         predictDrawing,
+        trackingConfig: { name: trackingProfile.name, changed: trackingProfile.changed, features: { ...TRACKING.features }, confidence: { ...TRACKING.confidence } },
         camera: cameraInfo,
         lostFast: persistence.lostFast,
         recoveredFast: persistence.recoveredFast,

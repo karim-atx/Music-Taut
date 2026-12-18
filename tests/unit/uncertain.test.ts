@@ -15,6 +15,11 @@ import { HandPersistence } from '../../src/tracking/coasting';
 import { LandmarkConsistency, knucklesInOrder, landmarksOutside, tipsOutside } from '../../src/tracking/frameCheck';
 import { LM, type HandFrame } from '../../src/tracking/types';
 import { OPEN_HAND, loadRecording, pinching, placed, pointingHand, rotated } from '../helpers/synthetic';
+import { useProfile } from '../helpers/profile';
+
+// These tests are about Round 1.5 mechanisms that the tuned configuration leaves off (bad-frame rules, longer and
+// motion-aware coasting, matching extras, the hidden-finger hold): they run with the Round 1.5 settings.
+useProfile('current');
 
 const ASPECT = 4 / 3;
 const U = GESTURES.pinch.uncertain;

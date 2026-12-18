@@ -46,3 +46,31 @@ describe('guided play evaluation and the per-stage breakdown', () => {
     expect(text).toContain('causes of 2 wrong or missing strings: hand lost 1, landmarks 1, classifier 0, temporal 0, string 0');
   });
 });
+
+describe('guided play version 2: tries per view and mode', () => {
+  it('first try, average tries, skipped and wrong-instrument tries; null for older files', async () => {
+    const { guidedTries, guidedTriesReport } = await import('../helpers/guidedEval');
+    const base = { step: 0, noStringTries: 0, timeMs: 1000 };
+    const rec: LandmarkRecording = {
+      ...recording([{ t: 0, hands: [] }]),
+      guidedPlay: {
+        version: 2,
+        mode: 'picker',
+        seed: 1,
+        taskMs: 16000,
+        tasks: [
+          { ...base, task: 0, instrument: 'guitar', orientation: 'palm', outcome: 'success', tries: 1, wrongTries: 0, made: ['guitar'] },
+          { ...base, task: 1, instrument: 'violin', orientation: 'palm', outcome: 'success', tries: 3, wrongTries: 2, made: ['harp', 'oud', 'violin'] },
+          { ...base, task: 2, instrument: 'harp', orientation: 'side', outcome: 'skipped', tries: 1, wrongTries: 1, made: ['guitar'] },
+          { ...base, task: 3, instrument: 'oud', orientation: 'side', outcome: 'timeout', tries: 0, wrongTries: 0, made: [] },
+        ],
+      },
+    };
+    const rows = guidedTries([rec])!;
+    expect(rows.find((r) => r.group === 'picker palm')).toEqual({ group: 'picker palm', tasks: 2, firstTry: 0.5, avgTries: 2, skipped: 0, wrongTries: 2 });
+    expect(rows.find((r) => r.group === 'picker side')).toMatchObject({ tasks: 2, firstTry: 0, skipped: 1, wrongTries: 1 });
+    expect(rows.find((r) => r.group === 'picker all')).toMatchObject({ tasks: 4, firstTry: 0.25, avgTries: 1.25, skipped: 0.5, wrongTries: 3 });
+    expect(guidedTriesReport('x', rows)).toContain('picker all     25% /  1.3 /  50% /   3 (4 tasks)');
+    expect(guidedTries([recording([{ t: 0, hands: [] }])])).toBeNull();
+  });
+});

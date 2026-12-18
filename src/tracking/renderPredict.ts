@@ -129,6 +129,12 @@ export class RenderPredictor {
     return { ...hand, landmarks: out };
   }
 
+  /** How far past hand `id`'s newest detection `now` is, in ms (null if unknown): the debug view's "predicted". */
+  aheadMs(id: number, now: number): number | null {
+    const tr = this.tracks.get(id);
+    return tr ? Math.max(0, now - tr.t) : null;
+  }
+
   /** Decayed travel time for `dt` ms past a detection (capped at maxAheadMs ahead). */
   private travel(dt: number): number {
     const ahead = Math.max(0, Math.min(this.cfg.maxAheadMs, dt));

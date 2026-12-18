@@ -237,3 +237,48 @@ export function guidedReport(title: string, r: GuidedResult): string {
   }
   return lines.join('\n');
 }
+
+/**
+ * Guided play version 2 (tasks that wait for the player, with Retry and
+ * Skip): per view and mode, the share of tasks made on the first try, the
+ * average tries per task, the share skipped (by Skip or the time limit) and
+ * the wrong-instrument tries. From the results saved with the recording;
+ * older files (fixed-time cards, no `guidedPlay`) give null: use
+ * `evaluateGuided` and `guidedReport` for them.
+ */
+export interface TriesRow {
+  group: string;
+  tasks: number;
+  firstTry: number;
+  avgTries: number;
+  skipped: number;
+  wrongTries: number;
+}
+
+export function guidedTries(recs: readonly LandmarkRecording[]): TriesRow[] | null {
+  const all = recs.flatMap((r) => (r.guidedPlay ? r.guidedPlay.tasks.map((t) => ({ ...t, mode: r.guidedPlay!.mode })) : []));
+  if (!all.length) return null;
+  const rows: TriesRow[] = [];
+  const modes = [...new Set(all.map((t) => t.mode))];
+  for (const mode of modes)
+    for (const view of ['palm', 'side', 'back', 'all'] as const) {
+      const ts = all.filter((t) => t.mode === mode && (view === 'all' || t.orientation === view));
+      if (!ts.length) continue;
+      rows.push({
+        group: `${mode} ${view}`,
+        tasks: ts.length,
+        firstTry: ts.filter((t) => t.outcome === 'success' && t.tries === 1).length / ts.length,
+        avgTries: ts.reduce((s, t) => s + t.tries, 0) / ts.length,
+        skipped: ts.filter((t) => t.outcome !== 'success').length / ts.length,
+        wrongTries: ts.reduce((s, t) => s + t.wrongTries, 0),
+      });
+    }
+  return rows;
+}
+
+export function guidedTriesReport(title: string, rows: TriesRow[]): string {
+  const pc = (x: number) => `${Math.round(100 * x)}%`;
+  const lines = [`--- ${title}: first try / average tries / skipped (Skip or time limit) / wrong-instrument tries`];
+  for (const r of rows) lines.push(`  ${r.group.padEnd(13)} ${pc(r.firstTry).padStart(4)} / ${r.avgTries.toFixed(1).padStart(4)} / ${pc(r.skipped).padStart(4)} / ${String(r.wrongTries).padStart(3)} (${r.tasks} tasks)`);
+  return lines.join('\n');
+}

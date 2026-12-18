@@ -7,9 +7,10 @@ const load = (name: string) =>
   parseRecording(JSON.parse(readFileSync(new URL(`../fixtures/recordings/${name}.json`, import.meta.url), 'utf8')));
 
 describe('fingertip jitter in the recordings (still moments, palm taken as 90 mm)', () => {
-  // Measured with the values in src/tracking/config.ts. Raw → filtered, in mm RMS.
+  // Measured with the values in src/tracking/config.ts (tuned: new hands shown after 3 detections, no bad-frame rules).
+  // Raw → filtered, in mm RMS.
   it.each([
-    ['flick', 27.0, 1.3],
+    ['flick', 28.1, 1.2],
     ['stretch', 6.3, 4.3],
     ['close-up', 1.7, 0.8],
   ])('%s: about %f mm raw, %f mm after rejection and smoothing', (name, raw, filtered) => {

@@ -1,327 +1,224 @@
+Tracking: tuned profile (tracking/profiles.ts). Training recordings: laptop, laptop-2, phone, phone-2. Held out: angles/laptop, angles/phone.
+laptop: 1410 labelled frames (none 1109, index 52, middle 74, ring 83, pinky 92)
+laptop-2: 1667 labelled frames (none 1037, index 136, middle 170, ring 158, pinky 166)
+phone: 1729 labelled frames (none 1387, index 81, middle 62, ring 95, pinky 104)
+phone-2: 1757 labelled frames (none 1113, index 114, middle 164, ring 166, pinky 200)
 
-################ PR #7 recipe (input 'display', 15 features per finger, l2 0.01) ################
-laptop: 1431 labelled frames (none 1111, index 68, middle 86, ring 81, pinky 85)
-phone: 1699 labelled frames (none 1370, index 75, middle 61, ring 93, pinky 100)
-
-### cross-device: trained on laptop, tested on phone. Levels (from laptop only): on 0.6, off 0.3, margin 0.2, stable 2 frames / 100 ms; temperature 1
-phone first pinch · palm  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      1      0      0      1    50% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      2      0   100% of 2
-phone first pinch · side  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              1      0      0      0      1     0% of 2
-  asked ring                0      0      1      0      1    50% of 2
-  asked pinky               0      0      0      1      1    50% of 2
-phone first pinch · back  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      2      0      0      0   100% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      2      0   100% of 2
---- phone (model from laptop): recall% / wrong% / delay ms (missed of steps)
-  palm  index  100/ 0/   0 (0/2)  middle 100/ 0/ 133 (1/2)  ring   100/ 0/ 133 (0/2)  pinky  100/ 0/ 133 (0/2)
-  side  index  100/ 0/  67 (0/2)  middle   0/44/   – (2/2)  ring    45/ 8/ 200 (1/2)  pinky   45/ 0/ 133 (1/2)
-  back  index  100/ 0/   0 (0/2)  middle 100/ 0/  66 (0/2)  ring   100/ 0/   0 (0/2)  pinky   95/ 0/   0 (0/2)
+### cross-device: trained on laptop (laptop + laptop-2), tested on phone. Levels (from laptop only): on 0.6, off 0.2, margin 0.1, stable 2 frames / 100 ms; temperature 1.648
+phone first pinch (retrained, model from laptop) · palm  index middle   ring  pinky   none   correct
+  asked index               4      0      0      0      2    67% of 6
+  asked middle              0      4      0      0      2    67% of 6
+  asked ring                0      1      5      0      0    83% of 6
+  asked pinky               0      1      0      4      1    67% of 6
+phone first pinch (retrained, model from laptop) · side  index middle   ring  pinky   none   correct
+  asked index               3      0      0      0      3    50% of 6
+  asked middle              0      0      0      0      6     0% of 6
+  asked ring                0      0      1      0      5    17% of 6
+  asked pinky               0      0      0      2      4    33% of 6
+phone first pinch (retrained, model from laptop) · back  index middle   ring  pinky   none   correct
+  asked index               4      0      0      0      0   100% of 4
+  asked middle              0      4      0      0      0   100% of 4
+  asked ring                0      0      4      0      0   100% of 4
+  asked pinky               0      0      0      2      2    50% of 4
+phone first pinch (retrained, model from laptop) · far  index middle   ring  pinky   none   correct
+  asked index               0      0      0      0      1     0% of 1
+--- phone (retrained, model from laptop): recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/   0 (0/6)  middle  61/31/ 267 (2/6)  ring    95/ 5/ 133 (1/6)  pinky   60/15/ 101 (1/6)
+  side  index   87/ 0/ 133 (3/6)  middle   0/ 0/   – (6/6)  ring    16/ 0/ 133 (5/6)  pinky   32/ 0/  67 (4/6)
+  back  index   95/ 0/ 133 (0/4)  middle  98/ 0/ 133 (0/4)  ring   100/ 0/ 107 (0/4)  pinky   46/ 0/ 133 (2/4)
   far   index    –/ –/   – (1/1)
-  false pinches/min: open 1.7 (1), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 0.70
+  false pinches/min: open 0.7 (1), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 0.38
+  pointing: 89% of point time
+phone first pinch (shipped model) · palm  index middle   ring  pinky   none   correct
+  asked index               4      0      0      0      2    67% of 6
+  asked middle              0      4      0      0      2    67% of 6
+  asked ring                0      1      5      0      0    83% of 6
+  asked pinky               0      0      0      5      1    83% of 6
+phone first pinch (shipped model) · side  index middle   ring  pinky   none   correct
+  asked index               3      0      0      0      3    50% of 6
+  asked middle              0      1      0      0      5    17% of 6
+  asked ring                0      0      1      0      5    17% of 6
+  asked pinky               0      0      0      1      5    17% of 6
+phone first pinch (shipped model) · back  index middle   ring  pinky   none   correct
+  asked index               4      0      0      0      0   100% of 4
+  asked middle              0      4      0      0      0   100% of 4
+  asked ring                0      0      4      0      0   100% of 4
+  asked pinky               0      0      0      3      1    75% of 4
+phone first pinch (shipped model) · far  index middle   ring  pinky   none   correct
+  asked index               0      0      0      0      1     0% of 1
+--- phone (shipped model): recall% / wrong% / delay ms (missed of steps)
+  palm  index  100/ 0/   0 (0/6)  middle  70/30/   0 (2/6)  ring    95/ 5/   0 (1/6)  pinky   62/18/  67 (1/6)
+  side  index   87/ 0/ 133 (3/6)  middle  19/ 0/ -67 (5/6)  ring    16/ 5/  66 (5/6)  pinky   15/ 0/ 133 (5/6)
+  back  index  100/ 0/   0 (0/4)  middle  98/ 0/  67 (0/4)  ring   100/ 0/ 107 (0/4)  pinky   76/ 0/  67 (1/4)
+  far   index    –/ –/   – (1/1)
+  false pinches/min: open 2.0 (3), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 4.1 (1); all 1.53
   pointing: 89% of point time
 
-### cross-device: trained on phone, tested on laptop. Levels (from phone only): on 0.6, off 0.3, margin 0.2, stable 2 frames / 100 ms; temperature 1
-laptop first pinch · palm  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      2      0      0      0   100% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      2      0   100% of 2
-laptop first pinch · side  index middle   ring  pinky   none   correct
-  asked index               1      0      0      1      0    50% of 2
-  asked middle              0      1      0      0      1    50% of 2
-  asked ring                0      0      1      0      1    50% of 2
-  asked pinky               0      0      0      1      1    50% of 2
-laptop first pinch · back  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      2      0      0      0   100% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      2      0   100% of 2
---- laptop (model from phone): recall% / wrong% / delay ms (missed of steps)
-  palm  index  100/ 0/ 134 (0/2)  middle 100/ 0/  66 (0/2)  ring   100/ 0/  66 (0/2)  pinky  100/ 0/   0 (0/2)
-  side  index    6/81/ 300 (1/2)  middle  35/29/ -84 (1/2)  ring    60/ 0/ 133 (1/2)  pinky  100/ 0/-200 (0/2)
-  back  index  100/ 0/  67 (0/2)  middle 100/ 0/ 134 (0/2)  ring   100/ 0/  66 (0/2)  pinky  100/ 0/ 132 (0/2)
+### cross-device: trained on phone (phone + phone-2), tested on laptop. Levels (from phone only): on 0.4, off 0.2, margin 0.2, stable 2 frames / 100 ms; temperature 1.857
+laptop first pinch (retrained, model from phone) · palm  index middle   ring  pinky   none   correct
+  asked index               4      0      0      0      2    67% of 6
+  asked middle              0      5      0      0      1    83% of 6
+  asked ring                0      0      6      0      0   100% of 6
+  asked pinky               0      0      0      4      2    67% of 6
+laptop first pinch (retrained, model from phone) · side  index middle   ring  pinky   none   correct
+  asked index               3      0      0      0      3    50% of 6
+  asked middle              0      1      0      1      4    17% of 6
+  asked ring                1      0      1      0      4    17% of 6
+  asked pinky               0      0      2      4      0    67% of 6
+laptop first pinch (retrained, model from phone) · back  index middle   ring  pinky   none   correct
+  asked index               4      0      0      0      0   100% of 4
+  asked middle              0      4      0      0      0   100% of 4
+  asked ring                0      0      2      0      2    50% of 4
+  asked pinky               0      0      0      3      1    75% of 4
+laptop first pinch (retrained, model from phone) · far  index middle   ring  pinky   none   correct
+  asked index               0      0      0      0      1     0% of 1
+--- laptop (retrained, model from phone): recall% / wrong% / delay ms (missed of steps)
+  palm  index   46/ 0/ 135 (2/6)  middle  78/ 0/  66 (1/6)  ring   100/ 0/  64 (0/6)  pinky   70/ 0/   0 (2/6)
+  side  index   20/ 0/ 164 (3/6)  middle  12/ 4/ 367 (5/6)  ring     7/12/1032 (5/6)  pinky   63/18/ 133 (2/6)
+  back  index   82/ 0/ 202 (0/4)  middle 100/ 0/ 134 (0/4)  ring   100/ 0/ 132 (1/4)  pinky   51/ 4/ 132 (1/4)
   far   index    0/ 0/   – (1/1)
-  false pinches/min: open 1.7 (1), move 2.2 (1), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 1.40
-  pointing: 85% of point time
+  false pinches/min: open 2.0 (3), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 1.16
+  pointing: 78% of point time
+laptop first pinch (shipped model) · palm  index middle   ring  pinky   none   correct
+  asked index               5      0      0      0      1    83% of 6
+  asked middle              0      6      0      0      0   100% of 6
+  asked ring                0      0      6      0      0   100% of 6
+  asked pinky               0      0      1      4      1    67% of 6
+laptop first pinch (shipped model) · side  index middle   ring  pinky   none   correct
+  asked index               4      0      0      0      2    67% of 6
+  asked middle              0      1      0      0      5    17% of 6
+  asked ring                0      0      1      1      4    17% of 6
+  asked pinky               0      0      0      3      3    50% of 6
+laptop first pinch (shipped model) · back  index middle   ring  pinky   none   correct
+  asked index               4      0      0      0      0   100% of 4
+  asked middle              0      4      0      0      0   100% of 4
+  asked ring                0      0      2      0      2    50% of 4
+  asked pinky               0      0      0      3      1    75% of 4
+laptop first pinch (shipped model) · far  index middle   ring  pinky   none   correct
+  asked index               0      0      0      0      1     0% of 1
+--- laptop (shipped model): recall% / wrong% / delay ms (missed of steps)
+  palm  index   67/ 0/ 133 (0/6)  middle 100/ 0/  66 (0/6)  ring   100/ 0/  66 (0/6)  pinky   78/ 0/ 101 (2/6)
+  side  index   35/ 0/ 167 (2/6)  middle  14/17/ -84 (5/6)  ring    23/16/ 133 (5/6)  pinky   66/ 0/-415 (2/6)
+  back  index  100/ 0/  67 (0/4)  middle 100/ 0/ 134 (0/4)  ring   100/ 0/  66 (1/4)  pinky   58/ 2/  67 (1/4)
+  far   index    0/ 0/   – (1/1)
+  false pinches/min: open 2.7 (4), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 1.55
+  pointing: 78% of point time
 
-### calibration check, cross-device frames (finger probabilities): 
-  0.0–0.2: mean p 0.03 → pinched 0.01 (11055)
-  0.2–0.4: mean p 0.30 → pinched 0.03 (510)
-  0.4–0.6: mean p 0.50 → pinched 0.03 (201)
-  0.6–0.8: mean p 0.70 → pinched 0.48 (161)
-  0.8–1.0: mean p 0.94 → pinched 0.75 (593)
-
-### within laptop: each half by a model from the other half (levels and temperature from phone)
-laptop first pinch · palm  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      1      0      0      1    50% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      1      1    50% of 2
-laptop first pinch · side  index middle   ring  pinky   none   correct
-  asked index               1      0      0      1      0    50% of 2
-  asked middle              1      0      0      1      0     0% of 2
-  asked ring                0      0      1      0      1    50% of 2
-  asked pinky               0      0      0      1      1    50% of 2
-laptop first pinch · back  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      2      0      0      0   100% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      1      1    50% of 2
-  false pinches 2.11/min
-
-### within phone: each half by a model from the other half (levels and temperature from laptop)
-phone first pinch · palm  index middle   ring  pinky   none   correct
+## Both devices, first pinch, cross-device (retrained)
+retrained · both devices · palm  index middle   ring  pinky   none   correct
+  asked index               8      0      0      0      4    67% of 12
+  asked middle              0      9      0      0      3    75% of 12
+  asked ring                0      1     11      0      0    92% of 12
+  asked pinky               0      1      0      8      3    67% of 12
+retrained · both devices · side  index middle   ring  pinky   none   correct
+  asked index               6      0      0      0      6    50% of 12
+  asked middle              0      1      0      1     10     8% of 12
+  asked ring                1      0      2      0      9    17% of 12
+  asked pinky               0      0      2      6      4    50% of 12
+retrained · both devices · back  index middle   ring  pinky   none   correct
+  asked index               8      0      0      0      0   100% of 8
+  asked middle              0      8      0      0      0   100% of 8
+  asked ring                0      0      6      0      2    75% of 8
+  asked pinky               0      0      0      5      3    63% of 8
+retrained · both devices · far  index middle   ring  pinky   none   correct
   asked index               0      0      0      0      2     0% of 2
-  asked middle              0      1      0      0      1    50% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      2      0   100% of 2
-phone first pinch · side  index middle   ring  pinky   none   correct
+
+## Both devices, first pinch (shipped model; in-sample on the PR #7 files)
+shipped · both devices · palm  index middle   ring  pinky   none   correct
+  asked index               9      0      0      0      3    75% of 12
+  asked middle              0     10      0      0      2    83% of 12
+  asked ring                0      1     11      0      0    92% of 12
+  asked pinky               0      0      1      9      2    75% of 12
+shipped · both devices · side  index middle   ring  pinky   none   correct
+  asked index               7      0      0      0      5    58% of 12
+  asked middle              0      2      0      0     10    17% of 12
+  asked ring                0      0      2      1      9    17% of 12
+  asked pinky               0      0      0      4      8    33% of 12
+shipped · both devices · back  index middle   ring  pinky   none   correct
+  asked index               8      0      0      0      0   100% of 8
+  asked middle              0      8      0      0      0   100% of 8
+  asked ring                0      0      6      0      2    75% of 8
+  asked pinky               0      0      0      6      2    75% of 8
+shipped · both devices · far  index middle   ring  pinky   none   correct
   asked index               0      0      0      0      2     0% of 2
-  asked middle              0      0      0      0      2     0% of 2
-  asked ring                0      0      0      0      2     0% of 2
-  asked pinky               0      0      0      1      1    50% of 2
-phone first pinch · back  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      2      0      0      0   100% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      0      2     0% of 2
-  false pinches 2.09/min
 
-################ new (input 'contact', 18 features per finger, l2 0.003) ################
-laptop: 1416 labelled frames (none 1114, index 68, middle 68, ring 82, pinky 84)
-phone: 1715 labelled frames (none 1375, index 79, middle 62, ring 95, pinky 104)
+## Held out: Angles test, laptop (index pinch held through each angle; open hand: no pinch)
+ shipped model:
+  palm               pinch held right  63%, wrong finger   0% · open hand: false pinch   0% of the time
+  thumb-side         pinch held right  68%, wrong finger   0% · open hand: false pinch   0% of the time
+  back               pinch held right   5%, wrong finger   0% · open hand: false pinch   0% of the time
+  pinky-side         pinch held right  23%, wrong finger   0% · open hand: false pinch   0% of the time
+  fingers-at-camera  pinch held right  43%, wrong finger   0% · open hand: false pinch   0% of the time
+  tilt-up            pinch held right  18%, wrong finger   0% · open hand: false pinch   0% of the time
+  tilt-down          pinch held right  29%, wrong finger   0% · open hand: false pinch   0% of the time
+ retrained model:
+  palm               pinch held right  45%, wrong finger   0% · open hand: false pinch   0% of the time
+  thumb-side         pinch held right  54%, wrong finger   5% · open hand: false pinch   0% of the time
+  back               pinch held right   5%, wrong finger   0% · open hand: false pinch   0% of the time
+  pinky-side         pinch held right  23%, wrong finger   0% · open hand: false pinch   0% of the time
+  fingers-at-camera  pinch held right  41%, wrong finger   0% · open hand: false pinch   0% of the time
+  tilt-up            pinch held right  18%, wrong finger   0% · open hand: false pinch   0% of the time
+  tilt-down          pinch held right  28%, wrong finger   0% · open hand: false pinch   0% of the time
 
-### cross-device: trained on laptop, tested on phone. Levels (from laptop only): on 0.4, off 0.3, margin 0.3, stable 2 frames / 100 ms; temperature 2.477
-phone first pinch · palm  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      1      0      0      1    50% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      1      1    50% of 2
-phone first pinch · side  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              1      0      0      0      1     0% of 2
-  asked ring                0      0      1      0      1    50% of 2
-  asked pinky               0      0      1      1      0    50% of 2
-phone first pinch · back  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      2      0      0      0   100% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      1      1    50% of 2
---- phone (model from laptop): recall% / wrong% / delay ms (missed of steps)
-  palm  index  100/ 0/   0 (0/2)  middle 100/ 0/ 133 (1/2)  ring   100/ 0/  67 (0/2)  pinky   10/ 0/1167 (1/2)
-  side  index  100/ 0/   0 (0/2)  middle   0/22/   – (2/2)  ring    45/ 3/ 200 (1/2)  pinky   45/22/ 200 (1/2)
-  back  index  100/ 0/   0 (0/2)  middle  96/ 0/ 133 (0/2)  ring   100/ 0/  66 (0/2)  pinky   48/ 0/   0 (1/2)
-  far   index    –/ –/   – (1/1)
-  false pinches/min: open 1.7 (1), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 0.70
-  pointing: 89% of point time
+## Held out: Angles test, phone (index pinch held through each angle; open hand: no pinch)
+ shipped model:
+  palm               pinch held right 100%, wrong finger   0% · open hand: false pinch   0% of the time
+  thumb-side         pinch held right  91%, wrong finger   0% · open hand: false pinch   0% of the time
+  back               pinch held right  79%, wrong finger   0% · open hand: false pinch   0% of the time
+  pinky-side         pinch held right 100%, wrong finger   0% · open hand: false pinch   0% of the time
+  fingers-at-camera  pinch held right  89%, wrong finger   0% · open hand: false pinch   0% of the time
+  tilt-up            pinch held right  37%, wrong finger  49% · open hand: false pinch   0% of the time
+  tilt-down          pinch held right  58%, wrong finger  22% · open hand: false pinch   0% of the time
+ retrained model:
+  palm               pinch held right 100%, wrong finger   0% · open hand: false pinch   0% of the time
+  thumb-side         pinch held right  91%, wrong finger   0% · open hand: false pinch   4% of the time
+  back               pinch held right  79%, wrong finger   0% · open hand: false pinch  52% of the time
+  pinky-side         pinch held right 100%, wrong finger   0% · open hand: false pinch  12% of the time
+  fingers-at-camera  pinch held right  80%, wrong finger   0% · open hand: false pinch   0% of the time
+  tilt-up            pinch held right  37%, wrong finger   0% · open hand: false pinch   0% of the time
+  tilt-down          pinch held right  52%, wrong finger   0% · open hand: false pinch   0% of the time
 
-### cross-device: trained on phone, tested on laptop. Levels (from phone only): on 0.4, off 0.2, margin 0.1, stable 2 frames / 100 ms; temperature 1.716
-laptop first pinch · palm  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      2      0      0      0   100% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      2      0   100% of 2
-laptop first pinch · side  index middle   ring  pinky   none   correct
-  asked index               1      0      0      1      0    50% of 2
-  asked middle              0      1      0      0      1    50% of 2
-  asked ring                0      0      1      0      1    50% of 2
-  asked pinky               0      0      0      1      1    50% of 2
-laptop first pinch · back  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      2      0      0      0   100% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      2      0   100% of 2
---- laptop (model from phone): recall% / wrong% / delay ms (missed of steps)
-  palm  index  100/ 0/ 134 (0/2)  middle 100/ 0/  66 (0/2)  ring   100/ 0/  64 (0/2)  pinky  100/ 0/   0 (0/2)
-  side  index   13/14/ 167 (1/2)  middle  35/65/ -84 (1/2)  ring    60/40/ 133 (1/2)  pinky   69/ 0/-1233 (0/2)
-  back  index  100/ 0/  67 (0/2)  middle 100/ 0/ 134 (0/2)  ring   100/ 0/  66 (0/2)  pinky  100/ 0/  67 (0/2)
-  far   index    0/ 0/   – (1/1)
-  false pinches/min: open 3.4 (2), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 1.40
-  pointing: 85% of point time
+## Failed pinch steps by stage, retrained (cross-device + angles)
+  laptop angles · not held → classifier wrong: 1
+  laptop angles · not held → landmarks wrong: 4
+  laptop angles · not held → phantom: 1
+  laptop angles · not held → temporal logic: 4
+  laptop · missed → landmarks wrong: 2
+  laptop · missed → temporal logic: 2
+  laptop · wrong finger → landmarks wrong: 1
+  laptop-2 · missed → classifier wrong: 1
+  laptop-2 · missed → landmarks wrong: 10
+  laptop-2 · missed → temporal logic: 5
+  laptop-2 · wrong finger → classifier wrong: 1
+  laptop-2 · wrong finger → landmarks wrong: 1
+  laptop-2 · wrong finger → temporal logic: 1
+  phone angles · not held → classifier wrong: 1
+  phone angles · not held → temporal logic: 1
+  phone · missed → landmarks wrong: 6
+  phone · missed → temporal logic: 1
+  phone-2 · missed → landmarks wrong: 12
+  phone-2 · missed → phantom: 1
+  phone-2 · missed → temporal logic: 6
+  phone-2 · wrong finger → landmarks wrong: 1
+  phone-2 · wrong finger → temporal logic: 1
 
-### calibration check, cross-device frames (finger probabilities): 
-  0.0–0.2: mean p 0.06 → pinched 0.01 (10713)
-  0.2–0.4: mean p 0.26 → pinched 0.05 (1089)
-  0.4–0.6: mean p 0.50 → pinched 0.64 (176)
-  0.6–0.8: mean p 0.69 → pinched 0.61 (197)
-  0.8–1.0: mean p 0.91 → pinched 0.77 (349)
+## Failed pinch steps by stage, shipped
+  laptop angles · not held → classifier wrong: 2
+  laptop angles · not held → landmarks wrong: 4
+  laptop angles · not held → phantom: 1
+  laptop angles · not held → temporal logic: 2
+  laptop · missed → landmarks wrong: 3
+  laptop-2 · missed → landmarks wrong: 11
+  laptop-2 · missed → temporal logic: 6
+  laptop-2 · wrong finger → temporal logic: 2
+  phone angles · wrong finger → classifier wrong: 1
+  phone angles · wrong finger → temporal logic: 1
+  phone · missed → landmarks wrong: 4
+  phone · missed → temporal logic: 1
+  phone-2 · missed → classifier wrong: 2
+  phone-2 · missed → landmarks wrong: 11
+  phone-2 · missed → phantom: 1
+  phone-2 · missed → temporal logic: 6
+  phone-2 · wrong finger → landmarks wrong: 1
 
-### within laptop: each half by a model from the other half (levels and temperature from phone)
-laptop first pinch · palm  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      2      0      0      0   100% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      2      0   100% of 2
-laptop first pinch · side  index middle   ring  pinky   none   correct
-  asked index               1      0      0      1      0    50% of 2
-  asked middle              1      0      0      1      0     0% of 2
-  asked ring                0      0      1      1      0    50% of 2
-  asked pinky               0      0      0      1      1    50% of 2
-laptop first pinch · back  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      2      0      0      0   100% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      1      1    50% of 2
-  false pinches 0.70/min
-
-### within phone: each half by a model from the other half (levels and temperature from laptop)
-phone first pinch · palm  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      1      0      0      1    50% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      2      0   100% of 2
-phone first pinch · side  index middle   ring  pinky   none   correct
-  asked index               0      0      0      0      2     0% of 2
-  asked middle              0      0      0      0      2     0% of 2
-  asked ring                0      0      0      0      2     0% of 2
-  asked pinky               0      0      0      1      1    50% of 2
-phone first pinch · back  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      0   100% of 2
-  asked middle              0      2      0      0      0   100% of 2
-  asked ring                0      0      2      0      0   100% of 2
-  asked pinky               0      0      0      0      2     0% of 2
-  false pinches 0.00/min
-
-################ Summary: first pinch, both devices ################
-
-## PR #7 recipe: cross-device (false pinches 1.05/min)
-PR #7 recipe cross · palm  index middle   ring  pinky   none   correct
-  asked index               4      0      0      0      0   100% of 4
-  asked middle              0      3      0      0      1    75% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      4      0   100% of 4
-PR #7 recipe cross · side  index middle   ring  pinky   none   correct
-  asked index               3      0      0      1      0    75% of 4
-  asked middle              1      1      0      0      2    25% of 4
-  asked ring                0      0      2      0      2    50% of 4
-  asked pinky               0      0      0      2      2    50% of 4
-PR #7 recipe cross · back  index middle   ring  pinky   none   correct
-  asked index               4      0      0      0      0   100% of 4
-  asked middle              0      4      0      0      0   100% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      4      0   100% of 4
-## PR #7 recipe: within-device halves
-PR #7 recipe halves · palm  index middle   ring  pinky   none   correct
-  asked index               2      0      0      0      2    50% of 4
-  asked middle              0      2      0      0      2    50% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      3      1    75% of 4
-PR #7 recipe halves · side  index middle   ring  pinky   none   correct
-  asked index               1      0      0      1      2    25% of 4
-  asked middle              1      0      0      1      2     0% of 4
-  asked ring                0      0      1      0      3    25% of 4
-  asked pinky               0      0      0      2      2    50% of 4
-PR #7 recipe halves · back  index middle   ring  pinky   none   correct
-  asked index               4      0      0      0      0   100% of 4
-  asked middle              0      4      0      0      0   100% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      1      3    25% of 4
-
-## new: cross-device (false pinches 1.05/min)
-new cross · palm        index middle   ring  pinky   none   correct
-  asked index               4      0      0      0      0   100% of 4
-  asked middle              0      3      0      0      1    75% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      3      1    75% of 4
-new cross · side        index middle   ring  pinky   none   correct
-  asked index               3      0      0      1      0    75% of 4
-  asked middle              1      1      0      0      2    25% of 4
-  asked ring                0      0      2      0      2    50% of 4
-  asked pinky               0      0      1      2      1    50% of 4
-new cross · back        index middle   ring  pinky   none   correct
-  asked index               4      0      0      0      0   100% of 4
-  asked middle              0      4      0      0      0   100% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      3      1    75% of 4
-## new: within-device halves
-new halves · palm       index middle   ring  pinky   none   correct
-  asked index               4      0      0      0      0   100% of 4
-  asked middle              0      3      0      0      1    75% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      4      0   100% of 4
-new halves · side       index middle   ring  pinky   none   correct
-  asked index               1      0      0      1      2    25% of 4
-  asked middle              1      0      0      1      2     0% of 4
-  asked ring                0      0      1      1      2    25% of 4
-  asked pinky               0      0      0      2      2    50% of 4
-new halves · back       index middle   ring  pinky   none   correct
-  asked index               4      0      0      0      0   100% of 4
-  asked middle              0      4      0      0      0   100% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      1      3    25% of 4
-
-## PR #7 model as shipped (in-sample), input 'display'
-PR #7 shipped · palm    index middle   ring  pinky   none   correct
-  asked index               4      0      0      0      0   100% of 4
-  asked middle              0      3      0      0      1    75% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      4      0   100% of 4
-PR #7 shipped · side    index middle   ring  pinky   none   correct
-  asked index               3      0      0      1      0    75% of 4
-  asked middle              0      2      0      0      2    50% of 4
-  asked ring                0      0      2      0      2    50% of 4
-  asked pinky               0      0      0      2      2    50% of 4
-PR #7 shipped · back    index middle   ring  pinky   none   correct
-  asked index               4      0      0      0      0   100% of 4
-  asked middle              0      4      0      0      0   100% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      4      0   100% of 4
-
-## PR #7 model as shipped (in-sample), input 'contact'
-PR #7 shipped · palm    index middle   ring  pinky   none   correct
-  asked index               4      0      0      0      0   100% of 4
-  asked middle              0      3      0      0      1    75% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      4      0   100% of 4
-PR #7 shipped · side    index middle   ring  pinky   none   correct
-  asked index               3      0      0      1      0    75% of 4
-  asked middle              0      2      0      0      2    50% of 4
-  asked ring                0      0      2      0      2    50% of 4
-  asked pinky               0      0      0      2      2    50% of 4
-PR #7 shipped · back    index middle   ring  pinky   none   correct
-  asked index               4      0      0      0      0   100% of 4
-  asked middle              0      4      0      0      0   100% of 4
-  asked ring                0      0      4      0      0   100% of 4
-  asked pinky               0      0      0      3      1    75% of 4
-
-### personal calibration on phone (model from laptop): shift {"index":0,"middle":0,"ring":0,"pinky":0}
---- phone rest · not calibrated: recall% / wrong% / delay ms (missed of steps)
-  palm  index  100/ 0/   0 (0/1)  middle   –/ –/   – (1/1)  ring   100/ 0/ 134 (0/1)  pinky  100/ 0/ 133 (0/1)
-  side  index  100/ 0/   0 (0/2)  middle   0/100/   – (2/2)  ring    45/ 8/ 133 (1/2)  pinky   45/38/   0 (1/2)
-  back  index  100/ 0/   0 (0/2)  middle  96/ 0/ 133 (0/2)  ring   100/ 0/   0 (0/2)  pinky   87/ 0/   0 (0/2)
-  far   index    –/ –/   – (1/1)
-  false pinches/min: open 2.0 (1), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 0.74
-  pointing: 89% of point time
---- phone rest · calibrated: recall% / wrong% / delay ms (missed of steps)
-  palm  index  100/ 0/   0 (0/1)  middle   –/ –/   – (1/1)  ring   100/ 0/ 134 (0/1)  pinky  100/ 0/ 133 (0/1)
-  side  index  100/ 0/   0 (0/2)  middle   0/100/   – (2/2)  ring    45/ 8/ 133 (1/2)  pinky   45/38/   0 (1/2)
-  back  index  100/ 0/   0 (0/2)  middle  96/ 0/ 133 (0/2)  ring   100/ 0/   0 (0/2)  pinky   87/ 0/   0 (0/2)
-  far   index    –/ –/   – (1/1)
-  false pinches/min: open 2.0 (1), move 0.0 (0), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 0.74
-  pointing: 89% of point time
-
-### personal calibration on laptop (model from phone): shift {"index":-0.15,"middle":0,"ring":0,"pinky":0}
---- laptop rest · not calibrated: recall% / wrong% / delay ms (missed of steps)
-  palm  index  100/ 0/ 135 (0/1)  middle 100/ 0/  66 (0/1)  ring   100/ 0/  64 (0/1)  pinky  100/ 0/   0 (0/1)
-  side  index   14/13/1733 (1/2)  middle  35/53/ -84 (1/2)  ring    60/40/  66 (1/2)  pinky   69/ 0/-1233 (0/2)
-  back  index  100/ 0/  67 (0/2)  middle 100/ 0/ 134 (0/2)  ring    75/15/ 201 (0/2)  pinky  100/ 0/   0 (0/2)
-  far   index    0/ 0/   – (1/1)
-  false pinches/min: open 4.1 (2), move 8.6 (4), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 4.51
-  pointing: 85% of point time
---- laptop rest · calibrated: recall% / wrong% / delay ms (missed of steps)
-  palm  index  100/ 0/  67 (0/1)  middle 100/ 0/  66 (0/1)  ring   100/ 0/  64 (0/1)  pinky  100/ 0/   0 (0/1)
-  side  index   14/13/1733 (1/2)  middle  35/53/ -84 (1/2)  ring    60/40/  66 (1/2)  pinky   69/ 0/-1233 (0/2)
-  back  index  100/ 0/  67 (0/2)  middle 100/ 0/ 134 (0/2)  ring    75/15/ 201 (0/2)  pinky  100/ 0/   0 (0/2)
-  far   index    0/ 0/   – (1/1)
-  false pinches/min: open 4.1 (2), move 8.6 (4), point 0.0 (0), point-flick 0.0 (0), swipe 0.0 (0); all 4.51
-  pointing: 85% of point time
-
-## Final model: temperature 1.847; levels for GESTURES.pinch: model { on: 0.4, off: 0.2, margin: 0.1 }, stableFrames 2, stableMs 100
-Saved src/gestures/pinchModel.json (3131 frames).
+## Final model: temperature 1.11; levels for GESTURES.pinch: model { on: 0.4, off: 0.2, margin: 0.1 }, stableFrames 2, stableMs 100

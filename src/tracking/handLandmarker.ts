@@ -102,7 +102,8 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
       if (e.data.type === 'ready') resolve(e.data);
       else if (e.data.type === 'error') reject(new Error(e.data.message));
     };
-    send({ type: 'init', maxHands, forceZoom, cpuOnly });
+    const F = TRACKING.features;
+    send({ type: 'init', maxHands, forceZoom, cpuOnly, confidence: { ...TRACKING.confidence }, crops: { refind: F.refindCrops, seeds: F.poseSeeds, zoom: F.zoomCrop || forceZoom } });
   }).catch((err: unknown) => {
     worker.terminate();
     throw err;

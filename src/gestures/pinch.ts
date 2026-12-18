@@ -252,7 +252,7 @@ export class HandPinch {
     // Coasting: nothing changes; a held pinch stays held, and nothing new starts.
     if (status !== 'tracked') return this.state;
     const u = this.cfg.uncertain;
-    if (u.enabled && (tipsOutside(hand) >= u.edgeTips || landmarksOutside(hand) >= u.edgeOutside)) return this.cutOff(t);
+    if (u.edgeCut && (tipsOutside(hand) >= u.edgeTips || landmarksOutside(hand) >= u.edgeOutside)) return this.cutOff(t);
     this.edgeSince = null;
 
     const pose = this.pose.update(hand, aspect);
@@ -302,6 +302,8 @@ export class HandPinch {
         this.lowSince ??= t;
         this.throughTurn = !fist && this.keepsThroughTurn(pose.orientation, g);
         if (t - this.lowSince >= (this.throughTurn ? this.cfg.rotationHold.maxMs : this.cfg.releaseMs)) {
+          // The hidden-finger hold applies only on frames whose landmarks look hidden (`holding`); the first clearly
+          // visible frame releases as usual. (The gap itself is not trusted on hidden frames, so it is not checked here.)
           if (holding) this.uncertain = true;
           else this.release();
         }
@@ -353,10 +355,15 @@ export class HandPinch {
   private keepsThroughTurn(now: Facing, g: { image: number; world: number }): boolean {
     const c = this.cfg.rotationHold;
     if (!c.enabled || this.startFacing === null || this.startFacing === 'side' || now !== 'side') return false;
+    return !this.opened(g);
+  }
+
+  /** The held pinch has clearly opened since contact: the gap grew by `openImage` and `openWorld`, or half that with a strong "none". */
+  private opened(g: { image: number; world: number }): boolean {
+    const c = this.cfg.rotationHold;
     const dImage = g.image - this.holdGap.image;
     const dWorld = g.world - this.holdGap.world;
-    const opened = (dImage >= c.openImage && dWorld >= c.openWorld) || (this.pNone >= c.strongNone && (dImage >= c.openImage / 2 || dWorld >= c.openWorld / 2));
-    return !opened;
+    return (dImage >= c.openImage && dWorld >= c.openWorld) || (this.pNone >= c.strongNone && (dImage >= c.openImage / 2 || dWorld >= c.openWorld / 2));
   }
 
   /** Palm-centre speed in the image, hand sizes per second (from the last tracked frame, at most 250 ms back). */

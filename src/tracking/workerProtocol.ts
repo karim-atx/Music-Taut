@@ -7,7 +7,18 @@ export type { PoseFrame } from './types';
 export type Delegate = 'GPU' | 'CPU';
 
 export type ToWorker =
-  | { type: 'init'; maxHands: number; /** Dev (?zoom=1): keep a centre crop on, to test the far-hands path. */ forceZoom?: boolean; /** Dev (?delegate=cpu): run on the CPU, for comparing delegates. */ cpuOnly?: boolean }
+  | {
+      type: 'init';
+      maxHands: number;
+      /** Dev (?zoom=1): keep a centre crop on, to test the far-hands path. */
+      forceZoom?: boolean;
+      /** Dev (?delegate=cpu): run on the CPU, for comparing delegates. */
+      cpuOnly?: boolean;
+      /** MediaPipe thresholds (TRACKING.confidence; the worker has its own copy of the config, so they are sent). */
+      confidence?: { minHandDetectionConfidence: number; minHandPresenceConfidence: number; minTrackingConfidence: number };
+      /** Which crop searches run (TRACKING.features: refindCrops, poseSeeds, zoomCrop). Absent: all. */
+      crops?: { refind: boolean; seeds: boolean; zoom: boolean };
+    }
   | { type: 'frame'; id: number; image: ImageBitmap | VideoFrame; timestampMs: number }
   /** The latest pose result (from the pose worker), for the far-hands zoom. */
   | { type: 'poses'; poses: PoseFrame[] }

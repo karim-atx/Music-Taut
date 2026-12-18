@@ -93,7 +93,10 @@ export const GESTURES = {
      *   treated worse than one that is gone.
      */
     uncertain: {
-      enabled: true,
+      // Hold through hidden fingers. Off in the tuned configuration (Round 2 ablation: no gain in recall; tracking/profiles.ts).
+      enabled: false,
+      // A hand cut off at the image edge is not read (edgeTips / edgeOutside, edgeHoldMs). Its own switch (profiles.ts `edgeCut`).
+      edgeCut: true,
       suspectBones: 3,
       boneChange: 0.3,
       warmupFrames: 3,

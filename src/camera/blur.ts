@@ -96,6 +96,20 @@ export function measureLuma(video: HTMLVideoElement): number {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * Brightness as the median of 5 samples 100 ms apart: one dark frame (a phone
+ * camera reconfiguring after a new frame rate shows a few) must not count.
+ */
+async function steadyLuma(video: HTMLVideoElement): Promise<number> {
+  const xs: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    if (i) await wait(100);
+    xs.push(measureLuma(video));
+  }
+  const ok = xs.filter(Number.isFinite).sort((a, b) => a - b);
+  return ok.length ? ok[Math.floor(ok.length / 2)]! : NaN;
+}
+
+/**
  * Reads the camera's capabilities and, on phones and tablets, applies the
  * plan one step at a time, undoing a step that leaves the picture too dark.
  * Returns a description for the readout and recordings.
@@ -107,7 +121,7 @@ export async function applyBlurSettings(track: MediaStreamTrack, video: HTMLVide
   const applied: string[] = [];
   for (const step of blurPlan(caps, before, opts)) {
     const prev = now();
-    const l0 = measureLuma(video);
+    const l0 = await steadyLuma(video);
     try {
       await track.applyConstraints({ advanced: [step.constraints] } as MediaTrackConstraints);
     } catch {
@@ -115,8 +129,14 @@ export async function applyBlurSettings(track: MediaStreamTrack, video: HTMLVide
       continue;
     }
     // Let the camera settle, then check the picture is still bright enough.
+    // Round 2: a phone undid "at least 24 fps" for 0.66 → 0.12, far more than a frame rate can darken a picture: a
+    // single frame sampled while the camera was reconfiguring. Now a dark reading must last: sampled again 2 s on.
     await wait(1500);
-    const l1 = measureLuma(video);
+    let l1 = await steadyLuma(video);
+    if (Number.isFinite(l0) && Number.isFinite(l1) && tooDark(l0, l1)) {
+      await wait(2000);
+      l1 = await steadyLuma(video);
+    }
     if (Number.isFinite(l0) && Number.isFinite(l1) && tooDark(l0, l1)) {
       const undo: Record<string, unknown> = {};
       if ('exposureMode' in step.constraints) undo.exposureMode = prev.exposureMode ?? 'continuous';

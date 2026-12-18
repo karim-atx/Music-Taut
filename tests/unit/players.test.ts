@@ -177,6 +177,7 @@ describe('play engine with two people (synthetic)', () => {
     const R = (x: number, p: boolean) => placed(p ? pinching(otherHand(), 'index') : otherHand(), x, 0.8, 0.6);
     return [L(0.15, aPinch), R(0.33, aPinch), L(0.67, bPinch), R(0.85, bPinch)];
   }
+  // Pose results every 198 ms, the first at 99 ms: new hands are shown after 3 detections (66 ms; TRACKING.features.confirmFrames).
   const POSES = [
     { wrists: [{ x: 0.15, y: 0.8 }, { x: 0.33, y: 0.8 }], centre: { x: 0.24, y: 0.4 }, box: { x0: 0.05, y0: 0.1, x1: 0.45, y1: 1 } },
     { wrists: [{ x: 0.67, y: 0.8 }, { x: 0.85, y: 0.8 }], centre: { x: 0.76, y: 0.4 }, box: { x0: 0.55, y0: 0.1, x1: 0.95, y1: 1 } },
@@ -189,7 +190,7 @@ describe('play engine with two people (synthetic)', () => {
     for (let t = 0; t <= 1500; t += 33) {
       // B pinches first (from 100 ms), A pinches later (from 700 ms).
       const hands = frame(t >= 700, t >= 100 && t < 600);
-      out = e.update({ t, hands: hp.update(hands, t), size: SOURCE_640, mirrored: true, poses: t % 198 === 0 ? POSES : null });
+      out = e.update({ t, hands: hp.update(hands, t), size: SOURCE_640, mirrored: true, poses: t % 198 === 99 ? POSES : null });
     }
     expect(e.persons.filter((p) => p.handIds.length).length).toBe(2);
     const main = e.player.id;
@@ -202,10 +203,23 @@ describe('play engine with two people (synthetic)', () => {
     void moved;
   });
 
+  it('a pose result before the hands are shown does not make people swap ids later (identity follows the hands)', () => {
+    const hp = new HandPersistence({ imageSize: () => SOURCE_640 });
+    const e = new PlayEngine();
+    const owners: string[] = [];
+    for (let t = 0; t <= 1500; t += 33) {
+      // The first pose result at t = 0, before any hand is confirmed; then every 198 ms.
+      e.update({ t, hands: hp.update(frame(false, t >= 300 && t < 900), t), size: SOURCE_640, mirrored: true, poses: t % 198 === 0 ? POSES : null });
+      if (t >= 300) owners.push(e.persons.filter((p) => p.handIds.length).map((p) => `${p.id}:${[...p.handIds].sort()}`).sort().join(' '));
+    }
+    expect(new Set(owners).size).toBe(1);
+    expect(e.board.strings).toHaveLength(1);
+  });
+
   it('switching to the other person clears the strings (after confirming)', () => {
     const hp = new HandPersistence({ imageSize: () => SOURCE_640 });
     const e = new PlayEngine();
-    for (let t = 0; t <= 1000; t += 33) e.update({ t, hands: hp.update(frame(false, t >= 100 && t < 600), t), size: SOURCE_640, mirrored: true, poses: t % 198 === 0 ? POSES : null });
+    for (let t = 0; t <= 1000; t += 33) e.update({ t, hands: hp.update(frame(false, t >= 100 && t < 600), t), size: SOURCE_640, mirrored: true, poses: t % 198 === 99 ? POSES : null });
     expect(e.board.pinnedCount).toBe(1);
     const other = e.persons.find((p) => p.id !== e.player.id && p.handIds.length)!.id;
     const ask = e.requestSwitch(other, 1033);

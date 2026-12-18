@@ -63,7 +63,7 @@ export class PlayPipeline {
   }
 
   frame(input: FrameInput): EngineOutput {
-    this.tracked = this.persistence.update(input.hands, input.t);
+    this.tracked = this.persistence.update(input.hands, input.t, input.poses);
     const { size, screen } = input;
     const view = screen ? coverTransform({ ...size, mirrored: input.mirrored }, screen.width, screen.height) : null;
     return this.engine.update({

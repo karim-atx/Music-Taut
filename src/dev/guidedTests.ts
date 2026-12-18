@@ -8,15 +8,16 @@
  *   towards the camera, every finger and both hands, twice each; pinching
  *   palm-facing and slowly turning side-on while holding; palm and back
  *   pinches once more; fast point-and-flick and whole-hand swipes.
- * - Guided play (TEST data, never used for training or tuning): cards ask
- *   for specific strings in random order, as in real play ("Make a Violin
- *   string", "Now pluck it"), palm-on, side-on and back-on, some while
- *   moving the hands. Each card is labelled with the instrument asked for;
- *   the decision log records which string was actually made.
+ * - Guided play (TEST data, never used for training or tuning): tasks that
+ *   wait for the player (guidedSession.ts): "Make a Violin string", palm-on,
+ *   side-on and back-on, with Retry and Skip and a time limit per task. Each
+ *   card is labelled with the instrument asked for; the decision log records
+ *   which string was actually made, and the recording the tries per task.
  * - Quality check (about 1 minute): still hands, for comparing camera
  *   resolutions and GPU/CPU (landmark jitter and frame rate).
  */
-import { INSTRUMENTS, instrument, type Finger, type InstrumentId } from '../model/instruments';
+import type { Finger } from '../model/instruments';
+import { GUIDED_TIMING, guidedIntro, guidedTaskList, type GuidedMode, type GuidedTask } from './guidedSession';
 import { PINCH_TEST_STEPS, withTotal, type PinchTestStep } from './pinchTest';
 import type { HandAngle } from '../tracking/types';
 
@@ -30,7 +31,9 @@ export interface GuidedTest {
   /** Guided play: seed of the random order. */
   seed?: number;
   /** Guided play: how instruments are chosen while it runs. */
-  mode?: 'fingers' | 'picker';
+  mode?: GuidedMode;
+  /** Guided play: the tasks; the test then waits for the player (guidedSession.ts) instead of running on a fixed schedule. */
+  tasks?: readonly GuidedTask[];
 }
 
 const ORIENT_TEXT = {
@@ -87,81 +90,20 @@ export function pinchTest2(): GuidedTest {
   return { id: 'pinch-test-2', name: 'Pinch test 2', steps: withTotal(steps) };
 }
 
-/** A small seeded random generator (mulberry32), so a guided-play order can be reproduced from its seed. */
-export function seededRandom(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function shuffle<T>(list: readonly T[], rnd: () => number): T[] {
-  const a = [...list];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rnd() * (i + 1));
-    [a[i], a[j]] = [a[j]!, a[i]!];
-  }
-  return a;
-}
-
-/** How long a guided-play card gives to make a string, and to pluck it. */
-export const GUIDED = { makeMs: 5000, pluckMs: 2500 };
+export { seededRandom } from './guidedSession';
 
 /**
- * Guided play (test data), about 5½ minutes: three blocks (palm, side-on,
- * back, in random order). Each block asks for all six instruments twice, in
- * random order; the palm block adds three more while moving the hands, and
- * the side-on block one more. Each string is plucked after it is made.
+ * Guided play (test data), at most about 3¾ minutes: twelve tasks that wait
+ * for the player (guidedSession.ts): four per view (palm, side-on, back),
+ * each instrument twice. In the mode in use when it starts: finger pairs
+ * ("Middle finger on both hands") or the instrument picker ("Choose Violin
+ * on the palette, then pinch both index fingers"). The steps are recorded as
+ * they run; `steps` holds only the first card, with the total time.
  */
-export function guidedPlay(seed: number, mode: 'fingers' | 'picker' = 'fingers'): GuidedTest {
-  const rnd = seededRandom(seed);
-  const steps: PinchTestStep[] = [intro('Guided play')];
-  const how = (id: InstrumentId) => {
-    if (mode === 'picker') return `Choose ${instrument(id).name} on the palette (point at it), then pinch both index fingers`;
-    const [a, b] = instrument(id).fingers;
-    return a === b ? `${cap(a)} finger on both hands` : `${cap(a)} finger on one hand, ${b} on the other`;
-  };
-  for (const orientation of shuffle(['palm', 'side', 'back'] as const, rnd)) {
-    steps.push({
-      kind: 'get-ready',
-      hand: 'both',
-      orientation,
-      finger: null,
-      ms: 4000,
-      title: `Both hands, ${ORIENT_TEXT[orientation]}`,
-      detail: 'Make each string as you would when playing: pinch both hands, stretch, let go, then pluck it.',
-    });
-    const tasks: { id: InstrumentId; moving: boolean }[] = [...INSTRUMENTS, ...INSTRUMENTS].map((i) => ({ id: i.id, moving: false }));
-    const extra = orientation === 'palm' ? 3 : orientation === 'side' ? 1 : 0;
-    for (const i of shuffle(INSTRUMENTS, rnd).slice(0, extra)) tasks.push({ id: i.id, moving: true });
-    for (const task of shuffle(tasks, rnd)) {
-      const name = instrument(task.id).name;
-      steps.push({
-        kind: 'make',
-        hand: 'both',
-        orientation,
-        finger: null,
-        instrument: task.id,
-        ...(task.moving ? { moving: true } : {}),
-        ms: GUIDED.makeMs,
-        title: task.moving ? `Make a ${name} string while moving your hands` : `Make a ${name} string`,
-        detail: `${how(task.id)} · ${ORIENT_TEXT[orientation]}`,
-      });
-      steps.push({ kind: 'pluck', hand: 'both', orientation, finger: null, instrument: task.id, ms: GUIDED.pluckMs, title: 'Now pluck it', detail: 'Point and flick, or swipe across it' });
-    }
-  }
-  steps.push({ kind: 'come-back', hand: 'both', orientation: null, finger: null, ms: 2000, title: 'Done', detail: 'Saving…' });
-  return {
-    id: 'guided-play',
-    name: 'Guided play',
-    steps: withTotal(steps, 'Make each string the cards ask for, at your normal playing speed.'),
-    seed,
-    mode,
-  };
+export function guidedPlay(seed: number, mode: GuidedMode = 'fingers'): GuidedTest {
+  const tasks = guidedTaskList(seed);
+  const first: PinchTestStep = { kind: 'intro', hand: 'both', orientation: null, finger: null, ms: GUIDED_TIMING.introMs, title: 'Guided play', detail: guidedIntro(tasks) };
+  return { id: 'guided-play', name: 'Guided play', steps: [first], seed, mode, tasks };
 }
 
 /** Quality check (about 1 minute): still hands for comparing camera settings and GPU/CPU. */

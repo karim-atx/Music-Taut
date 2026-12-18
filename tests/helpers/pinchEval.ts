@@ -76,6 +76,10 @@ export function stepBounds(rec: LandmarkRecording): Map<number, { startMs: numbe
 }
 
 const tracked = new WeakMap<readonly LandmarkFrame[], Map<string, TrackedHand[][]>>();
+/** Drops the cached tracking results of these frames (long ablation runs). */
+export function forgetTracked(frames: readonly LandmarkFrame[]): void {
+  tracked.delete(frames);
+}
 /**
  * The recording's frames through the app's tracking (HandPersistence). The
  * same frames and tracking settings always give the same hands, so they are
@@ -88,7 +92,7 @@ export function trackedHands(rec: LandmarkRecording, frames: readonly LandmarkFr
   let hit = byKey.get(key);
   if (!hit) {
     const hp = new HandPersistence({ imageSize: () => rec.source });
-    hit = frames.map((f) => hp.update(f.hands, f.t));
+    hit = frames.map((f) => hp.update(f.hands, f.t, f.poses ?? null));
     byKey.set(key, hit);
   }
   return hit;

@@ -704,7 +704,18 @@ button[aria-pressed='true'] {
   .palette button[aria-pressed='true'] { color: #FFFFFF; }
 }
 
-#palette-button[aria-pressed='true'] {
+/* "Advanced: choose instrument by finger": a two-line toggle, so the controls stay one row on phones. */
+#finger-mode-button {
+  --shadow: var(--memphis-lilac);
+  max-width: 158px;
+  min-height: 44px;
+  padding: 4px 14px;
+  border-radius: 16px;
+  font-size: 0.72rem;
+  line-height: 1.15;
+}
+
+#finger-mode-button[aria-pressed='true'] {
   background: var(--memphis-sun);
   color: var(--memphis-ink);
   border-color: var(--memphis-ink);
@@ -720,6 +731,15 @@ button[aria-pressed='true'] {
     min-width: 70px;
     padding: 0 10px;
     font-size: 0.8rem;
+  }
+}
+
+/* Phones in portrait: low on the left, under the messages and above the controls row. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .palette {
+    top: auto;
+    transform: none;
+    bottom: calc(max(20px, env(safe-area-inset-bottom)) + 96px);
   }
 }
 
@@ -843,6 +863,36 @@ button[aria-pressed='true'] {
   --shadow: var(--memphis-coral);
   font-size: 0.85rem;
   min-height: 40px;
+}
+
+/* Guided play: Retry, Skip and Stop in one row; a line about the last try above them. */
+.pinch-test .pt-buttons {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pinch-test .pt-feedback {
+  margin: 0 0 8px;
+  min-height: 1.2em;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.pinch-test #pt-retry {
+  --shadow: var(--memphis-sun);
+}
+
+.pinch-test #pt-skip {
+  --shadow: var(--memphis-mint);
+}
+
+.pinch-test[data-kind='make'] {
+  box-shadow: 7px 7px 0 var(--memphis-coral);
+}
+.pinch-test[data-kind='pluck'] #pt-seconds {
+  background: var(--memphis-mint);
 }
 
 /* ---------- Pinch score bars (dev panel) ---------- */

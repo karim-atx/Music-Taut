@@ -17,7 +17,7 @@ const cache = new Map<string, LandmarkRecording>();
  * while the frames just before and after have one, within 150 ms). Those
  * frames carried no detection, so dropping them is the same as a slower frame.
  */
-export function loadPinchTest(device: 'laptop' | 'phone'): LandmarkRecording {
+export function loadPinchTest(device: 'laptop' | 'phone' | 'laptop-2' | 'phone-2'): LandmarkRecording {
   const hit = cache.get(device);
   if (hit) return hit;
   const raw = parseRecording(JSON.parse(readFileSync(`tests/fixtures/pinch-test/${device}.json`, 'utf8')));

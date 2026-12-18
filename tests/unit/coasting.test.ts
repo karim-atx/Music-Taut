@@ -12,6 +12,11 @@ import { toSpace } from '../../src/tracking/space';
 import { FINGERTIPS, LM, type HandFrame } from '../../src/tracking/types';
 import { loadPinchTest } from '../helpers/pinchReport';
 import { moved, placed, pointingHand } from '../helpers/synthetic';
+import { useProfile } from '../helpers/profile';
+
+// These tests are about Round 1.5 mechanisms that the tuned configuration leaves off (bad-frame rules, longer and
+// motion-aware coasting, matching extras, the hidden-finger hold): they run with the Round 1.5 settings.
+useProfile('current');
 
 const load = (name: string) =>
   parseRecording(JSON.parse(readFileSync(new URL(`../fixtures/recordings/${name}.json`, import.meta.url), 'utf8')));

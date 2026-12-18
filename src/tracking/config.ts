@@ -135,12 +135,12 @@ export const TRACKING = {
    * with about 350–425 ms: 2–4 and 1–3.
    */
   coasting: {
-    /** At least this long, in ms. */
-    minMs: 300,
+    /** At least this long, in ms. (Round 2 ablation: the longer 300 ms / 5 frames / 450 ms window of Round 1.5 did not clearly help.) */
+    minMs: 200,
     /** Or this many processed frames, whichever is longer. */
-    frames: 5,
+    frames: 3,
     /** But never longer than this, in ms. */
-    maxMs: 450,
+    maxMs: 400,
     /**
      * A hand lost while moving at least this fast (palm centre, in hand sizes
      * per second: the hand's size in the image, so the same at any distance)
@@ -215,22 +215,20 @@ export const TRACKING = {
     dupSmallSize: 0.6,
     dupSmallInside: 0.4,
     /**
-     * Crossing hands: a hand's label vote (±5 at most) counts from this size…
-     * A lost hand reaching beyond `sizes` never takes a detection whose
-     * confident label disagrees with its vote, and a lost hand never takes a
-     * detection that a tracked hand is nearer to (phone swipe: a lost left
-     * hand took a stray copy of the right hand 1.8 sizes away).
+     * Crossing hands (features.labelTiebreak): each hand keeps a smoothed vote
+     * of MediaPipe's left/right label (±5 at most). It counts from this size…
      */
-    labelVoteMin: Infinity,
+    labelVoteMin: 2.5,
     /**
-     * …and a detection's label from this score; a disagreeing pair costs this many hand sizes more (a tie-break only).
-     * OFF (Infinity / 0): PLAN.md says hands are told apart by position only, never by
-     * MediaPipe's left/right label. Tested values, waiting for a decision: labelVoteMin 2.5,
-     * labelPenalty 0.75. The stray-copy guard (a lost hand never takes a detection a tracked
-     * hand is nearer to) does not use the label and stays on.
+     * …and a detection's label from this score. Only where position cannot
+     * tell (a detection about as near to two hands, `labelAmbiguity`), a hand
+     * whose vote disagrees costs `labelPenalty` hand sizes more. Never used
+     * for instruments, mappings or telling people apart.
      */
     labelMinScore: 0.85,
-    labelPenalty: 0,
+    labelPenalty: 0.75,
+    /** The label is only looked at when the two nearest hands are within this many hand sizes of each other for a detection. */
+    labelAmbiguity: 0.5,
   },
 
   /**
@@ -250,6 +248,69 @@ export const TRACKING = {
     minHandDetectionConfidence: 0.35 as number,
     minHandPresenceConfidence: 0.3 as number,
     minTrackingConfidence: 0.5 as number,
+  },
+
+  /**
+   * Tracking mechanisms, each one switchable (Round 2 ablation; presets in
+   * profiles.ts, chosen with ?config= and changed one by one with ?mech= in
+   * dev). The values here are the tuned configuration (the app's default);
+   * applyProfile() overwrites them.
+   */
+  features: {
+    /** Worker: crops where a lost hand should be (refind.ts). Live only. */
+    refindCrops: false as boolean,
+    /** Worker: crops where the pose shows a hand nobody has found (refind.ts). Live only. */
+    poseSeeds: false as boolean,
+    /** Worker: the zoomed-in crop around a far-away person (zoom.ts). Live only. */
+    zoomCrop: false as boolean,
+    /** Bad-frame rejection (frameCheck.ts), with its motion-blur and turning allowances. */
+    rejection: false as boolean,
+    /** A hand lost while moving fast coasts for `coasting.fastMs`. */
+    fastCoast: false as boolean,
+    /** Rotation-stable matching size (stableSize). Off: the box size. */
+    stableSize: false as boolean,
+    /** Time with no result at all does not count against a hand's coasting window. */
+    stalls: true as boolean,
+    /** Duplicate detections of one hand are dropped (isDuplicate, `matching.dupWristSizes`). */
+    duplicates: true as boolean,
+    /** A lost hand never takes a detection that a tracked hand is nearer to. */
+    strayGuard: false as boolean,
+    /** MediaPipe's left/right label breaks ties when two hands are about as near to a detection (crossing, overlapping). */
+    labelTiebreak: true as boolean,
+    /**
+     * A new hand is shown and used only after this many accepted detections in
+     * a row; until then a missed frame drops it at once (it never coasts).
+     * 1: shown at once. A hand found again where a confirmed hand was lost
+     * (within `returnMs` and `returnSizes` hand sizes) is shown at once: phantoms
+     * appear where no hand was, a flickering real hand comes back where it was.
+     */
+    confirmFrames: 3,
+    /** A new hand must be plausible (`plausible`): its size, and near a hand of the pose when the pose sees the person. */
+    plausibility: true as boolean,
+  },
+
+  /** Plausibility of a new hand (features.plausibility). */
+  plausible: {
+    /** Smallest hand, as a share of the image height (box, larger side). Real hands in the recordings: 0.10–0.40; phantoms 0.03–0.06. */
+    minSize: 0.07,
+    /** …and at least this share of the size of a hand already shown. */
+    minShareOfOther: 0.4,
+    /** Pose results this recent are used, ms. */
+    poseMs: 400,
+    /**
+     * The palm centre must be within this many hand sizes of a pose hand (or
+     * wrist), or `poseMinDistance` image heights, plus one hand size for every
+     * `poseGrowMs` the pose result is old (the hand may have moved since).
+     */
+    poseSizes: 1,
+    poseMinDistance: 0.15,
+    poseGrowMs: 250,
+    /** A shown hand younger than this many frames is checked against the pose again when a fresh pose result arrives (the face phantoms lasted 3–4 frames). */
+    youngFrames: 8,
+    /** A hand lost this recently (ms) ... */
+    returnMs: 1500,
+    /** ... and found again within this many of its hand sizes is confirmed at once (features.confirmFrames). */
+    returnSizes: 1.5,
   },
 };
 
