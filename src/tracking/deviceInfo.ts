@@ -11,10 +11,13 @@ export function webglRenderer(): string | undefined {
     const c = document.createElement('canvas');
     const gl = c.getContext('webgl');
     if (!gl) return undefined;
-    // Firefox and Safari give a general name; Chrome the real one.
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    // Chrome gives the real name through the debug extension; Firefox deprecated it (a console warning) and gives the
+    // same through RENDERER, and Safari a general name either way (QA round 2, vision F12).
+    const firefox = /Firefox\//.test(navigator.userAgent);
+    const ext = firefox ? null : gl.getExtension('WEBGL_debug_renderer_info');
     const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    // Free the context at once (Firefox logs "WebGL context was lost" for this; it is let go with the canvas there).
+    if (!firefox) gl.getExtension('WEBGL_lose_context')?.loseContext();
     return typeof name === 'string' ? name : undefined;
   } catch {
     return undefined;
@@ -23,7 +26,10 @@ export function webglRenderer(): string | undefined {
 
 export function readDeviceInfo(delegate?: 'GPU' | 'CPU'): DeviceInfo {
   const nav = navigator as Navigator & { deviceMemory?: number; userAgentData?: { mobile?: boolean } };
-  const mobile = nav.userAgentData?.mobile ?? (/Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1));
+  // Android tablets report userAgentData.mobile = false: a touch screen with no fine pointer counts as mobile too.
+  const touchOnly = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+  const mobile =
+    (nav.userAgentData?.mobile ?? (/Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1))) || touchOnly;
   const d: DeviceInfo = { mobile };
   if (nav.hardwareConcurrency) d.cores = nav.hardwareConcurrency;
   if (typeof nav.deviceMemory === 'number') d.memoryGB = nav.deviceMemory;

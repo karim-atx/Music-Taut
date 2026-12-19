@@ -1,22 +1,20 @@
 /**
- * Capability tiers (Round 3, QA-1 F7 and "Tiers"): how much work this device
- * can do while keeping hand tracking smooth, chosen at start from what the
- * browser says about the device, then corrected while playing from how long
- * the detection worker takes per frame (and, where the browser has it, the
- * Compute Pressure API). Replaces AdaptiveResolution, which looked at the
- * wrong number: on the phone the slowdown after a minute is the GPU heating
- * up (worker 17 → 77 ms per frame), and it stepped down once, for good.
+ * Capability tiers (Round 3, QA-1 F7 and "Tiers"; reworked after QA round 2,
+ * docs/qa/round2-vision-devices.md findings 1–2): how much side work this
+ * device can afford while hand tracking stays smooth. Chosen at start from
+ * what the browser says, set by the first measurement with a hand in view,
+ * then stepped down when the device slows down (heat) and back up when it
+ * recovers. Pure logic: no DOM, no timers; main.ts feeds it and applies it.
  *
- * Pure logic: no DOM, no timers. main.ts feeds it and applies the settings.
+ * Detection time depends mostly on how many hands are in view (laptop: no
+ * hand 26 ms, one 55 ms, two 70 ms), so the controller compares like with
+ * like: each hand count (1, or 2 and more) gets its own reference, the median
+ * of its first results; a slowdown is that count's recent median at
+ * `downFactor` × its reference. Frames with no hand never step down.
  *
- * - high: worker ≤ 25 ms a frame (desktop GPU, recent phones when cool);
- * - medium: 25–50 ms;
- * - low: over 50 ms, a hot phone, the CPU delegate, or a software renderer.
- *
- * Steps down when the median worker time over the last `windowMs` is over the
- * tier's budget × `downFactor`, or the browser reports serious pressure; steps
- * up after `upAfterMs` at a tier with the median well inside the higher
- * tier's budget. One step at a time, never sooner than `minDwellMs` apart.
+ * The camera size is not a lever: MediaPipe shrinks every frame to 192–224
+ * pixels, so a smaller camera image saves nothing (QA-1 F7) and costs far
+ * play.
  */
 import type { OneEuroParams } from './config';
 
@@ -24,10 +22,8 @@ export type Tier = 'high' | 'medium' | 'low';
 export const TIER_ORDER: readonly Tier[] = ['high', 'medium', 'low'];
 
 export interface TierSettings {
-  /** Worker time per frame this tier is for, ms (median). */
+  /** Median worker time per frame with a hand in view that the first measurement places in this tier, ms. */
   budgetMs: number;
-  /** Camera size: 1280×720 where the camera keeps its frame rate, or 640×480. */
-  camera: 'hd' | 'vga';
   /** Pose timing floors (TRACKING.poseSearchMs / poseCensusMs are at least these). */
   poseSearchMs: number;
   poseCensusMs: number;
@@ -40,13 +36,13 @@ export interface TierSettings {
 }
 
 export const TIERS: Record<Tier, TierSettings> = {
-  high: { budgetMs: 25, camera: 'hd', poseSearchMs: 250, poseCensusMs: 1000, oneEuro: { minCutoff: 1.5, beta: 20, dCutoff: 1 }, drawFps: 60, glow: true },
-  medium: { budgetMs: 50, camera: 'hd', poseSearchMs: 1000, poseCensusMs: 2000, oneEuro: { minCutoff: 1.5, beta: 20, dCutoff: 1 }, drawFps: 60, glow: true },
-  low: { budgetMs: Infinity, camera: 'vga', poseSearchMs: 4000, poseCensusMs: 4000, oneEuro: { minCutoff: 1.5, beta: 30, dCutoff: 1 }, drawFps: 30, glow: false },
+  high: { budgetMs: 40, poseSearchMs: 250, poseCensusMs: 1000, oneEuro: { minCutoff: 1.5, beta: 20, dCutoff: 1 }, drawFps: 60, glow: true },
+  medium: { budgetMs: 80, poseSearchMs: 2000, poseCensusMs: 4000, oneEuro: { minCutoff: 1.5, beta: 20, dCutoff: 1 }, drawFps: 60, glow: true },
+  low: { budgetMs: Infinity, poseSearchMs: 4000, poseCensusMs: 8000, oneEuro: { minCutoff: 1.5, beta: 30, dCutoff: 1 }, drawFps: 30, glow: false },
 };
 
 export interface DeviceInfo {
-  /** navigator.hardwareConcurrency */
+  /** navigator.hardwareConcurrency (Safari reports 4 on any device with fewer than 8 cores). */
   cores?: number;
   /** navigator.deviceMemory (GB; Chrome only, capped at 8) */
   memoryGB?: number;
@@ -61,32 +57,35 @@ export interface DeviceInfo {
 /** Software GPUs: detection on them is as slow as the CPU delegate. */
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|microsoft basic render/i;
 
-/** The tier to start at, from what the browser says (corrected by measurement within seconds). */
+/** The tier to start at, from what the browser says (the first measurement with a hand in view corrects it). */
 export function initialTier(d: DeviceInfo): Tier {
   if (d.delegate === 'CPU' || (d.renderer && SOFTWARE.test(d.renderer))) return 'low';
-  const weak = (d.cores !== undefined && d.cores <= 4) || (d.memoryGB !== undefined && d.memoryGB <= 3);
+  // Few cores alone says little (every iPhone reports 4); little memory says more.
+  const weak = d.memoryGB !== undefined && d.memoryGB <= 3;
   if (d.mobile) return weak ? 'low' : 'medium';
-  return weak ? 'medium' : 'high';
+  return weak || (d.cores !== undefined && d.cores <= 2) ? 'medium' : 'high';
 }
 
 export interface TierConfig {
-  /** Median over this window, ms. */
+  /** Recent median over this window, ms. */
   windowMs: number;
-  /** At least this many samples in the window before deciding. */
+  /** At least this many results of a hand count before its median is used. */
   minSamples: number;
-  /** Step down when the median is over budget × this. */
+  /** A hand count's reference: the median of its first results, over at most this many results … */
+  refSamples: number;
+  /** … or this long from its first result, ms. */
+  refMs: number;
+  /** Step down when a hand count's recent median reaches its reference × this. */
   downFactor: number;
-  /** Step up when the median has been under the higher tier's budget × this … */
+  /** Step up when every hand count's recent median has stayed under its reference × this … */
   upFactor: number;
-  /** … for this long at the current tier, ms. */
+  /** … for this long, ms. Never above the tier the first measurement chose. */
   upAfterMs: number;
   /** No two changes closer than this, ms. */
   minDwellMs: number;
-  /** The first measurement (after `settleMs` of results) may set the tier directly, up or down. */
-  settleMs: number;
 }
 
-export const TIER_CONFIG: TierConfig = { windowMs: 5000, minSamples: 20, downFactor: 1.5, upFactor: 0.6, upAfterMs: 60_000, minDwellMs: 10_000, settleMs: 4000 };
+export const TIER_CONFIG: TierConfig = { windowMs: 5000, minSamples: 20, refSamples: 60, refMs: 30_000, downFactor: 1.5, upFactor: 1.2, upAfterMs: 60_000, minDwellMs: 10_000 };
 
 export type Pressure = 'nominal' | 'fair' | 'serious' | 'critical';
 
@@ -96,20 +95,34 @@ export interface TierChange {
   why: string;
 }
 
-/** The tier a median worker time belongs to. */
+/** The tier a median worker time with a hand in view belongs to (the first measurement). */
 export function tierFor(medianMs: number): Tier {
   if (medianMs <= TIERS.high.budgetMs) return 'high';
   if (medianMs <= TIERS.medium.budgetMs) return 'medium';
   return 'low';
 }
 
+const median = (xs: readonly number[]): number => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s[s.length >> 1]!;
+};
+
+/** Hand-count bucket: 0, 1, or 2 and more. */
+const bucketOf = (hands: number): 0 | 1 | 2 => (hands <= 0 ? 0 : hands === 1 ? 1 : 2);
+
 export class TierController {
-  private samples: { t: number; ms: number }[] = [];
+  private samples: { t: number; ms: number; b: 0 | 1 | 2 }[] = [];
+  private refs: { first: number; ms: number[]; value: number | null }[] = [
+    { first: NaN, ms: [], value: null },
+    { first: NaN, ms: [], value: null },
+    { first: NaN, ms: [], value: null },
+  ];
   private changedAt = -Infinity;
   private settled = false;
-  private firstAt: number | null = null;
+  /** The tier the first measurement chose: stepping up never goes above it. */
+  private ceiling: Tier;
   private pressureNow: Pressure = 'nominal';
-  /** Since when the median has been low enough to step up. */
+  /** Since when every hand count has been back near its reference. */
   private upOkSince: number | null = null;
 
   constructor(
@@ -117,7 +130,9 @@ export class TierController {
     private readonly cfg: TierConfig = TIER_CONFIG,
     /** Fixed by the user (?tier=): never changes. */
     private readonly fixed = false,
-  ) {}
+  ) {
+    this.ceiling = current;
+  }
 
   get tier(): Tier {
     return this.current;
@@ -127,50 +142,69 @@ export class TierController {
     return TIERS[this.current];
   }
 
-  /** The median worker time over the window, or NaN. */
+  /** The recent median worker time with a hand in view, or NaN. */
   get medianMs(): number {
-    if (!this.samples.length) return NaN;
-    const s = this.samples.map((x) => x.ms).sort((a, b) => a - b);
-    return s[s.length >> 1]!;
+    const xs = this.samples.filter((x) => x.b > 0).map((x) => x.ms);
+    return xs.length ? median(xs) : NaN;
   }
 
-  /** One processed frame: the worker's time for it. Returns a change, or null. */
-  add(t: number, workerMs: number): TierChange | null {
-    this.firstAt ??= t;
-    this.samples.push({ t, ms: workerMs });
+  /** One processed frame: the worker's time for it and the hands found. Returns a change, or null. */
+  add(t: number, workerMs: number, hands: number): TierChange | null {
+    const b = bucketOf(hands);
+    this.samples.push({ t, ms: workerMs, b });
     while (this.samples.length && this.samples[0]!.t < t - this.cfg.windowMs) this.samples.shift();
-    if (this.fixed || this.samples.length < this.cfg.minSamples) return null;
-    const m = this.medianMs;
-    if (!this.settled && t - this.firstAt >= this.cfg.settleMs) {
+    const ref = this.refs[b]!;
+    if (ref.value === null) {
+      if (Number.isNaN(ref.first)) ref.first = t;
+      ref.ms.push(workerMs);
+      if (ref.ms.length >= this.cfg.refSamples || (ref.ms.length >= this.cfg.minSamples && t - ref.first >= this.cfg.refMs)) {
+        ref.value = median(ref.ms);
+        ref.ms = [];
+      }
+    }
+    if (this.fixed) return null;
+    if (!this.settled) {
+      // The first measurement with a hand in view sets the tier, both ways (a weak guess, a strong laptop).
+      const withHands = [...this.refs[1]!.ms, ...this.refs[2]!.ms];
+      const known = [this.refs[1]!.value, this.refs[2]!.value].filter((v): v is number => v !== null);
+      if (known.length === 0 && withHands.length < this.cfg.minSamples) return null;
       this.settled = true;
-      // Measured: trust it over the guess, both ways (a strong laptop guessed medium, a weak phone guessed medium).
-      const want = tierFor(m);
-      if (want !== this.current) return this.change(t, want, `measured ${Math.round(m)} ms a frame`);
+      const m = known.length ? Math.min(...known) : median(withHands);
+      let want = tierFor(m);
+      if (this.pressureNow === 'critical') want = 'low';
+      else if (this.pressureNow === 'serious' && want !== 'low') want = TIER_ORDER[TIER_ORDER.indexOf(want) + 1]!;
+      this.ceiling = tierFor(m);
+      if (want !== this.current) return this.change(t, want, `measured ${Math.round(m)} ms a frame with a hand in view`);
       return null;
     }
-    if (!this.settled) return null;
     if (t - this.changedAt < this.cfg.minDwellMs) return null;
     const i = TIER_ORDER.indexOf(this.current);
-    const budget = TIERS[this.current].budgetMs;
-    if (i < TIER_ORDER.length - 1 && m > budget * this.cfg.downFactor) {
-      return this.change(t, TIER_ORDER[i + 1]!, `slow: ${Math.round(m)} ms a frame (budget ${budget})`);
+    // Slower than its own start, for the same hand count: the device is heating up (or busy).
+    let near = true;
+    for (const k of [1, 2] as const) {
+      const r = this.refs[k]!.value;
+      const recent = this.samples.filter((x) => x.b === k).map((x) => x.ms);
+      if (r === null || recent.length < this.cfg.minSamples) continue;
+      const m = median(recent);
+      if (i < TIER_ORDER.length - 1 && m >= r * this.cfg.downFactor) {
+        return this.change(t, TIER_ORDER[i + 1]!, `slower: ${Math.round(m)} ms a frame with ${k === 1 ? '1 hand' : '2 hands'}, against ${Math.round(r)} at the start`);
+      }
+      if (m > r * this.cfg.upFactor) near = false;
     }
-    if (i > 0 && this.pressureNow !== 'serious' && this.pressureNow !== 'critical') {
-      const higher = TIER_ORDER[i - 1]!;
-      if (m <= TIERS[higher].budgetMs * this.cfg.upFactor) {
-        this.upOkSince ??= t;
-        if (t - this.upOkSince >= this.cfg.upAfterMs && t - this.changedAt >= this.cfg.upAfterMs) {
-          return this.change(t, higher, `fast again: ${Math.round(m)} ms a frame`);
-        }
-      } else this.upOkSince = null;
-    }
+    const ceilingIndex = TIER_ORDER.indexOf(this.ceiling);
+    if (i > ceilingIndex && near && this.pressureNow !== 'serious' && this.pressureNow !== 'critical') {
+      this.upOkSince ??= t;
+      if (t - this.upOkSince >= this.cfg.upAfterMs) return this.change(t, TIER_ORDER[i - 1]!, 'back to its starting speed');
+    } else this.upOkSince = null;
     return null;
   }
 
-  /** The Compute Pressure API's state (Chrome desktop). Serious steps down one, critical to low. */
+  /** The Compute Pressure API's state (Chrome desktop). Serious steps down one, critical to low; both block stepping up. */
   pressure(t: number, state: Pressure): TierChange | null {
     this.pressureNow = state;
-    if (this.fixed || (state !== 'serious' && state !== 'critical')) return null;
+    if (state === 'serious' || state === 'critical') this.upOkSince = null;
+    // Before the first measurement, the settling step applies it.
+    if (this.fixed || !this.settled || (state !== 'serious' && state !== 'critical')) return null;
     if (this.current === 'low' || t - this.changedAt < this.cfg.minDwellMs) return null;
     const to: Tier = state === 'critical' ? 'low' : TIER_ORDER[TIER_ORDER.indexOf(this.current) + 1]!;
     return this.change(t, to, `the device reports ${state} pressure`);
@@ -181,7 +215,7 @@ export class TierController {
     this.current = to;
     this.changedAt = t;
     this.upOkSince = null;
-    // A fresh window: the old samples belong to the old settings.
+    // A fresh window: the old results belong to the old settings. The references stay (the device's own speed).
     this.samples = [];
     return { from, to, why };
   }

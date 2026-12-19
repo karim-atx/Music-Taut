@@ -83,6 +83,12 @@ applyProfile(trackingProfile.profile);
 const profilePose = { searchMs: TRACKING.poseSearchMs, censusMs: TRACKING.poseCensusMs };
 /** `?tier=` fixes the capability tier (testing). */
 const fixedTier = tierFromParams(new URLSearchParams(location.search));
+/**
+ * `?detectfps=N` (dev, QA round 2 finding 3): at most N hand detections a second, to test live whether a cap keeps
+ * a phone cooler (detection is its main GPU load; no tier changes it). Off unless set.
+ */
+const detectCap = Math.max(0, Number(new URLSearchParams(location.search).get('detectfps')) || 0);
+let lastDetectAt = -Infinity;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function $<T extends HTMLElement>(id: string): T {
@@ -205,8 +211,8 @@ let stopPressure: () => void = () => {};
 /** Last screen frame drawn (for the low tier's 30 fps cap). */
 let lastDrawAt = -Infinity;
 
-/** Applies a capability tier's settings (camera, pose, display filter, frame rate and glow are read where used). */
-function applyTier(tier: Tier, cam: CameraSession | null, tracker: Tracker | null): void {
+/** Applies a capability tier's settings (pose, display filter; frame rate and glow are read where used). */
+function applyTier(tier: Tier): void {
   const s = TIERS[tier];
   TRACKING.poseSearchMs = Math.max(profilePose.searchMs, s.poseSearchMs);
   TRACKING.poseCensusMs = Math.max(profilePose.censusMs, s.poseCensusMs);
@@ -215,12 +221,11 @@ function applyTier(tier: Tier, cam: CameraSession | null, tracker: Tracker | nul
     TRACKING.oneEuro.image = { ...s.oneEuro };
     syncFilterSliders();
   }
-  if (s.camera === 'vga' && cam && tracker && Math.max(cam.width, cam.height) > 640) void lowerCameraResolution(cam, tracker);
 }
 
-function onTierChange(ch: TierChange, cam: CameraSession | null, tracker: Tracker | null): void {
+function onTierChange(ch: TierChange): void {
   console.info(`Capability tier ${ch.from} → ${ch.to}: ${ch.why}.`);
-  applyTier(ch.to, cam, tracker);
+  applyTier(ch.to);
   if (state.source) state.source.tier = ch.to;
 }
 let audio: AudioEngine | null = null;
@@ -360,6 +365,8 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
       // Snaps into place with a small twang and one quick wobble.
       audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TWANG.strength, position: 0.5, direction: 1, pan: 0, stringId: e.string.id });
       vibrationFor(e.string).excite(nowMs, 0.35, 0.5);
+      // Guided play's stretch-and-pin tasks wait for this.
+      pinchTest.stringPinned(e.string.id, e.string.note, nowMs);
     } else if (e.type === 'removed') {
       audio?.stop(150, e.id);
       if (e.reason === 'limit') showToast('Six strings is the limit — the oldest one faded away');
@@ -367,7 +374,7 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
       lastCreated = { id: e.string.id, instrument: e.string.instrument, fingers: [...e.string.fingers] };
       updateWrongButton();
       // Guided play waits for the string it asked for.
-      pinchTest.stringMade(e.string.instrument, nowMs);
+      pinchTest.stringMade(e.string.instrument, nowMs, e.string.id);
     } else if (e.type === 'instrument') {
       showToast(`Changed to ${instrument(e.string.instrument).name}`);
       vibrationFor(e.string).excite(nowMs, 0.25, 0.5);
@@ -503,8 +510,10 @@ function draw(now: number): void {
     const fade = s.state === 'removing' ? Math.max(0, 1 - (pt(now) - (s.removedAt ?? pt(now))) / 450) : 1;
     const v = vibrations.get(s.id) ?? null;
     v?.prune(now);
-    const left = (since: number | null) => (since === null || s.state !== 'live' ? null : Math.max(0, 1 - (pt(now) - since) / GESTURES.string.regrabMs));
-    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], alpha: fade, label: noteName(s.note), vibration: v, live: s.state === 'live', slipA: left(s.aSlip), slipB: left(s.bSlip) });
+    // Share of the slipping end's re-grab time left (the countdown ring).
+    const left = (since: number | null, until: number | null) =>
+      since === null || until === null || s.state !== 'live' ? null : Math.max(0, Math.min(1, (until - pt(now)) / Math.max(1, until - since)));
+    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], alpha: fade, label: noteName(s.note), vibration: v, live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
   }
   drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches, state.mode !== 'live' || !device?.mobile || TIERS[tiers.tier].glow);
   drawStringTags(view, dpr);
@@ -937,6 +946,22 @@ function placeHintsBelowReadout(): void {
   else root.setProperty('--readout-bottom', `${Math.ceil(debugReadout.getBoundingClientRect().bottom)}px`);
 }
 
+const hintsEl = document.querySelector<HTMLElement>('.hints');
+let lastLookingPlaced = 0;
+/**
+ * Keeps "Looking for your hands…" below the hints (a phone in portrait with the slow-camera hint, a toast and the
+ * distance hint can reach the middle of the screen): sets the lowest centre that clears them, 4 times a second.
+ */
+function placeLookingBelowHints(now: number): void {
+  if (lookingEl.hidden || !hintsEl || now - lastLookingPlaced < 250) return;
+  lastLookingPlaced = now;
+  const shown = [...hintsEl.children].filter((c) => (c as HTMLElement).offsetParent !== null);
+  const bottom = shown.reduce((b, c) => Math.max(b, c.getBoundingClientRect().bottom), 0);
+  const root = document.documentElement.style;
+  if (!bottom) root.removeProperty('--looking-min-top');
+  else root.setProperty('--looking-min-top', `${Math.ceil(bottom + 10 + lookingEl.offsetHeight / 2)}px`);
+}
+
 function updateDebug(now: number): void {
   if (debugReadout.hidden || now - lastDebugUpdate < 250) return;
   lastDebugUpdate = now;
@@ -1154,7 +1179,7 @@ function enterLive(): void {
   slowHintEl.hidden = true;
   device = readDeviceInfo(tracker.delegate);
   tiers = new TierController(fixedTier ?? initialTier(device), TIER_CONFIG, fixedTier !== null);
-  applyTier(tiers.tier, cam, tracker);
+  applyTier(tiers.tier);
   state.source.tier = tiers.tier;
   state.source.device = describeDevice(device);
   // "Come a bit closer" below 15% of the frame on laptops and desktops, 10% on phones (QA-1 F5: below 20%, laptop
@@ -1163,7 +1188,7 @@ function enterLive(): void {
   stopPressure();
   stopPressure = watchPressure((p) => {
     const ch = tiers.pressure(performance.now(), p);
-    if (ch) onTierChange(ch, state.camera, state.tracker);
+    if (ch) onTierChange(ch);
   });
   startCard.hidden = true;
   hud.hidden = false;
@@ -1178,13 +1203,15 @@ function enterLive(): void {
     if (state.mode !== 'live') return;
     stats.addCameraFrame(now);
     cameraFpsHint.frame(now);
+    placeLookingBelowHints(now);
     videoLayer.markDirty();
     // One frame at a time: while the tracker is busy, newer camera frames are
     // skipped rather than queued, so the hands shown are never stale.
-    if (tracker.busy) {
+    if (tracker.busy || (detectCap > 0 && now - lastDetectAt < 1000 / detectCap - 4)) {
       loopStats.skip();
       return;
     }
+    lastDetectAt = now;
     const sent = performance.now();
     const pose =
       tracker.canPose && engine.wantsPose(pt(now), state.hands.length, { fps: TRACKING.poseFps, searchMs: TRACKING.poseSearchMs, censusMs: TRACKING.poseCensusMs });
@@ -1205,22 +1232,12 @@ function enterLive(): void {
         if (refind) loopInfo.refind = refind;
         recordFrame(hands, now, detectionMs, poses ?? null, out, loopStats.frame(done, loopInfo));
         // Capability tier: the worker's time per frame (on the main thread, the detection time).
-        const ch = tiers.add(done, workerMs ?? detectionMs);
-        if (ch) onTierChange(ch, cam, tracker);
+        const ch = tiers.add(done, workerMs ?? detectionMs, hands.length);
+        if (ch) onTierChange(ch);
       },
       (err: unknown) => console.warn('Hand detection failed for one frame.', err),
     );
   });
-}
-
-async function lowerCameraResolution(cam: CameraSession, tracker: Tracker): Promise<void> {
-  try {
-    await cam.lowerResolution();
-    if (state.mode === 'live' && state.camera === cam) state.source = cameraSource(cam, tracker);
-    console.info(`Hand detection is slow: camera lowered to ${cam.width}×${cam.height}.`);
-  } catch (err) {
-    console.warn('Could not lower the camera resolution.', err);
-  }
 }
 
 // The camera image size can change (rotation, lower resolution): keep the source in step.
@@ -1309,10 +1326,10 @@ const pinchTest = new PinchTestRunner(
     recordButton.disabled = state.mode !== 'live';
     updateWrongButton();
   },
-  // Guided play clears the strings at each task and on Retry.
-  (now) => {
-    audio?.stop(150);
-    doAction({ type: 'clear' }, now);
+  // Guided play clears the strings on Retry, and the pinned ones at each task (a string still being stretched stays).
+  (now, keepLive) => {
+    if (!keepLive) audio?.stop(150);
+    doAction(keepLive ? { type: 'clear', keepLive: true } : { type: 'clear' }, now);
   },
 );
 

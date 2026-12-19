@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GUIDED_CAP_MS, GUIDED_TIMING, GUIDED_VIEWS, GuidedSession, guidedIntro, guidedMaxMs, guidedTaskList, howTo, type GuidedTask } from '../../src/dev/guidedSession';
+import { GUIDED_CAP_MS, GUIDED_TIMING, GUIDED_VIEWS, GuidedSession, PIN_WITHIN, guidedIntro, guidedMaxMs, guidedTaskList, howTo, type GuidedTask } from '../../src/dev/guidedSession';
+import { noteName, noteWindow } from '../../src/model/pitch';
 import { parseRecording } from '../../src/dev/recordingFormat';
 import { INSTRUMENTS } from '../../src/model/instruments';
 import { recording } from '../helpers/synthetic';
@@ -7,9 +8,15 @@ import { recording } from '../helpers/synthetic';
 const T = GUIDED_TIMING;
 
 describe('guided play task list', () => {
-  it('twelve tasks, four per view, each instrument twice in two different views, never twice in a row', () => {
+  it('twelve make tasks, four per view, each instrument twice in two different views, never twice in a row; a stretch-and-pin task ends each view', () => {
     for (const seed of [1, 2, 3, 42, 1234567]) {
-      const tasks = guidedTaskList(seed);
+      const all = guidedTaskList(seed);
+      expect(all).toHaveLength(15);
+      const stretch = all.filter((t) => t.targetNote !== undefined);
+      expect(stretch.map((t) => t.orientation).sort()).toEqual([...GUIDED_VIEWS].sort());
+      for (const t of stretch) expect(noteWindow(t.instrument).slice(3, 8)).toContain(t.targetNote);
+      for (let k = 1; k < all.length; k++) expect(all[k]!.instrument, `${seed} ${k}`).not.toBe(all[k - 1]!.instrument);
+      const tasks = all.filter((t) => t.targetNote === undefined);
       expect(tasks).toHaveLength(12);
       for (const v of GUIDED_VIEWS) expect(tasks.filter((t) => t.orientation === v)).toHaveLength(4);
       for (const i of INSTRUMENTS) {
@@ -17,19 +24,38 @@ describe('guided play task list', () => {
         expect(mine, i.id).toHaveLength(2);
         expect(mine[0]!.orientation).not.toBe(mine[1]!.orientation);
       }
-      for (let k = 1; k < tasks.length; k++) expect(tasks[k]!.instrument).not.toBe(tasks[k - 1]!.instrument);
       // Views come in blocks (one get-ready card each).
-      const blocks = tasks.map((t) => t.orientation).filter((v, k, a) => k === 0 || a[k - 1] !== v);
+      const blocks = all.map((t) => t.orientation).filter((v, k, a) => k === 0 || a[k - 1] !== v);
       expect(blocks).toHaveLength(3);
     }
   });
 
-  it('the whole test stays under 4 minutes, even if every task runs to its limit; the first card says so', () => {
+  it('the whole test stays under 5 minutes, even if every task runs to its limit; the first card says so', () => {
     const tasks = guidedTaskList(5);
     const max = guidedMaxMs(tasks);
-    expect(max).toBe(T.introMs + 3 * T.readyMs + 12 * (T.taskMs + T.successMs));
+    expect(max).toBe(T.introMs + 3 * T.readyMs + 15 * (T.taskMs + T.successMs));
     expect(max).toBeLessThan(GUIDED_CAP_MS);
-    expect(guidedIntro(tasks)).toMatch(/^12 tasks, at most 3 min 48 s\. Each task waits .*\(up to 16 s\)/);
+    expect(guidedIntro(tasks)).toMatch(/^15 tasks, at most 4 min 41 s\. Each task waits .*\(up to 16 s\)/);
+  });
+
+  it('stretch and pin: a string pinned near the target succeeds; pinned elsewhere is a failed try; a string from before the task never counts', () => {
+    const target = noteWindow('harp')[5]!;
+    const tasks: GuidedTask[] = [{ instrument: 'harp', orientation: 'palm', targetNote: target }];
+    const s = new GuidedSession(tasks, 'picker');
+    s.start(0);
+    const t0 = T.introMs + T.readyMs;
+    s.update(t0);
+    expect(s.view(t0).title).toBe(`Pin a Harp string at ${noteName(target)}`);
+    s.stringPinned(99, target, t0 + 100); // made before the task: ignored
+    s.stringMade('harp', t0 + 1000, 1);
+    expect(s.results).toHaveLength(0);
+    s.stringPinned(1, target + PIN_WITHIN + 3, t0 + 2000);
+    expect(s.view(t0 + 2000).feedback).toMatch(/^Pinned at .* \(try 1\)\. Aim for/);
+    s.stringMade('guitar', t0 + 3000, 2); // wrong instrument: try 2
+    s.stringMade('harp', t0 + 4000, 3);
+    s.stringPinned(3, target - 1, t0 + 5000);
+    expect(s.results[0]).toMatchObject({ outcome: 'success', tries: 3, wrongTries: 1, targetNote: target, pinned: [target + PIN_WITHIN + 3, target - 1] });
+    expect(s.view(t0 + 5100).kind).toBe('pluck');
   });
 
   it('cards say how to make the string in each mode', () => {
@@ -111,10 +137,10 @@ describe('guided play bookkeeping (tries, retry, skip, timeout)', () => {
       s.start(0);
       let t = 0;
       while (!s.update(t)) t += 50;
-      expect(s.results.map((r) => r.outcome)).toEqual(Array(12).fill('timeout'));
+      expect(s.results.map((r) => r.outcome)).toEqual(Array(15).fill('timeout'));
       // At most the planned time (no "Got it" cards when nothing is made).
       expect(t).toBeLessThanOrEqual(guidedMaxMs(tasks) / speed);
-      expect(t).toBeGreaterThanOrEqual((guidedMaxMs(tasks) - 12 * T.successMs) / speed);
+      expect(t).toBeGreaterThanOrEqual((guidedMaxMs(tasks) - 15 * T.successMs) / speed);
     }
   });
 

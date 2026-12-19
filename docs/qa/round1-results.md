@@ -1,5 +1,7 @@
 # QA round 1: results (before → after)
 
+> **Updated by QA round 2** ([round2-results.md](round2-results.md)): the string rules, the jump guard and the measurement method changed after this page was written. The tables here are the round 1 state; the current numbers are in round 2's results. Corrections are marked "QA round 2".
+
 "Before" is commit `bef5a0e` (Round 2b, what the user tested live). "After" is this branch with the changes in [round1-synthesis.md](round1-synthesis.md).
 
 Both were measured by the same script on the same recordings:
@@ -20,7 +22,7 @@ Picker mode (the default):
 | wrong-length pins / min of holding | 9.02 | **3.37** | 4.98 | **1.00** |
 | pin error at a deliberate release, median (p90), palm lengths | 0.24 (0.45) | **0.04 (0.13)** | 0.35 (0.57) | **0.03 (0.09)** |
 | re-grabs (an end slipped and was taken back) | 0 | 6 | 0 | 2 |
-| release delay, Release card → end pinned, median | 1176 ms | 1558 ms | 1336 ms | 1535 ms |
+| Release card → pinch end, median (QA round 2: this was labelled "→ end pinned"; the end pinned later still) | 1176 ms | 1558 ms | 1336 ms | 1535 ms |
 | false-hold share of open/move/point steps | 10.4% | 13.6% | 10.0% | 13.0% |
 
 Finger mode (Advanced):
@@ -71,7 +73,7 @@ Recall = the share of pinch-and-hold time the pinch is held. In picker mode the 
 
 QA-2's guarded version is implemented and on (`GESTURES.pinch.selfCal`). It only moves the index distance start, within 0.85–1.15× the shipped level, and never above half the player's resting open distance.
 
-On these recordings it changes nothing measurable:
+On these recordings it changes nothing measurable (QA round 2 correction: it does change behaviour, settling at its lower limit, 15% stricter, on 5 of the 8 recordings, at no measured cost; and it now learns only from the main player's hands):
 - false pinches with it on, off, or tighten-only: 1.55 / 1.55 / 1.55 per minute (laptop) and 1.15 / 1.15 / 1.15 (phone);
 - recall and string numbers are within one event.
 
@@ -96,7 +98,8 @@ Share of palm/back steps where the main hand is read as the right face (after 60
   - In finger mode the jump guard raises laptop false pinches from 0.78 to 1.16/min (one more onset).
   - It changes nothing in picker mode, the default.
   - It is kept on for the orientation gain.
-- Same-label fix: when both of one player's hands carry the same confident label, the less sure one is read as the other hand. It doesn't change these single-hand numbers; it matters for two-hand play.
+  - **QA round 2: the jump guard is now off.** Measured again it cost finger-mode laptop palm-on recall 86 → 78% and picker palm-on 93 → 87%, more than its orientation gain is worth.
+- Same-label fix: when both of one player's hands carry the same confident label, the less sure one is read as the other hand (QA round 2: now by position, and only for one player). It doesn't change these single-hand numbers; it matters for two-hand play.
 
 ## Responsiveness and end-to-end latency
 
@@ -110,7 +113,7 @@ Share of palm/back steps where the main hand is read as the right face (after 60
 
 The end-to-end figure is an estimate, not a measurement:
 - QA-1 measured about 200 ms for `new` against about 175 ms for baseline. The filter accounted for 20–25 ms of that, and is now matched.
-- The pose model now runs only after a hand result arrives, so it never delays a hand detection. On the phone it also runs every 2 s while searching, instead of 4 times a second.
+- The pose model now runs only after a hand result arrives. (QA round 2: this does **not** mean it never delays a hand detection: a camera frame that arrives while pose runs waits for it.) On the phone it also runs every 2 s while searching, instead of 4 times a second.
 - The live loop line in the dev readout now shows `e2e decide/drawn`: camera frame capture → decision, and → drawn, from the camera's own capture time where the browser gives it. **A human must read it live**, on both devices, with `?config=new` and `?config=baseline`.
 
 ## Phantom hands, false strings

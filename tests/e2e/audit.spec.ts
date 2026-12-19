@@ -149,7 +149,7 @@ test('guided play: tasks wait with Retry and Skip, skip themselves at the time l
   await page.goto('./?dev=1');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
-  // 8× faster: each task waits 2 s instead of 16 (about 30 s in all).
+  // 8× faster: each task waits 2 s instead of 16 (about 37 s in all).
   await page.evaluate(() => (window as unknown as { __taut: { pinchTestSpeed(s: number): void } }).__taut.pinchTestSpeed(8));
   const download = page.waitForEvent('download', { timeout: 60_000 });
   await page.getByRole('button', { name: 'Guided play' }).click();
@@ -159,7 +159,7 @@ test('guided play: tasks wait with Retry and Skip, skip themselves at the time l
   // Skip the intro card, and the first get-ready card if it is still up, to reach a task.
   const skip = card.getByRole('button', { name: /^Skip/ });
   await skip.click();
-  await expect.poll(async () => (await card.textContent()) ?? '', { timeout: 10_000 }).toMatch(/task \d+ of 12/);
+  await expect.poll(async () => (await card.textContent()) ?? '', { timeout: 10_000 }).toMatch(/task \d+ of 15/);
   // In picker mode (the default) the card asks to choose on the palette.
   await expect(card).toContainText('on the palette');
   await card.getByRole('button', { name: /^Retry/ }).click();
@@ -172,14 +172,16 @@ test('guided play: tasks wait with Retry and Skip, skip themselves at the time l
   expect(rec.pinchTest?.mode).toBe('picker');
   expect(rec.guidedPlay?.mode).toBe('picker');
   const tasks = rec.guidedPlay!.tasks;
-  expect(tasks).toHaveLength(12);
+  expect(tasks).toHaveLength(15);
   expect(tasks.every((t) => t.outcome !== 'success' && t.made.length === 0)).toBe(true);
+  // Three stretch-and-pin tasks (one per view) save their target note.
+  expect(tasks.filter((t) => t.targetNote !== undefined && Array.isArray(t.pinned))).toHaveLength(3);
   expect(tasks.filter((t) => t.outcome === 'skipped').length).toBeGreaterThanOrEqual(1);
   // The task Retry was pressed in counts a try with no string.
   expect(tasks.some((t) => t.noStringTries === 1 && t.tries === 1)).toBe(true);
   // Every frame is labelled; task cards carry the instrument asked for.
   expect(rec.frames.every((f) => f.label)).toBe(true);
-  expect(rec.pinchTest!.steps.filter((s) => s.kind === 'make' && s.instrument)).toHaveLength(12);
+  expect(rec.pinchTest!.steps.filter((s) => s.kind === 'make' && s.instrument)).toHaveLength(15);
   await expect(card).toBeHidden();
   await expect(page.locator('#dev-status')).toContainText('Saved taut-guided-play-');
 });

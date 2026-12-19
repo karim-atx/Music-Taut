@@ -30,11 +30,11 @@ describe('the new guided recordings', () => {
     expect(s[i - 1]).toMatchObject({ kind: 'pinch', orientation: 'palm', finger: s[i]!.finger });
   });
 
-  it('guided play: tasks that wait for the player, under 4 minutes, the total on the first card; the order comes from the seed', () => {
+  it('guided play: tasks that wait for the player, under 5 minutes, the total on the first card; the order comes from the seed', () => {
     const g = guidedPlay(7);
-    expect(g.tasks).toHaveLength(12);
+    expect(g.tasks).toHaveLength(15);
     expect(guidedMaxMs(g.tasks!)).toBeLessThan(GUIDED_CAP_MS);
-    expect(g.steps[0]!.detail).toMatch(/^12 tasks, at most 3 min \d+ s\./);
+    expect(g.steps[0]!.detail).toMatch(/^15 tasks, at most 4 min \d+ s\./);
     expect(guidedPlay(7).tasks).toEqual(g.tasks);
     expect(guidedPlay(8).tasks).not.toEqual(g.tasks);
   });

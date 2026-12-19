@@ -38,12 +38,12 @@ export class PinchTestRunner {
   /** Speed factor (tests run it faster). */
   speed = 1;
 
-  /** `clearStrings`: clears the board (Guided play: at each task, and on Retry). */
+  /** `clearStrings`: clears the board (Guided play: on Retry; at each task the pinned strings only, `keepLive`). */
   constructor(
     private readonly el: PinchTestElements,
     private readonly recorder: LandmarkRecorder,
     private readonly onDone: (message: string) => void,
-    private readonly clearStrings: (now: number) => void = () => {},
+    private readonly clearStrings: (now: number, keepLive?: boolean) => void = () => {},
   ) {
     el.stop.addEventListener('click', () => this.finish(false));
     el.retry.addEventListener('click', () => {
@@ -64,11 +64,19 @@ export class PinchTestRunner {
   }
 
   /** Guided play: a string was made (any instrument). */
-  stringMade(id: InstrumentId, now: number): void {
+  stringMade(id: InstrumentId, now: number, stringId?: number): void {
     // Time limits first, so a string made after a task timed out never counts for it.
     this.tick(now);
     if (!this.running || !this.session) return;
-    this.session.stringMade(id, now - this.startedAt);
+    this.session.stringMade(id, now - this.startedAt, stringId);
+    this.tick(now);
+  }
+
+  /** Guided play: a string pinned (stretch-and-pin tasks). */
+  stringPinned(stringId: number, note: number, now: number): void {
+    this.tick(now);
+    if (!this.running || !this.session) return;
+    this.session.stringPinned(stringId, note, now - this.startedAt);
     this.tick(now);
   }
 
@@ -93,7 +101,7 @@ export class PinchTestRunner {
     this.startDate = new Date();
     this.index = -1;
     this.recorder.start(source, now, this.startDate, decisions);
-    const guided = test.tasks ? new GuidedSession(test.tasks, test.mode ?? 'fingers', { speed: this.speed, onTaskStart: (_task, at) => this.clearStrings(this.startedAt + at) }) : null;
+    const guided = test.tasks ? new GuidedSession(test.tasks, test.mode ?? 'fingers', { speed: this.speed, onTaskStart: (_task, at) => this.clearStrings(this.startedAt + at, true) }) : null;
     this.session = guided;
     if (guided) {
       // Each frame is labelled with the card running at its time (cards start and end as the player goes).

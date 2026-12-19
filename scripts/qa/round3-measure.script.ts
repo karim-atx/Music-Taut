@@ -12,8 +12,10 @@
  *   from contact, per view and device (both pinch tests per device).
  * Part B, strings: each recording drives the real StringBoard with the
  *   recorded hands plus a stand-in second hand that pinches whenever the
- *   recorded hand starts a pinch (3 palm lengths to the right, held until
- *   the recorded end pins). Then:
+ *   recorded hand starts a pinch (3 palm lengths to the right). It holds
+ *   through the recorded hand's slips in hold steps, and lets go when the
+ *   recorded hand lets go outside them (a deliberate release, as a player's
+ *   other hand would; QA round 2). Then:
  *   - accidental releases: pinch drops during hold segments (pinch and hold,
  *     keep pinching while turning, Angles test holds), per minute of holding;
  *   - wrong-length pins: the recorded hand's string end pinned during a hold
@@ -21,7 +23,10 @@
  *   - pin error at deliberate releases (the Release step after a hold): the
  *     pinned end against the pinch point when the Release card appeared,
  *     palm lengths;
- *   - release delay: Release card to the pinch ending (includes reaction time);
+ *   - release delay: Release card to the pinch ending, and to the end actually
+ *     pinned (QA round 2; both include reaction time);
+ *   - wrong-length pins are counted by when the end slipped (QA round 2), and
+ *     index-only releases are reported for picker mode;
  *   - false-hold share: time a pinch is held during open, move, point and
  *     swipe steps (300 ms trimmed at each end).
  */
@@ -129,6 +134,11 @@ interface Acc {
   relDelay: number[];
   falseMs: number;
   openMs: number;
+  /** QA round 2: Release card → the end actually pinned. */
+  pinDelay: number[];
+  /** QA round 2: index-finger hold segments only (what picker play asks for). */
+  idxHoldMs: number;
+  idxDrops: number;
 }
 
 const FAKE = -1;
@@ -150,10 +160,14 @@ function partB(name: string, acc: Acc): void {
     if (det < 0) continue;
     holdWindows.push([frames[det]!.t, endT]);
     acc.holdMs += endT - frames[det]!.t;
+    if (seg.finger === 'index') acc.idxHoldMs += endT - frames[det]!.t;
     let was = true;
     for (let i = det; i < frames.length && frames[i]!.t <= endT; i++) {
       const now = holds(frames[i]!.states, seg.finger);
-      if (was && !now) acc.drops++;
+      if (was && !now) {
+        acc.drops++;
+        if (seg.finger === 'index') acc.idxDrops++;
+      }
       was = now;
     }
   }
@@ -161,10 +175,13 @@ function partB(name: string, acc: Acc): void {
   // The board with a stand-in second hand.
   const board = new StringBoard();
   board.setPicker('guitar');
-  let fake: { serial: number; since: number; point: { x: number; y: number }; palm: number } | null = null;
+  /** The stand-in hand; `open`: it has let go (it stays in view). */
+  let fake: { serial: number; since: number; point: { x: number; y: number }; palm: number; open?: boolean } | null = null;
   let fakeSerial = 0;
   let realEnd: 'a' | 'b' | null = null;
   let live: TautString | null = null;
+  /** When the recorded hand's end last started slipping (QA round 2: wrong pins are counted by slip time). */
+  let slipT: number | null = null;
   const lastSerial = new Map<number, number>();
   /** The pinch point (of the hand holding the string end) when the last Release card appeared. */
   let cardPoint: { step: number; p: { x: number; y: number }; palm: number } | null = null;
@@ -185,33 +202,37 @@ function partB(name: string, acc: Acc): void {
       }
       lastSerial.set(h.id, s.serial);
     }
-    if (fake) hands.push({ id: FAKE, finger: 'index', pinchSince: fake.since, pinchSerial: fake.serial, point: fake.point, palm: fake.palm, closed: true } as StringHand);
+    if (fake) hands.push({ id: FAKE, finger: fake.open ? null : 'index', pinchSince: fake.open ? null : fake.since, pinchSerial: fake.serial, point: fake.point, palm: fake.palm, closed: !fake.open } as StringHand);
     const events = board.update(hands, f.t);
     for (const e of events) {
       if (e.type === 'created') {
         live = e.string;
         realEnd = e.string.aHand === FAKE ? 'b' : 'a';
       }
-      if (e.type === 'end' && e.what === 'regrab' && live && e.end === realEnd) acc.regrabs++;
+      if (e.type === 'end' && e.what === 'regrab' && live && e.end === realEnd) {
+        acc.regrabs++;
+        slipT = null;
+      }
+      if (e.type === 'end' && e.what === 'slip' && live && e.end === realEnd) {
+        slipT = f.t;
+        // A deliberate release (outside a hold step): the stand-in hand lets go with it, as a player's other hand would.
+        if (fake && !inHold(f.t)) fake.open = true;
+      }
+      if (e.type === 'end' && e.what === 'pinned' && e.end === realEnd) {
+        // The recorded hand's end is pinned for good.
+        const at = slipT ?? f.t;
+        if (inHold(at)) acc.wrongPins++;
+        const rel = steps.find((st) => st.kind === 'release' && at >= st.startMs && at <= st.endMs + 1500);
+        const p = e.string[realEnd];
+        if (rel && cardPoint && cardPoint.step === rel.step) acc.pinErr.push(Math.hypot(p.x - cardPoint.p.x, p.y - cardPoint.p.y) / cardPoint.palm);
+        if (rel && f.t - rel.startMs < 5000) acc.pinDelay.push(f.t - rel.startMs);
+        slipT = null;
+        if (fake) fake.open = true; // the stand-in lets go too
+      }
       if (e.type === 'cancelled' || e.type === 'pinned') {
         live = null;
         realEnd = null;
         fake = null;
-      }
-    }
-    if (live && realEnd) {
-      const s = live as TautString & { aSlip?: number | null; bSlip?: number | null };
-      const handKey = realEnd === 'a' ? 'aHand' : 'bHand';
-      const slip = (realEnd === 'a' ? s.aSlip : s.bSlip) ?? null;
-      const pinned = s[handKey] === null && slip === null;
-      if (pinned) {
-        // The recorded hand's end is pinned for good.
-        if (inHold(f.t)) acc.wrongPins++;
-        const rel = steps.find((st) => st.kind === 'release' && f.t >= st.startMs && f.t <= st.endMs + 1500);
-        if (rel && cardPoint && cardPoint.step === rel.step) acc.pinErr.push(Math.hypot(s[realEnd].x - cardPoint.p.x, s[realEnd].y - cardPoint.p.y) / cardPoint.palm);
-        fake = null; // the stand-in lets go too
-        live = null;
-        realEnd = null;
       }
     }
     // The point the string end's hand was pinching at just before each Release card.
@@ -263,14 +284,15 @@ it('round 3 measurements', async () => {
     deepMerge(GESTURES as unknown as Record<string, unknown>, JSON.parse(process.env.GEST));
   }
   const out: string[] = [`Round 3 measurements, ${MODE} mode. scripts/qa/round3-measure.script.ts`, '', ...partA(), ''];
-  out.push('== B. Strings: accidental releases/min of holding, wrong-length pins/min, re-grabs, pin error at deliberate release (palm lengths, median / p90), release delay (card → end, median / p90 ms), false-hold % ==');
+  out.push('== B. Strings: accidental releases/min of holding, wrong-length pins/min (by slip time), re-grabs, pin error at deliberate release (palm lengths, median / p90), Release card → pinch end and → end pinned (median / p90 ms), index-only releases, false-hold % ==');
   for (const [device, g] of Object.entries(GROUPS)) {
-    const acc: Acc = { holdMs: 0, drops: 0, wrongPins: 0, regrabs: 0, pinErr: [], relDelay: [], falseMs: 0, openMs: 0 };
+    const acc: Acc = { holdMs: 0, drops: 0, wrongPins: 0, regrabs: 0, pinErr: [], relDelay: [], falseMs: 0, openMs: 0, pinDelay: [], idxHoldMs: 0, idxDrops: 0 };
     for (const name of g.all) partB(name, acc);
     const min = acc.holdMs / 60000;
     out.push(
       `${device}: holding ${(acc.holdMs / 1000).toFixed(0)} s; accidental releases ${acc.drops} = ${f2(acc.drops / min)}/min; wrong-length pins ${acc.wrongPins} = ${f2(acc.wrongPins / min)}/min; re-grabs ${acc.regrabs}; ` +
-        `pin error n ${acc.pinErr.length} median ${f2(q(acc.pinErr, 0.5))} p90 ${f2(q(acc.pinErr, 0.9))}; release delay median ${f0(q(acc.relDelay, 0.5))} p90 ${f0(q(acc.relDelay, 0.9))}; false-hold ${f2((100 * acc.falseMs) / Math.max(1, acc.openMs))}%`,
+        `pin error n ${acc.pinErr.length} median ${f2(q(acc.pinErr, 0.5))} p90 ${f2(q(acc.pinErr, 0.9))}; card → pinch end median ${f0(q(acc.relDelay, 0.5))} p90 ${f0(q(acc.relDelay, 0.9))}; card → pinned median ${f0(q(acc.pinDelay, 0.5))} p90 ${f0(q(acc.pinDelay, 0.9))}; ` +
+        `index-only releases ${acc.idxDrops} = ${f2(acc.idxDrops / (acc.idxHoldMs / 60000))}/min; false-hold ${f2((100 * acc.falseMs) / Math.max(1, acc.openMs))}%`,
     );
   }
   const text = out.join('\n') + '\n';

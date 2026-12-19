@@ -17,6 +17,12 @@
  * over 50% shows the hint (a hand that big is lost often and, once lost
  * close up, is not found again), and a hand lost at over 40%, or while
  * touching the edge, shows it at once. Tracking works best at 25–45%.
+ *
+ * QA round 2 (vision finding 4): the edge rules fired for any hand cut off by
+ * the edge, whatever its size, so a normal-size hand resting at the bottom of
+ * a phone image showed "move back" 30–55% of the time. A hand at the edge
+ * now counts only when it is also big (`edgeSideShare`): a small hand at the
+ * edge is leaving the frame or resting, not too close.
  */
 import { handSize } from './zoom';
 import type { HandFrame } from './types';
@@ -40,6 +46,8 @@ export interface DistanceHintOptions {
   maxSideShare: number;
   /** A hand lost while its longer side was over this share shows the hint at once; with 2+ edge landmarks, so does a hand this big. */
   lostSideShare: number;
+  /** The edge rules count a hand only when its longer side is over this share too. */
+  edgeSideShare: number;
 }
 
 export const DEFAULT_DISTANCE_HINT: DistanceHintOptions = {
@@ -52,6 +60,7 @@ export const DEFAULT_DISTANCE_HINT: DistanceHintOptions = {
   lostEdgeLandmarks: 2,
   maxSideShare: 0.5,
   lostSideShare: 0.4,
+  edgeSideShare: 0.35,
 };
 
 /** The hand box's longer side as a share of the image's shorter side (`aspect`: width / height). */
@@ -82,7 +91,7 @@ export function isTooClose(hand: HandFrame, opts: DistanceHintOptions = DEFAULT_
   return (
     area > opts.maxAreaShare ||
     side > opts.maxSideShare ||
-    edges >= opts.minEdgeLandmarks ||
+    (side > opts.edgeSideShare && edges >= opts.minEdgeLandmarks) ||
     ((area > opts.lostAreaShare || side > opts.lostSideShare) && edges >= opts.lostEdgeLandmarks)
   );
 }
@@ -112,12 +121,14 @@ export class DistanceHint {
    * lost (from HandPersistence.justLost). Returns whether the hint should show.
    */
   update(hands: readonly HandFrame[], nowMs: number, justLost: readonly HandFrame[] = [], aspect = 16 / 9): boolean {
-    const lostWhileClose = justLost.some(
-      (h) =>
+    const lostWhileClose = justLost.some((h) => {
+      const side = sideShare(h, aspect);
+      return (
         handAreaShare(h) > this.opts.lostAreaShare ||
-        sideShare(h, aspect) > this.opts.lostSideShare ||
-        edgeLandmarkCount(h, this.opts.edgeMargin) >= this.opts.lostEdgeLandmarks,
-    );
+        side > this.opts.lostSideShare ||
+        (side > this.opts.edgeSideShare && edgeLandmarkCount(h, this.opts.edgeMargin) >= this.opts.lostEdgeLandmarks)
+      );
+    });
     if (lostWhileClose) {
       this.shown = true;
       this.since = null;

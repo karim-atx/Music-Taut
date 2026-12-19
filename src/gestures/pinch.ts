@@ -181,6 +181,8 @@ const ZERO: Record<Finger, number> = { index: 0, middle: 0, ring: 0, pinky: 0 };
 /** Pinch state of one hand. */
 export class HandPinch {
   private readonly pose: HandPoseTracker;
+  /** The hand was coasting (lost) since its last tracked frame. */
+  private wasCoasting = false;
   private readonly motion: Record<Finger, MotionSignal>;
   private readonly touching = new Set<Finger>();
   private readonly point: PointDetector;
@@ -220,6 +222,9 @@ export class HandPinch {
   picker: boolean;
   /** Much smaller than the largest hand in view (set by PinchTracker): no distance-rule start. */
   smallCopy = false;
+  /** This hand may teach the self-calibration (the main player's hands; set by PinchTracker). */
+  learns = true;
+  private weakSince: number | null = null;
   private readonly selfCal: DistanceSelfCalibration | null;
   /** The classifier's "no pinch" probability on the last frame (0 with the 'score' detector, which has none). */
   private pNone = 0;
@@ -272,6 +277,7 @@ export class HandPinch {
     this.releaseSince = null;
     this.openSince = null;
     this.slipping = false;
+    this.weakSince = null;
     this.releasing = null;
     this.closedNow = false;
     this.holdDs = [];
@@ -301,7 +307,15 @@ export class HandPinch {
   /** `aspect`: camera image width / height (the image landmarks are normalised separately in x and y). */
   update(hand: HandFrame, status: HandStatus, t: number, aspect = 16 / 9): PinchState {
     // Coasting: nothing changes; a held pinch stays held, and nothing new starts.
-    if (status !== 'tracked') return this.state;
+    if (status !== 'tracked') {
+      this.wasCoasting = true;
+      return this.state;
+    }
+    // Found again: its left/right is read afresh (the track may now hold the other hand).
+    if (this.wasCoasting) {
+      this.wasCoasting = false;
+      this.pose.unlock();
+    }
     const u = this.cfg.uncertain;
     if (u.edgeCut && (tipsOutside(hand) >= u.edgeTips || landmarksOutside(hand) >= u.edgeOutside)) return this.cutOff(t);
     this.edgeSince = null;
@@ -390,14 +404,16 @@ export class HandPinch {
     const dist = this.picker && this.cfg.distance.enabled;
     const some = FINGERS.reduce((s, f) => s + this.scores[f], 0);
     const byDistance = dist && calm && !this.smallCopy && this.dIndex <= this.distanceOn && some >= this.cfg.distance.gate;
+    // A small hand (`smallCopy`: under half the largest in view, e.g. a player behind someone nearer the camera) has
+    // no distance start, so its index starts by the classifier, with the depth check (QA round 2, gestures F10).
     const byClassifier =
       calm &&
-      !(dist && top === 'index') &&
+      !(dist && top === 'index' && !this.smallCopy) &&
       this.scores[top] >= this.th[top].on + (dc.enabled && side ? dc.sideOnBoost[top] : 0) &&
       (!dc.enabled || depthGap(hand, top) <= (side ? dc.sideMax : dc.max)[top]) &&
       this.scores[top] - this.scores[ranked[1]!] >= margin;
     const candidate: Finger | null = byDistance ? 'index' : byClassifier ? top : null;
-    if (dist && !candidate && !this.pending) this.selfCal?.openFrame(this.dIndex, this.speed, pose.orientation);
+    if (dist && this.learns && !this.smallCopy && !candidate && !this.pending) this.selfCal?.openFrame(this.dIndex, this.speed, pose.orientation);
     if (!candidate) this.pending = null;
     else if (!this.pending || this.pending.finger !== candidate) {
       this.pending = { finger: candidate, since: t };
@@ -446,23 +462,25 @@ export class HandPinch {
     // not an opening unless the classifier is fairly sure there is no pinch (hold through rotation, PLAN.md).
     if (!hidden) this.minWorld = Math.min(this.minWorld, gaps.world);
     const shut3d = r.check3d && gaps.world - this.minWorld < this.cfg.rotationHold.openWorld && this.pNone < r.noneOpen;
-    if (!hidden) {
-      this.minGap = Math.min(this.minGap, g);
-      if (this.byDistance) this.holdDs.push(g);
-    }
+    if (!hidden) this.minGap = Math.min(this.minGap, g);
     this.closedNow = !hidden && g <= this.minGap + r.closedWithin;
+    // Self-calibration learns the touching distance from closed frames only (not the opening ones; QA round 2, F9).
+    if (this.byDistance && this.closedNow) this.holdDs.push(g);
     let opening: boolean;
     let sure: boolean;
     if (this.byDistance) {
       const open = !hidden && !shut3d && g >= this.cfg.distance.off;
       this.openSince = open ? (this.openSince ?? t) : null;
       opening = open && lowScore;
-      sure = this.pNone >= r.sureNone;
+      // Safety (QA round 2, gestures F12): sure of "no pinch", or not closed with the index score low, for `maxLowMs`.
+      sure = this.pNone >= r.sureNone || (!this.closedNow && lowScore);
     } else {
       opening = !hidden && !shut3d && lowScore && (g - this.minGap >= r.openImage || this.pNone >= r.noneOpen);
       sure = lowScore;
     }
-    const releasingNow = fist || opening;
+    // A fist ends the pinch only once the pinched gap is no longer closed: a tight back-on pinch with the other
+    // fingers curled reads as a fist (QA round 2, gestures F7).
+    const releasingNow = (fist && !this.closedNow) || opening;
     this.releaseSince = releasingNow ? (this.releaseSince ?? t) : null;
     this.lowSince = sure ? (this.lowSince ?? t) : null;
     // Another finger clearly pinched (score over its `on`) while the held one reads low, for `switchMs`: the player
@@ -477,13 +495,17 @@ export class HandPinch {
       (this.openSince !== null && t - this.openSince >= r.openLongMs) ||
       (this.lowSince !== null && t - this.lowSince >= r.maxLowMs);
     this.releasing = this.releaseSince !== null ? Math.min(1, (t - this.releaseSince) / r.holdMs) : null;
-    const weak = this.byDistance ? g >= (this.distanceOn + this.cfg.distance.off) / 2 : lowScore;
-    this.slipping = releasingNow || weak;
+    // "Letting go" feedback (QA round 2, gestures F8): while the release rule runs, or for a distance pinch whose gap
+    // has stayed half open for `holdMs`. A classifier pinch reading low (common side-on, held through) is not shown:
+    // 1–2-frame spells made the ring blink during steady holds.
+    const weak = this.byDistance && g >= (this.distanceOn + this.cfg.distance.off) / 2;
+    this.weakSince = weak ? (this.weakSince ?? t) : null;
+    this.slipping = releasingNow || (this.weakSince !== null && t - this.weakSince >= r.holdMs);
     this.throughTurn = lowScore && !due;
     if (due) {
       if (holding) this.uncertain = true;
       else {
-        if (this.byDistance) this.selfCal?.pinchEnded(this.holdDs, t - (this.since ?? t), fist);
+        if (this.byDistance && this.learns && !this.smallCopy) this.selfCal?.pinchEnded(this.holdDs, t - (this.since ?? t), fist);
         this.release();
       }
     }
@@ -603,6 +625,8 @@ export class PinchTracker {
   private hands = new Map<number, HandPinch>();
   /** One self-calibration for everyone this tracker follows (the player); reset with the calibration. */
   readonly selfCal: DistanceSelfCalibration;
+  /** Hands that may teach the self-calibration (the main player's, from the last frame); null: every hand. */
+  learnFrom: ReadonlySet<number> | null = null;
 
   constructor(private opts: PinchOptions = {}) {
     this.selfCal = opts.selfCal ?? new DistanceSelfCalibration(opts.cfg?.selfCal ?? GESTURES.pinch.selfCal, opts.cfg?.distance.on ?? GESTURES.pinch.distance.on);
@@ -622,11 +646,12 @@ export class PinchTracker {
     this.selfCal.reset();
   }
 
-  update(hands: readonly PinchInput[], t: number, aspect = 16 / 9): Map<number, PinchState> {
+  /** `onePerson`: no second body is seen (the same-label fix applies only to one person's two hands). */
+  update(hands: readonly PinchInput[], t: number, aspect = 16 / 9, onePerson = true): Map<number, PinchState> {
     const out = new Map<number, PinchState>();
     const seen = new Set<number>();
     const cfg = this.opts.cfg ?? GESTURES.pinch;
-    const flip = sameLabelFix(hands, cfg);
+    const flip = onePerson ? sameLabelFix(hands, cfg) : null;
     // A hand much smaller than the largest one in view is most often a phantom copy (or someone far behind): the
     // distance rule does not start pinches on it (Round 3: most phone false pinches in picker mode).
     const sizes = new Map(hands.map((h) => [h.id, boxSize(pinchInputHand(h, cfg))]));
@@ -640,6 +665,7 @@ export class PinchTracker {
         this.hands.set(h.id, p);
       }
       p.smallCopy = (sizes.get(h.id) ?? 0) < cfg.distance.minSizeRatio * largest;
+      p.learns = this.learnFrom === null || this.learnFrom.has(h.id);
       out.set(h.id, p.update(pinchInputHand(h, this.opts.cfg), h.status, t, aspect));
     }
     for (const id of [...this.hands.keys()]) if (!seen.has(id)) this.hands.delete(id);
@@ -658,9 +684,10 @@ export class PinchTracker {
 
 /**
  * Two tracked hands of a similar size (one player) can't both be left or
- * both be right. When both carry the same confident label, the one with the lower label score is
- * read as the other hand (QA-1 F4: 45–56% of two-hand frames in two laptop
- * sessions). Returns that hand's id, or null. More than two hands: nothing.
+ * both be right. When both carry the same confident label, the one on the
+ * wrong side of the image is read as the other hand (QA-1 F4: 45–56% of
+ * two-hand frames in two laptop sessions). Returns that hand's id, or null.
+ * More than two hands, or a second person in view (the caller): nothing.
  */
 export function sameLabelFix(hands: readonly PinchInput[], cfg = GESTURES.pinch): number | null {
   const o = cfg.orientation;
@@ -676,9 +703,19 @@ export function sameLabelFix(hands: readonly PinchInput[], cfg = GESTURES.pinch)
   if (!(Math.min(sa, sb) >= 0.5 * Math.max(sa, sb))) return null;
   const la = ha.handedness;
   const lb = hb.handedness;
-  if (la.label !== lb.label || la.score < o.voteScore || lb.score < o.voteScore || la.score === lb.score) return null;
-  return la.score < lb.score ? a.id : b.id;
+  if (la.label !== lb.label || la.score < o.voteScore || lb.score < o.voteScore) return null;
+  // Which one is wrong: by position, not by score (QA round 2: the lower score was the wrong hand only 9 of 16
+  // times). In the camera image (landmarks are never mirrored), MediaPipe's "Left" hand is the one with the larger
+  // x: 705 of 705, 1926 of 1933 and 1315 of 1316 two-hand frames with different labels. Hands closer than
+  // `sameLabelApart` (crossing or overlapping) are left alone.
+  const xa = meanX(ha);
+  const xb = meanX(hb);
+  if (Math.abs(xa - xb) < o.sameLabelApart) return null;
+  const [leftOne, rightOne] = xa > xb ? [a, b] : [b, a];
+  return la.label === 'Left' ? rightOne.id : leftOne.id;
 }
+
+const meanX = (h: HandFrame): number => h.landmarks.reduce((s, p) => s + p.x, 0) / Math.max(1, h.landmarks.length);
 
 /** Diagonal of a hand's landmark box in the image (normalised units). */
 function boxSize(h: HandFrame): number {

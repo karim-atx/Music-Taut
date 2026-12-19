@@ -14,9 +14,18 @@
  *
  * Twelve tasks: four per view (palm, side-on, back), each instrument twice,
  * in two different views. The task time does not restart on Retry, so the
- * whole test always stays under 4 minutes.
+ * whole test always stays under 5 minutes.
+ *
+ * Stretch and pin (QA round 2, gestures F4: the user's main complaint is
+ * strings pinned at a length they didn't want): after each view's four
+ * tasks, one task asks for a string pinned at a target note ("Pin a Harp
+ * string at G3"). It succeeds when a string made in the task pins within
+ * `pinWithin` semitones of the target; a string pinned elsewhere is a failed
+ * try (its note is saved). A string still being stretched when a task starts
+ * is left alone (only pinned strings are cleared), so it can still pin.
  */
 import { INSTRUMENTS, instrument, type InstrumentId } from '../model/instruments';
+import { noteName, noteWindow } from '../model/pitch';
 import type { FrameLabel } from '../tracking/types';
 
 export type GuidedMode = 'fingers' | 'picker';
@@ -26,13 +35,18 @@ export const GUIDED_VIEWS: readonly GuidedView[] = ['palm', 'side', 'back'];
 export interface GuidedTask {
   instrument: InstrumentId;
   orientation: GuidedView;
+  /** Stretch and pin: the MIDI note to pin the string at (absent: make a string). */
+  targetNote?: number;
 }
+
+/** A stretch-and-pin task succeeds within this many semitones of its target (about one note of the pentatonic scale). */
+export const PIN_WITHIN = 2;
 
 /** Card lengths at normal speed, ms. A task waits up to `taskMs`; after a success, `successMs` of "Got it". */
 export const GUIDED_TIMING = { introMs: 6000, readyMs: 4000, taskMs: 16000, successMs: 1500 };
 export type GuidedTiming = typeof GUIDED_TIMING;
 /** The whole test, at most. */
-export const GUIDED_CAP_MS = 4 * 60_000;
+export const GUIDED_CAP_MS = 5 * 60_000;
 
 const VIEW_TEXT: Record<GuidedView, string> = {
   palm: 'palm to the camera',
@@ -76,6 +90,8 @@ export function guidedTaskList(seed: number): GuidedTask[] {
     [s[2]!, s[3]!, s[4]!, s[5]!],
   ];
   const views = shuffle(GUIDED_VIEWS, rnd);
+  // Targets from their own generator, so the make tasks keep the order their seed always gave.
+  const rndTarget = seededRandom(seed ^ 0x5eed);
   const out: GuidedTask[] = [];
   views.forEach((orientation, k) => {
     const block = shuffle(picks[k]!, rnd);
@@ -83,6 +99,9 @@ export function guidedTaskList(seed: number): GuidedTask[] {
     const prev = out[out.length - 1]?.instrument;
     if (block[0] === prev) [block[0], block[1]] = [block[1]!, block[0]!];
     for (const id of block) out.push({ instrument: id, orientation });
+    // Stretch and pin: the block's first instrument (not the one just made), a note in the middle of its window.
+    const notes = noteWindow(block[0]!);
+    out.push({ instrument: block[0]!, orientation, targetNote: notes[3 + Math.floor(rndTarget() * 5)]! });
   });
   return out;
 }
@@ -131,6 +150,9 @@ export interface GuidedTaskResult {
   made: InstrumentId[];
   /** From the task card to its success, skip or timeout, ms (recording time). */
   timeMs: number;
+  /** Stretch and pin: the target note, and the notes of the strings made in the task that pinned. */
+  targetNote?: number;
+  pinned?: number[];
 }
 
 /** Saved with a Guided play recording (version 2: tasks that wait for the player). */
@@ -181,6 +203,8 @@ export class GuidedSession {
   private result: GuidedTaskResult | null = null;
   /** A string was made since the last try boundary (task start or Retry). */
   private madeSinceTry = false;
+  /** Stretch and pin: strings of the asked instrument made in the current task (only they count when they pin). */
+  private taskStrings = new Set<number>();
   private feedbackText = '';
   private done = false;
 
@@ -202,7 +226,10 @@ export class GuidedSession {
         this.plan.push({ kind: 'get-ready', orientation: view, title: `Both hands, ${VIEW_TEXT[view]}`, detail: 'Make each string as you would when playing: pinch both hands, stretch, let go.' });
       }
       const name = instrument(t.instrument).name;
-      this.plan.push({ kind: 'make', orientation: t.orientation, instrument: t.instrument, task: k, title: `Make a ${name} string`, detail: `${howTo(t.instrument, mode)} · ${VIEW_TEXT[t.orientation]}` });
+      if (t.targetNote !== undefined) {
+        const note = noteName(t.targetNote);
+        this.plan.push({ kind: 'make', orientation: t.orientation, instrument: t.instrument, task: k, title: `Pin a ${name} string at ${note}`, detail: `${howTo(t.instrument, mode)}, stretch until the string shows ${note}, then let go with both hands · ${VIEW_TEXT[t.orientation]}` });
+      } else this.plan.push({ kind: 'make', orientation: t.orientation, instrument: t.instrument, task: k, title: `Make a ${name} string`, detail: `${howTo(t.instrument, mode)} · ${VIEW_TEXT[t.orientation]}` });
     });
   }
 
@@ -233,13 +260,25 @@ export class GuidedSession {
     return this.done;
   }
 
-  /** A string was made (any instrument). */
-  stringMade(id: InstrumentId, t: number): void {
+  /** A string was made (any instrument; `stringId` for stretch-and-pin tasks, which wait for it to pin). */
+  stringMade(id: InstrumentId, t: number, stringId?: number): void {
     const r = this.result;
     if (!r || this.cur?.kind !== 'make') return;
     r.made.push(id);
-    r.tries++;
     this.madeSinceTry = true;
+    if (r.targetNote !== undefined) {
+      // Stretch and pin: the try is counted when the string pins.
+      if (id === r.instrument) {
+        if (stringId !== undefined) this.taskStrings.add(stringId);
+        this.feedbackText = `Now stretch to ${noteName(r.targetNote)} and let go with both hands.`;
+      } else {
+        r.tries++;
+        r.wrongTries++;
+        this.feedbackText = `That made a ${instrument(id).name} string (try ${r.tries}). Try again; Retry clears your strings.`;
+      }
+      return;
+    }
+    r.tries++;
     if (id === r.instrument) {
       this.closeTask('success', t);
       this.feedbackText = '';
@@ -251,6 +290,23 @@ export class GuidedSession {
     this.feedbackText = `That made a ${instrument(id).name} string (try ${r.tries}). Try again; Retry clears your strings.`;
   }
 
+  /** A string pinned (stretch-and-pin tasks: success near the target note; elsewhere a failed try). */
+  stringPinned(stringId: number, note: number, t: number): void {
+    const r = this.result;
+    if (!r || this.cur?.kind !== 'make' || r.targetNote === undefined || !this.taskStrings.has(stringId)) return;
+    this.taskStrings.delete(stringId);
+    r.tries++;
+    (r.pinned ??= []).push(note);
+    if (Math.abs(note - r.targetNote) <= PIN_WITHIN) {
+      this.closeTask('success', t);
+      this.feedbackText = '';
+      this.cur.endMs = t;
+      this.startCard({ kind: 'pluck', orientation: r.orientation, instrument: r.instrument, task: r.task, title: 'Got it!', detail: `Pinned at ${noteName(note)}${r.tries > 1 ? ` on try ${r.tries}` : ' on the first try'}. Pluck it if you like.` }, t, this.timing.successMs);
+      return;
+    }
+    this.feedbackText = `Pinned at ${noteName(note)} (try ${r.tries}). Aim for ${noteName(r.targetNote)}; Retry clears your strings.`;
+  }
+
   /** Retry: the caller clears the strings; a try with no string made counts as a failed try. */
   retry(): void {
     const r = this.result;
@@ -259,7 +315,12 @@ export class GuidedSession {
       r.tries++;
       r.noStringTries++;
       this.feedbackText = `No string that time (try ${r.tries}). Try again.`;
-    } else this.feedbackText = `Strings cleared. Try ${r.tries + 1}.`;
+    } else {
+      // Stretch and pin: a string made but not pinned is a failed try too.
+      if (r.targetNote !== undefined && this.taskStrings.size > 0) r.tries++;
+      this.feedbackText = `Strings cleared. Try ${r.tries + 1}.`;
+    }
+    this.taskStrings.clear();
     this.madeSinceTry = false;
   }
 
@@ -330,6 +391,12 @@ export class GuidedSession {
     this.startCard(p, t, limit);
     if (p.kind === 'make' && p.task !== undefined && p.instrument && p.orientation) {
       this.result = { task: p.task, step: this.steps.length - 1, instrument: p.instrument, orientation: p.orientation, outcome: 'timeout', tries: 0, wrongTries: 0, noStringTries: 0, made: [], timeMs: 0 };
+      const target = this.tasks[p.task]?.targetNote;
+      if (target !== undefined) {
+        this.result.targetNote = target;
+        this.result.pinned = [];
+      }
+      this.taskStrings.clear();
       this.madeSinceTry = false;
       this.feedbackText = '';
       this.opts.onTaskStart?.(p.task, t);

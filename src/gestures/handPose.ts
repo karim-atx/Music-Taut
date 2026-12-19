@@ -19,9 +19,11 @@
  *   under `voteScore` neither count against the lock nor reset that timer).
  *   Before a lock, the running vote decides, as before.
  * - No palm↔back jump: a change straight from palm to back (or back to palm)
- *   without the hand reading side-on within `jumpSideMs` is held as the old
- *   face (`flipPending`) until the new face has lasted `jumpHoldMs`. A real
- *   turn passes through side-on; a flipped skeleton does not.
+ *   without the hand reading side-on within `jumpSideMs` is reported as
+ *   side-on, unsure (`flipPending`), until the new face has lasted
+ *   `jumpHoldMs`; then it is believed. A real turn passes through side-on; a
+ *   flipped skeleton does not. (Round 3 first held the old face; QA round 2
+ *   found that wrong on real fast turns, so neither face is trusted now.)
  * - Two hands of one player with the same label: see PinchTracker.
  *
  * Hand size: rigid bones only, so it does not change when the hand turns.
@@ -190,23 +192,34 @@ export class HandPoseTracker {
       if (jump && t - this.sideAt > o.jumpSideMs) {
         if (!this.jump || this.jump.to !== kind) this.jump = { to: kind, since: t };
         if (t - this.jump.since < o.jumpHoldMs) {
-          // Report the old face (and its sign) until the new one has lasted.
+          // Unsure until the new face has lasted: keep the old face inside (so the jump stays a jump) and report
+          // side-on with no facing, so the pinch weights blend instead of trusting either face (QA round 2, F8).
           kind = this.kind!;
-          facing = (kind === 'palm' ? 1 : -1) * Math.abs(facing);
           flipPending = true;
         } else this.jump = null;
       } else if (!jump) this.jump = null;
     }
     this.kind = kind;
     this.last = {
-      facing,
-      orientation: kind,
+      facing: flipPending ? 0 : facing,
+      orientation: flipPending ? 'side' : kind,
       size: this.size.push(worldHandSize(hand)),
       scale: this.scale.push(imageScale(hand, aspect)),
       labelSign,
       flipPending,
     };
     return this.last;
+  }
+
+  /**
+   * Forgets the left/right lock and vote (QA round 2, F10): after the hand was lost and found again, the track
+   * may have taken the other hand's detection (hands crossing), whose label the lock would hold wrongly for 1 s.
+   */
+  unlock(): void {
+    this.locked = null;
+    this.run = { sign: 0, n: 0 };
+    this.contrarySince = null;
+    this.labelVote = 0;
   }
 
   /** The left/right lock: set after a run of confident labels, changed only after `unlockMs` of confident contrary ones. */

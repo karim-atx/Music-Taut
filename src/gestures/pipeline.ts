@@ -38,7 +38,8 @@ export interface FrameInput {
 
 /** Everything the player can do that changes what the engine decides. */
 export type PlayAction =
-  | { type: 'clear' }
+  /** `keepLive`: leave a string still being stretched (Guided play at a new task). */
+  | { type: 'clear'; keepLive?: boolean }
   | { type: 'switch'; personId: number }
   | { type: 'confirm'; accept: boolean }
   | { type: 'calibration'; calibration: PinchCalibration | null }
@@ -79,7 +80,7 @@ export class PlayPipeline {
   act(a: PlayAction, t: number): ActionResult {
     switch (a.type) {
       case 'clear':
-        return { strings: this.engine.clear(t), player: [] };
+        return { strings: this.engine.clear(t, a.keepLive === true), player: [] };
       case 'switch':
         return this.engine.requestSwitch(a.personId, t);
       case 'confirm':

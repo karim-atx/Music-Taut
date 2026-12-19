@@ -163,6 +163,7 @@ export class PlayEngine {
       input.hands.map((h) => ({ id: h.id, hand: h.hand, contact: h.contact, status: h.status })),
       t,
       size.width / size.height,
+      !this.people.multiBody(t),
     );
 
     // 2. People and the main player.
@@ -200,6 +201,8 @@ export class PlayEngine {
     const mainId = this.player.confirming ? null : this.player.id;
     const isMain = (id: number) => mainId !== null && this.people.personOf(id) === mainId;
     const mainHands = input.hands.filter((h) => isMain(h.id));
+    // Only the main player's hands teach the self-calibration (from the next frame; QA round 2, gestures F9).
+    this.pinches.learnFrom = mainId === null ? null : new Set(mainHands.map((h) => h.id));
 
     // 3. Strings and plucks: the main player only.
     const stringHands: StringHand[] = mainHands.map((h) => {
@@ -211,7 +214,8 @@ export class PlayEngine {
         pinchSerial: p.serial,
         point: p.finger ? toSpace(pinchPoint(h.hand, p.finger), size) : toSpace(h.hand.landmarks[LM.WRIST]!, size),
         palm: palmLength(h.hand, size),
-        closed: p.closed,
+        // A coasting hand's point is predicted, not seen: never a place to pin (QA round 2, gestures F14).
+        closed: p.closed && h.status === 'tracked',
       };
     });
     out.strings.push(...this.board.update(stringHands, t));
@@ -285,9 +289,9 @@ export class PlayEngine {
     return { player, strings };
   }
 
-  /** Clear all strings (the Clear all button). */
-  clear(t: number): StringEvent[] {
-    return this.board.clear(t);
+  /** Clear all strings (the Clear all button); `keepLive` leaves a string still being stretched. */
+  clear(t: number, keepLive = false): StringEvent[] {
+    return this.board.clear(t, keepLive);
   }
 
   /** Everything back to the start (new camera session or replay). */
@@ -305,6 +309,9 @@ export class PlayEngine {
   private resetAll(t: number): StringEvent[] {
     const events = this.board.clear(t);
     this.pinches.reset();
+    // A new player: their own touching distance is learnt afresh.
+    this.pinches.selfCal.reset();
+    this.pinches.learnFrom = null;
     this.plucker.reset();
     this.board.resetHands();
     this.lastSerial.clear();

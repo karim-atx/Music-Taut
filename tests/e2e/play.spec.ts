@@ -83,8 +83,12 @@ test('switching the tracker to 6 hands and back while live keeps detection runni
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 60_000 }).toBe('live');
   type Hook = { __taut: { setMaxHands(n: number): void; state(): { maxHands: number; fps: number; replayFrameIndex: number } } };
-  await page.evaluate(() => (window as unknown as Hook).__taut.setMaxHands(6));
-  expect((await state(page)).maxHands).toBe(6);
+  // Set and read in one go: with one person in view the app asks for 2 hands again at its next result.
+  expect(await page.evaluate(() => {
+    const t = (window as unknown as Hook).__taut;
+    t.setMaxHands(6);
+    return t.state().maxHands;
+  })).toBe(6);
   await page.waitForTimeout(3000);
   await page.evaluate(() => (window as unknown as Hook).__taut.setMaxHands(2));
   await page.waitForTimeout(3000);

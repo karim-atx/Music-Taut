@@ -23,34 +23,67 @@ import { evaluateGuided, guidedReport, guidedTries, guidedTriesReport } from '..
 import { replayDecisions } from '../src/dev/decisionLog';
 import type { LandmarkRecording } from '../src/dev/recordingFormat';
 
-/** Per-string summary of a replay with the current code: pinned short of the stretch, slips, re-grabs. */
+/**
+ * Per-string summary of a replay with the current code (QA round 2, gestures F4): the user's complaint is one end
+ * pinning at a length they didn't want while the other hand still holds. Per string: ends that slipped while the
+ * other end was held, and how many of those were re-grabbed or pinned anyway (one-sided pins); the length change
+ * from the first slip to the pin; the time from creation to pin; strings cleared while still live; and, for the
+ * stretch-and-pin tasks, the pinned note against the target. Rates are per minute of task cards.
+ */
 function stringSummary(rec: LandmarkRecording): string {
+  const held = new Map<number, { a: boolean; b: boolean; created: number; firstSlipLen: number | null }>();
   let pinned = 0;
-  let short = 0;
-  let slips = 0;
-  let regrabs = 0;
-  let endPins = 0;
+  let oneSidedSlips = 0;
+  let oneSidedRegrabs = 0;
+  let oneSidedPins = 0;
+  let clearedLive = 0;
+  const lenChange: number[] = [];
+  const toPin: number[] = [];
   const lines: string[] = [];
-  for (const d of replayDecisions(rec, { every: true })) {
+  const decisions = replayDecisions(rec, { every: true });
+  decisions.forEach((d, i) => {
+    const t = rec.frames[i]!.t;
     for (const s of d?.strings ?? []) {
-      if (s.type === 'end') {
-        if (s.what === 'slip') slips++;
-        else if (s.what === 'regrab') regrabs++;
-        else endPins++;
+      if (s.type === 'created') held.set(s.id, { a: true, b: true, created: t, firstSlipLen: null });
+      else if (s.type === 'end') {
+        const h = held.get(s.id);
+        if (!h) continue;
+        const other = s.end === 'a' ? h.b : h.a;
+        if (s.what === 'slip') {
+          h[s.end] = false;
+          h.firstSlipLen ??= s.lengthPalms;
+          if (other) oneSidedSlips++;
+        } else if (s.what === 'regrab') {
+          h[s.end] = true;
+          if (other) oneSidedRegrabs++;
+        } else if (other) {
+          oneSidedPins++;
+          lines.push(`    string ${s.id}: end ${s.end} pinned at ${(t / 1000).toFixed(1)} s while the other hand still held it (${s.lengthPalms.toFixed(2)} palms)`);
+        }
       } else if (s.type === 'pinned') {
         pinned++;
-        const max = s.maxLengthPalms ?? s.lengthPalms ?? 0;
-        const len = s.lengthPalms ?? 0;
-        if (max > 0 && len < 0.8 * max) {
-          short++;
-          lines.push(`    string ${s.id}: pinned at ${len.toFixed(2)} palms, stretched to ${max.toFixed(2)}`);
+        const h = held.get(s.id);
+        if (h) {
+          toPin.push(t - h.created);
+          if (h.firstSlipLen !== null && s.lengthPalms !== undefined) lenChange.push(Math.abs(s.lengthPalms - h.firstSlipLen));
         }
+        held.delete(s.id);
+      } else if (s.type === 'cancelled') held.delete(s.id);
+      else if (s.type === 'removed' && s.reason === 'clear' && held.has(s.id)) {
+        clearedLive++;
+        held.delete(s.id);
       }
     }
-  }
-  const min = (rec.frames.at(-1)?.t ?? 0) / 60000;
+  });
+  const taskMs = (rec.pinchTest?.steps ?? []).filter((st) => st.kind === 'make').reduce((a, st) => a + Math.max(0, (st.endMs ?? st.startMs) - st.startMs), 0);
+  const min = Math.max(taskMs, 1) / 60000;
+  const med = (xs: number[]) => (xs.length ? [...xs].sort((x, y) => x - y)[xs.length >> 1]! : NaN);
+  const pins = (rec.guidedPlay?.tasks ?? []).filter((x) => x.targetNote !== undefined);
+  const offBy = pins.flatMap((x) => (x.pinned ?? []).map((n) => Math.abs(n - x.targetNote!)));
   return [
-    `  strings (current code): ${pinned} pinned, ${short} pinned under 80% of their stretch (${(short / Math.max(min, 1e-9)).toFixed(2)}/min); ends: ${slips} slipped, ${regrabs} re-grabbed, ${endPins} pinned on their own`,
+    `  strings (current code): ${pinned} pinned; one-sided slips ${oneSidedSlips} (re-grabbed ${oneSidedRegrabs}, pinned anyway ${oneSidedPins} = ${(oneSidedPins / min).toFixed(2)}/min of task time); ` +
+      `length change first slip → pin median ${med(lenChange).toFixed(2)} palms; creation → pin median ${Math.round(med(toPin))} ms; cleared while live ${clearedLive}`,
+    ...(pins.length ? [`  stretch and pin: ${pins.filter((x) => x.outcome === 'success').length} of ${pins.length} pinned near the target; pinned notes off by median ${med(offBy)} semitones (${offBy.length} pins)`] : []),
     ...lines,
   ].join('\n');
 }

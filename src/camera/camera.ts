@@ -234,9 +234,10 @@ export function onEachVideoFrame(video: HTMLVideoElement, onFrame: (nowMs: numbe
     let handle = 0;
     const tick = (now: number, meta?: { captureTime?: number }) => {
       if (stopped) return;
-      // captureTime: when the camera captured the frame (performance clock; Chrome, for camera streams).
+      // captureTime: when the camera captured the frame (performance clock; Chrome, for camera streams). Values in
+      // the future, or over 500 ms old (another clock), are treated as missing (QA round 2, vision F6).
       const capture = meta?.captureTime;
-      onFrame(now, typeof capture === 'number' && capture > 0 && capture <= now ? capture : undefined);
+      onFrame(now, typeof capture === 'number' && capture > 0 && capture <= now && now - capture < 500 ? capture : undefined);
       handle = video.requestVideoFrameCallback(tick);
     };
     handle = video.requestVideoFrameCallback(tick);

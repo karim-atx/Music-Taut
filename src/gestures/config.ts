@@ -202,8 +202,13 @@ export const GESTURES = {
     /** Orientation: |facing| at or above this is palm or back, below it side-on (with ±`facingBand` hysteresis). */
     facingPalm: 0.5,
     facingBand: 0.08,
-    /** Left/right lock and palm↔back jump guard (handPose.ts; Round 3, QA-1 F4). */
-    orientation: { enabled: true, lock: true, jumpGuard: true, blockStarts: false, sameLabel: true, lockFrames: 5, lockScore: 0.9, voteScore: 0.85, unlockMs: 1000, jumpSideMs: 400, jumpHoldMs: 700 },
+    /**
+     * Left/right lock and palm↔back jump guard (handPose.ts; Round 3, QA-1 F4). The jump guard is off since QA round
+     * 2: orientation is used only by pinch detection, and with the guard on, finger-mode laptop palm-on recall fell
+     * 86 → 78% and false pinches rose 0.78 → 1.16/min; in picker mode palm-on 93 → 87% (asked finger). It did raise
+     * palm/back correctness on the laptop Angles test (60 → 72%), which changes nothing the player sees.
+     */
+    orientation: { enabled: true, lock: true, jumpGuard: false, blockStarts: false, sameLabel: true, lockFrames: 5, lockScore: 0.9, voteScore: 0.85, unlockMs: 1000, jumpSideMs: 400, jumpHoldMs: 700, sameLabelApart: 0.15 },
     /** Frames in the running medians of hand size. */
     sizeWindow: 15,
     /** In-play ring: shown from this score up, filling towards `on`. */
@@ -230,13 +235,22 @@ export const GESTURES = {
      */
     armMinApartPalms: 0.15,
     /**
-     * Re-grab grace (synthesis #3): an end whose pinch ends, or whose hand is
-     * lost, slips for this long instead of pinning at once. A pinch by the same
-     * hand (within `regrabSamePalms`), or by another hand of the player within
-     * `regrabPalms` of the end, continues the same string. QA-2: the median
-     * gap before a player pinched again was 529 ms (laptop).
+     * Slip and re-grab (synthesis #3, reworked after QA round 2, gestures
+     * F1–F3). An end whose pinch ends, or whose hand is lost, slips instead of
+     * pinning at once. A pinch by the same hand (within `regrabSamePalms`), or
+     * by another hand of the player within `regrabPalms` of the end, continues
+     * the same string.
+     * - While the other end is still held, the slipping end waits up to
+     *   `slipHeldMs` (the string can't pin before the other hand lets go
+     *   anyway, so waiting costs nothing; re-pinches came 270–750 ms later).
+     * - Once no end is held: the ends pin `finalReleaseMs` after the last hand
+     *   let go by opening (the player is done: the twang comes quickly, and a
+     *   new pinch makes a new string), or `regrabMs` after the last hand was
+     *   lost (the user's "about 400 ms").
      */
-    regrabMs: 600,
+    slipHeldMs: 3000,
+    finalReleaseMs: 200,
+    regrabMs: 400,
     regrabSamePalms: 1.5,
     regrabPalms: 1,
     /**
@@ -244,11 +258,15 @@ export const GESTURES = {
      * the pinch whose gap was still closed (PinchState.closed), within the
      * last `pinHistoryMs`; if none, where it was `pinRewindMs` before the
      * release. Measured error at deliberate releases: 0.27–0.34 palm lengths
-     * at the last held frame, 0.03–0.04 at the last closed frame.
+     * at the last held frame, 0.03–0.04 at the last closed frame. QA round 2:
+     * 600 ms fell back to the rewind on 1 pin in 10; 1200 ms on 1 in 40.
      */
-    pinHistoryMs: 600,
+    pinHistoryMs: 1200,
     pinRewindMs: 250,
-    /** A stretching string is cancelled if both its hands are out of view this long (under `regrabMs`; one lost hand: its end slips). */
+    /**
+     * A stretching string is cancelled if both its hands are out of view this long (one lost hand: its end slips and
+     * pins after `regrabMs`; both lost: no pin, the cancel decides).
+     */
     cancelAfterMs: 500,
     /** Up to this many strings; a 7th removes the oldest with a fade. */
     maxStrings: 6,

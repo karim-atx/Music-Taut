@@ -9,7 +9,7 @@ function hand(id: number, x: number, finger: Finger | null, serial: number, sinc
   return { id, finger, pinchSince: since, pinchSerial: serial, point: { x, y }, palm: 0.1, closed };
 }
 
-const { regrabMs } = GESTURES.string;
+const { regrabMs, slipHeldMs, finalReleaseMs } = GESTURES.string;
 
 /**
  * Both hands pinch together at t0, stretch to `halfWidth`, let go at t0 + 433, and stay open (in view) past the
@@ -98,7 +98,7 @@ describe('making a string', () => {
     expect(close.strings).toHaveLength(0);
   });
 
-  it(`each end pins where its fingers were last closed, after the ${GESTURES.string.regrabMs} ms re-grab grace`, () => {
+  it('each end pins where its fingers were last closed, once both hands have let go', () => {
     const board = new StringBoard();
     for (let t = 0; t <= 300; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
     // The left hand starts opening at -0.2 (fingers no longer closed) and drifts to -0.25 before the pinch ends.
@@ -130,12 +130,12 @@ describe('making a string', () => {
     expect(board.strings).toHaveLength(1);
   });
 
-  it('a re-grab far from the slipping end does not take it (the end pins)', () => {
+  it('a re-grab far from the slipping end does not take it (the end pins after its wait)', () => {
     const board = new StringBoard();
     for (let t = 0; t <= 300; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
     board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, null, 1, null)], 333);
     const ev: StringEvent[] = [];
-    for (let t = 366; t <= 366 + regrabMs + 66; t += 33) ev.push(...board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.6, 'index', 2, 366)], t));
+    for (let t = 366; t <= 333 + slipHeldMs + 66; t += 33) ev.push(...board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.6, 'index', 2, 366)], t));
     expect(ev.some((e) => e.type === 'end' && e.what === 'regrab')).toBe(false);
     expect(ev).toContainEqual(expect.objectContaining({ type: 'end', end: 'b', what: 'pinned' }));
     expect(board.strings[0]!.b.x).toBeCloseTo(0.2, 9);
@@ -145,7 +145,7 @@ describe('making a string', () => {
     const board = new StringBoard();
     for (let t = 0; t <= 300; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
     const ev: StringEvent[] = [];
-    for (let t = 333; t <= 1100; t += 33) ev.push(...board.update([hand(1, -0.2, 'index', 1, 0)], t));
+    for (let t = 333; t <= 333 + slipHeldMs + 66; t += 33) ev.push(...board.update([hand(1, -0.2, 'index', 1, 0)], t));
     expect(ev).toContainEqual(expect.objectContaining({ type: 'end', end: 'b', what: 'slip', why: 'lost' }));
     expect(ev).toContainEqual(expect.objectContaining({ type: 'end', end: 'b', what: 'pinned' }));
     expect(board.strings).toHaveLength(1);
@@ -156,6 +156,69 @@ describe('making a string', () => {
     for (let t = 333; t <= 1000; t += 33) ev2.push(...gone.update([], t));
     expect(ev2.some((e) => e.type === 'cancelled')).toBe(true);
     expect(gone.strings).toHaveLength(0);
+  });
+
+  it(`QA round 2: one hand slips while the other still holds: its end waits (${slipHeldMs} ms), so a re-pinch 900 ms later still continues the string`, () => {
+    const board = new StringBoard();
+    for (let t = 0; t <= 300; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
+    const ev: StringEvent[] = [];
+    for (let t = 333; t <= 1233; t += 33) ev.push(...board.update([hand(1, -0.25, 'index', 1, 0), hand(2, 0.21, null, 1, null)], t));
+    expect(ev.some((e) => e.type === 'end' && e.what === 'pinned')).toBe(false);
+    expect(board.strings[0]!.bPinAt).toBe(333 + slipHeldMs);
+    ev.push(...board.update([hand(1, -0.25, 'index', 1, 0), hand(2, 0.23, 'index', 2, 1266)], 1266));
+    expect(ev).toContainEqual(expect.objectContaining({ type: 'end', end: 'b', what: 'regrab', sameHand: true }));
+    expect(board.strings[0]!.state).toBe('live');
+  });
+
+  it(`QA round 2: once both hands let go by opening, the string pins within ${finalReleaseMs} ms, and a quick new pinch makes a new string`, () => {
+    const board = new StringBoard();
+    for (let t = 0; t <= 300; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
+    const ev: StringEvent[] = [];
+    let pinnedAt: number | null = null;
+    for (let t = 333; t <= 600; t += 33) {
+      const e = board.update([hand(1, -0.2, null, 1, null), hand(2, 0.2, null, 1, null)], t);
+      if (e.some((x) => x.type === 'pinned')) pinnedAt ??= t;
+      ev.push(...e);
+    }
+    expect(pinnedAt).not.toBeNull();
+    expect(pinnedAt! - 333).toBeLessThanOrEqual(finalReleaseMs + 33);
+    // Both hands pinch again 400 ms after letting go, close to the old ends: a new string, not a re-grab.
+    for (let t = 733; t <= 1000; t += 33) ev.push(...board.update([hand(1, -0.15, 'index', 2, 733), hand(2, 0.15, 'index', 2, 733)], t));
+    expect(ev.some((e) => e.type === 'end' && e.what === 'regrab')).toBe(false);
+    expect(board.strings).toHaveLength(2);
+    expect(board.strings[1]!.state).toBe('live');
+  });
+
+  it(`QA round 2: the last hand lost (not opened) waits ${regrabMs} ms before pinning`, () => {
+    const board = new StringBoard();
+    for (let t = 0; t <= 300; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
+    // Hand 1 lets go; hand 2 stays in view for a moment, then is lost while pinching.
+    board.update([hand(1, -0.2, null, 1, null), hand(2, 0.2, 'index', 1, 0)], 333);
+    board.update([hand(1, -0.2, null, 1, null)], 366);
+    expect(board.strings[0]!.state).toBe('live');
+    expect(board.strings[0]!.bPinAt).toBe(366 + regrabMs);
+    expect(board.strings[0]!.aPinAt).toBe(366 + regrabMs);
+  });
+
+  it('QA round 2: a much smaller hand (a phantom copy) cannot take a slipping end; its own hand is preferred over a nearer one', () => {
+    const board = new StringBoard();
+    for (let t = 0; t <= 300; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
+    board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, null, 1, null)], 333);
+    const tiny: StringHand = { ...hand(3, 0.2, 'index', 1, 366), palm: 0.02 };
+    const ev = board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.3, null, 1, null), tiny], 366);
+    expect(ev.some((e) => e.type === 'end' && e.what === 'regrab')).toBe(false);
+    const near = hand(4, 0.2, 'index', 1, 400);
+    const ev2 = board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.29, 'index', 2, 400), near], 400);
+    expect(ev2).toContainEqual(expect.objectContaining({ type: 'end', end: 'b', what: 'regrab', hand: 2, sameHand: true }));
+  });
+
+  it('QA round 2: a closed frame up to 1.2 s old is still where the end pins', () => {
+    const board = new StringBoard();
+    for (let t = 0; t <= 300; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
+    // The left hand opens slowly (still held by the rule, no longer closed) for 800 ms, drifting outwards.
+    for (let t = 333; t <= 1133; t += 33) board.update([hand(1, -0.2 - (t - 333) / 4000, 'index', 1, 0, 0, false), hand(2, 0.2, 'index', 1, 0)], t);
+    board.update([hand(1, -0.45, null, 1, null), hand(2, 0.2, 'index', 1, 0)], 1166);
+    expect(board.strings[0]!.a.x).toBeCloseTo(-0.2, 9);
   });
 
   it('a pinned string can be plucked only after settling for 250 ms', () => {

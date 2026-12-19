@@ -139,7 +139,13 @@ function parseGuidedPlay(v: unknown): GuidedPlayInfo | null {
     if (t.orientation !== 'palm' && t.orientation !== 'side' && t.orientation !== 'back') return [];
     if (!OUTCOMES.includes(t.outcome as GuidedOutcome) || !isNum(t.tries) || !isNum(t.wrongTries) || !isNum(t.noStringTries) || !isNum(t.timeMs) || !Array.isArray(t.made)) return [];
     const made = t.made.filter((m): m is InstrumentId => typeof m === 'string' && INSTRUMENT_IDS.includes(m));
-    return [{ task: t.task, step: t.step, instrument: t.instrument!, orientation: t.orientation, outcome: t.outcome!, tries: t.tries, wrongTries: t.wrongTries, noStringTries: t.noStringTries, made, timeMs: t.timeMs }];
+    const r: GuidedTaskResult = { task: t.task, step: t.step, instrument: t.instrument!, orientation: t.orientation, outcome: t.outcome!, tries: t.tries, wrongTries: t.wrongTries, noStringTries: t.noStringTries, made, timeMs: t.timeMs };
+    // Stretch-and-pin tasks (QA round 2).
+    if (isNum(t.targetNote)) {
+      r.targetNote = t.targetNote;
+      r.pinned = Array.isArray(t.pinned) ? t.pinned.filter(isNum) : [];
+    }
+    return [r];
   });
   return { version: 2, mode: g.mode, seed: g.seed, taskMs: g.taskMs, tasks };
 }

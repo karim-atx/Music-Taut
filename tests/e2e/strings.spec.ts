@@ -115,7 +115,7 @@ for (const [w, h, name] of [
       await expect(page.locator('#looking')).toBeVisible();
       await page.evaluate(() => (window as unknown as { __taut: { toast(t: string): void } }).__taut.toast('Six strings is the limit — the oldest one faded away'));
       // Show the distance hint and the Switch player button too (the app hides them each frame when not needed).
-      await page.addStyleTag({ content: '#distance-hint[hidden], #toast[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
+      await page.addStyleTag({ content: '#distance-hint[hidden], #toast[hidden], #camera-fps-hint[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
       await expect(page.locator('#distance-hint')).toBeVisible();
       await expect(page.locator('#switch-button')).toBeVisible();
       await expect(page.locator('#hud')).toBeVisible();
@@ -123,7 +123,8 @@ for (const [w, h, name] of [
       await page.screenshot({ path: `test-results/layout-${name}.png` });
       // The instrument palette is shown by default (picker mode).
       await expect(page.locator('#palette')).toBeVisible();
-      const ids = ['topbar', 'debug-readout', 'distance-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette'];
+      // All three hints at once (the slow-camera one too): the worst case for the middle of a phone screen.
+      const ids = ['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette'];
       const boxes: { id: string; x: number; y: number; width: number; height: number }[] = [];
       for (const id of ids) {
         const el = page.locator(`#${id}, .${id}`).first();
@@ -131,7 +132,7 @@ for (const [w, h, name] of [
         const b = await el.boundingBox();
         if (b) boxes.push({ id, ...b });
       }
-      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['topbar', 'debug-readout', 'distance-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette']));
+      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette']));
       const overlaps: string[] = [];
       for (let i = 0; i < boxes.length; i++)
         for (let j = i + 1; j < boxes.length; j++) {

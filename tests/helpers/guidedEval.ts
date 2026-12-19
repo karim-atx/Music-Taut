@@ -260,12 +260,14 @@ export function guidedTries(recs: readonly LandmarkRecording[]): TriesRow[] | nu
   if (!all.length) return null;
   const rows: TriesRow[] = [];
   const modes = [...new Set(all.map((t) => t.mode))];
+  // Make tasks and stretch-and-pin tasks (QA round 2) are reported apart: "first try" means a pin near the target there.
+  for (const kind of ['make', 'pin'] as const)
   for (const mode of modes)
     for (const view of ['palm', 'side', 'back', 'all'] as const) {
-      const ts = all.filter((t) => t.mode === mode && (view === 'all' || t.orientation === view));
+      const ts = all.filter((t) => t.mode === mode && (view === 'all' || t.orientation === view) && (t.targetNote !== undefined) === (kind === 'pin'));
       if (!ts.length) continue;
       rows.push({
-        group: `${mode} ${view}`,
+        group: `${kind === 'pin' ? 'pin ' : ''}${mode} ${view}`,
         tasks: ts.length,
         firstTry: ts.filter((t) => t.outcome === 'success' && t.tries === 1).length / ts.length,
         avgTries: ts.reduce((s, t) => s + t.tries, 0) / ts.length,

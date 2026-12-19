@@ -46,6 +46,17 @@ describe('left/right label lock', () => {
     expect(p.state.labelSign).toBe(-before);
   });
 
+  it('a hand found again after coasting (unlock) reads its label afresh: no wrong lock carried over from a swapped track', () => {
+    const p = new HandPoseTracker();
+    const palm = rotated(OPEN_HAND, 0, ASPECT);
+    let t = 0;
+    for (; t < 300; t += 33) p.update(labelled(palm, own), ASPECT, t);
+    const before = p.state.labelSign;
+    p.unlock();
+    for (const end = t + 200; t < end; t += 33) p.update(labelled(palm, wrong), ASPECT, t);
+    expect(p.state.labelSign).toBe(-before);
+  });
+
   it('unsure labels (under voteScore) neither lock nor unlock', () => {
     const p = new HandPoseTracker();
     const palm = rotated(OPEN_HAND, 0, ASPECT);
@@ -56,11 +67,14 @@ describe('left/right label lock', () => {
 });
 
 describe('no palm↔back jump without passing side-on', () => {
+  // Off by default since QA round 2 (it cost pinch recall); the switch stays for comparisons.
+  const GUARDED = { ...GESTURES.pinch, orientation: { ...O, jumpGuard: true } };
+
   /** The image flipped left-right about the wrist: the same hand drawn with the other face towards the camera. */
   const flipped = (h: HandFrame) => otherHand(h);
 
-  it(`a flipped skeleton (palm → back in one frame) is held as palm for ${O.jumpHoldMs} ms, then believed`, () => {
-    const p = new HandPoseTracker();
+  it(`a flipped skeleton (palm → back in one frame) reads as unsure side-on (not back) for ${O.jumpHoldMs} ms, then is believed`, () => {
+    const p = new HandPoseTracker(GUARDED);
     const palm = labelled(rotated(OPEN_HAND, 0, ASPECT), own);
     let t = 0;
     for (; t < 600; t += 33) p.update(palm, ASPECT, t);
@@ -68,7 +82,8 @@ describe('no palm↔back jump without passing side-on', () => {
     const from = t;
     for (; t < from + O.jumpHoldMs - 50; t += 33) {
       const s = p.update(flipped(palm), ASPECT, t);
-      expect(s.orientation, `${t - from} ms`).toBe('palm');
+      expect(s.orientation, `${t - from} ms`).toBe('side');
+      expect(s.facing).toBe(0);
       expect(s.flipPending).toBe(true);
     }
     for (; t < from + O.jumpHoldMs + 100; t += 33) p.update(flipped(palm), ASPECT, t);
@@ -77,7 +92,7 @@ describe('no palm↔back jump without passing side-on', () => {
   });
 
   it('a real turn (through side-on) is followed at once', () => {
-    const p = new HandPoseTracker();
+    const p = new HandPoseTracker(GUARDED);
     let t = 0;
     let last = p.state;
     for (let deg = 0; deg <= 180; deg += 10, t += 33) last = p.update(labelled(rotated(OPEN_HAND, deg, ASPECT), own), ASPECT, t);
@@ -90,12 +105,19 @@ describe('two hands of one player are never both left or both right', () => {
   const left = placed(OPEN_HAND, 0.3, 0.6);
   const right = placed(otherHand(OPEN_HAND), 0.7, 0.6);
 
-  it('both confidently "Left": the less sure one is read as the other hand', () => {
-    const hands = [
-      { id: 1, hand: labelled(left, 'Left', 0.98), status: 'tracked' as const },
-      { id: 2, hand: labelled(right, 'Left', 0.9), status: 'tracked' as const },
-    ];
-    expect(sameLabelFix(hands)).toBe(2);
+  // In the (never mirrored) camera image, MediaPipe's "Left" hand is the one with the larger x.
+  it('both confidently "Left": the hand with the smaller x is read as the other hand, whatever the scores', () => {
+    const t = 'tracked' as const;
+    expect(sameLabelFix([{ id: 1, hand: labelled(left, 'Left', 0.98), status: t }, { id: 2, hand: labelled(right, 'Left', 0.9), status: t }])).toBe(1);
+    expect(sameLabelFix([{ id: 1, hand: labelled(left, 'Left', 0.9), status: t }, { id: 2, hand: labelled(right, 'Left', 0.98), status: t }])).toBe(1);
+    // Both "Right": the one with the larger x is the "Left" one.
+    expect(sameLabelFix([{ id: 1, hand: labelled(left, 'Right', 0.95), status: t }, { id: 2, hand: labelled(right, 'Right', 0.95), status: t }])).toBe(2);
+  });
+
+  it('hands crossing or overlapping (closer than sameLabelApart in x): nothing changes', () => {
+    const t = 'tracked' as const;
+    const near = placed(OPEN_HAND, 0.38, 0.6); // the same shape 0.08 to the right
+    expect(sameLabelFix([{ id: 1, hand: labelled(left, 'Left'), status: t }, { id: 2, hand: labelled(near, 'Left'), status: t }])).toBeNull();
   });
 
   it('different labels, unsure labels, one hand, or a much smaller hand (a phantom copy): nothing changes', () => {

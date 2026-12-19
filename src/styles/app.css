@@ -456,7 +456,8 @@ button[aria-pressed='true'] {
 .looking {
   position: fixed;
   left: 50%;
-  top: 50%;
+  /* Centred, but never over the hints above it (--looking-min-top: the centre that clears them, set by main.ts). */
+  top: max(50%, var(--looking-min-top, 0px));
   transform: translate(-50%, -50%);
   display: flex;
   align-items: center;
@@ -636,7 +637,7 @@ button[aria-pressed='true'] {
     display: none;
   }
   .looking {
-    top: 66%;
+    top: max(66%, var(--looking-min-top, 0px));
   }
 }
 
@@ -967,4 +968,18 @@ button[aria-pressed='true'] {
   .confetti .top-row {
     margin-top: 48px;
   }
+}
+
+/*
+ * The camera <video> is only a source for drawing and tracking. It is hidden visually, not with display:none:
+ * a display:none video may not present frames in Safari, and then no frame callback ever comes (QA round 2,
+ * vision F11). Same approach as MediaPipe's web samples.
+ */
+.camera-source {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
 }

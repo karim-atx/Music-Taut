@@ -144,7 +144,9 @@ test('?dev=1 has One Euro sliders that change the filter live, and frames reach 
   await startLive(page, './?dev=1&tier=high');
   const s = await tautState(page);
   expect(s.cameraSettings?.width).toBeGreaterThan(0);
-  expect(s.cameraFpsHint).toBe(false);
+  // The slow-camera hint follows the frames the camera delivers: none at full speed. Under a loaded test machine
+  // the fake camera itself drops to 2–10 fps, and then the hint is right to show.
+  if (s.cameraFps >= 15) expect(s.cameraFpsHint).toBe(false);
   expect(s.rejected).toBe(0);
 
   // The sliders sit in a collapsed section so the panel stays small on phones.
