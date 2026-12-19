@@ -39,8 +39,52 @@ export const GESTURES = {
     fastHandSizesPerS: 2.5,
     /** Fist: every fingertip closer to the wrist than this × its knuckle. */
     fistFold: 1.25,
-    /** A held pinch is released after its score stays below `off` this long. */
+    /** Legacy release (`release.mode` 'score'): a held pinch is released after its score stays below `off` this long. */
     releaseMs: 80,
+    /**
+     * Forgiving release (Round 3, docs/qa/round1-synthesis.md #1). In 'gap'
+     * mode a held pinch ends only when the fingers are clearly open in the
+     * picture *and* the classifier agrees, for `holdMs`; never from one frame,
+     * a neighbouring finger taking the classifier's probability, a turn of the
+     * hand or a brief tracking loss (coasting holds it). QA-2 measured the old
+     * rule ('score': low for 80 ms, 2 frames at 12 fps) dropping held pinches
+     * 8.5/min (laptop) and 3.4/min (phone) while the hand turned.
+     * - Classifier pinch: score below `off`, and either the image gap to the
+     *   finger's end bone grown by `openImage` hand sizes above its smallest
+     *   value, or the classifier's "no pinch" at `noneOpen` or more (side-on,
+     *   the gap often never grows in the picture; a neighbouring finger taking
+     *   the probability leaves "no pinch" low, so it does not release).
+     * - Distance pinch (`distance`): the thumb–index distance at or above
+     *   `distance.off` while the classifier does not see an index pinch; or
+     *   at or above it for `openLongMs` whatever the classifier says.
+     * - Either: a fist; or, as a safety, the classifier sure of "no pinch"
+     *   (classifier pinch: the finger's score low; distance pinch: p(none) ≥
+     *   `sureNone`) for `maxLowMs`.
+     * - `closedWithin`: a frame is "still closed" while its gap is within
+     *   this of the pinch's smallest gap (strings pin at the last such frame).
+     */
+    release: { mode: 'gap' as 'gap' | 'score', check3d: true, openImage: 0.25, noneOpen: 0.5, switchMs: 200, holdMs: 150, openLongMs: 1000, maxLowMs: 4000, sureNone: 0.8, closedWithin: 0.08 },
+    /**
+     * Picker-mode start for the index (Round 3, synthesis #5; QA-2 F5): the
+     * image thumb-tip–index-tip distance in hand sizes reaches `on`, while the
+     * classifier sees some contact (its four finger probabilities add up to
+     * `gate` or more), for `stableFrames` and `stableMs`. Cross-device on
+     * the pinch tests it matched or beat the classifier for index pinches in
+     * every view; both devices' tuning chose 0.225 / 0.45 independently.
+     * Other fingers still start by the classifier. Off: the classifier only
+     * (the advanced finger mode always uses the classifier).
+     */
+    distance: { enabled: true, on: 0.225, off: 0.45, gate: 0.4, minSizeRatio: 0.5 },
+    /**
+     * Guarded self-calibration of `distance.on` (synthesis conflict 1): learns
+     * this player's touching distance (median over distance pinches held
+     * `minHoldMs`+) and open distance (p10 of still, palm-on or back-on,
+     * not pinching frames). Target min(touchK × touch, openK × open), kept
+     * within `lo`–`hi` × the shipped `on`, and only after `minTouches`
+     * pinches and `minOpen` open frames. `tightenOnly`: never above the
+     * shipped value (set when easier starts raised false pinches).
+     */
+    selfCal: { enabled: true, tightenOnly: false, minTouches: 5, minOpen: 60, minHoldMs: 300, touchK: 1.6, openK: 0.5, lo: 0.85, hi: 1.15, maxOpenSpeed: 1 },
     /**
      * Hold through rotation: a pinch started palm-on or back-on stays held
      * when the hand turns side-on (where the fingers often hide the contact
@@ -158,15 +202,53 @@ export const GESTURES = {
     /** Orientation: |facing| at or above this is palm or back, below it side-on (with ±`facingBand` hysteresis). */
     facingPalm: 0.5,
     facingBand: 0.08,
+    /** Left/right lock and palm↔back jump guard (handPose.ts; Round 3, QA-1 F4). */
+    orientation: { enabled: true, lock: true, jumpGuard: true, blockStarts: false, sameLabel: true, lockFrames: 5, lockScore: 0.9, voteScore: 0.85, unlockMs: 1000, jumpSideMs: 400, jumpHoldMs: 700 },
     /** Frames in the running medians of hand size. */
     sizeWindow: 15,
     /** In-play ring: shown from this score up, filling towards `on`. */
     ringFrom: 0.3,
   },
   string: {
-    /** Both hands must start their pinches within this time to make a string. */
-    armWindowMs: 300,
-    /** A stretching string is cancelled if a holding hand is out of view this long. */
+    /**
+     * Both hands must hold a pinch, the first started at most this long before
+     * the second, to make a string. Round 3: 300 → 1500 ms (QA-2 F4: 12 of 30
+     * two-hand pinch pairs in the clips started more than 300 ms apart; the
+     * only stretch clip made no string).
+     */
+    armWindowMs: 1500,
+    /**
+     * Phantom guard (QA-2 F4): a string is made only between hands of a
+     * similar size (the smaller palm at least this share of the larger; the
+     * phone's phantom copies were 0.17–0.22) …
+     */
+    armMinPalmRatio: 0.5,
+    /**
+     * … whose pinch points are at least this many palm lengths apart: only a
+     * copy drawn on top of the hand is refused. Players often start a string
+     * with both pinches close together (0.5 palm and less) and pull apart.
+     */
+    armMinApartPalms: 0.15,
+    /**
+     * Re-grab grace (synthesis #3): an end whose pinch ends, or whose hand is
+     * lost, slips for this long instead of pinning at once. A pinch by the same
+     * hand (within `regrabSamePalms`), or by another hand of the player within
+     * `regrabPalms` of the end, continues the same string. QA-2: the median
+     * gap before a player pinched again was 529 ms (laptop).
+     */
+    regrabMs: 600,
+    regrabSamePalms: 1.5,
+    regrabPalms: 1,
+    /**
+     * Pin position (synthesis #2, QA-2 F2): an end pins at the last frame of
+     * the pinch whose gap was still closed (PinchState.closed), within the
+     * last `pinHistoryMs`; if none, where it was `pinRewindMs` before the
+     * release. Measured error at deliberate releases: 0.27–0.34 palm lengths
+     * at the last held frame, 0.03–0.04 at the last closed frame.
+     */
+    pinHistoryMs: 600,
+    pinRewindMs: 250,
+    /** A stretching string is cancelled if both its hands are out of view this long (under `regrabMs`; one lost hand: its end slips). */
     cancelAfterMs: 500,
     /** Up to this many strings; a 7th removes the oldest with a fade. */
     maxStrings: 6,

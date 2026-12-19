@@ -108,6 +108,9 @@ export interface SourceInfo {
   thread?: 'worker' | 'main';
   /** What the camera supports (focus, exposure, frame rate) and what the app set (camera/blur.ts). */
   camera?: string;
+  /** Capability tier when recording started (tiers.ts), and the device as the browser describes it (Round 3). */
+  tier?: string;
+  device?: string;
 }
 
 /** Number of landmarks MediaPipe returns per hand. */

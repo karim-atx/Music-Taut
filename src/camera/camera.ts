@@ -228,13 +228,15 @@ export function measureFrameRate(video: HTMLVideoElement, ms = 1200, settleMs = 
  * Calls `onFrame` once per new camera frame, using requestVideoFrameCallback
  * where available (falls back to requestAnimationFrame). Returns a stop function.
  */
-export function onEachVideoFrame(video: HTMLVideoElement, onFrame: (nowMs: number) => void): () => void {
+export function onEachVideoFrame(video: HTMLVideoElement, onFrame: (nowMs: number, captureMs?: number) => void): () => void {
   let stopped = false;
   if ('requestVideoFrameCallback' in video) {
     let handle = 0;
-    const tick = (now: number) => {
+    const tick = (now: number, meta?: { captureTime?: number }) => {
       if (stopped) return;
-      onFrame(now);
+      // captureTime: when the camera captured the frame (performance clock; Chrome, for camera streams).
+      const capture = meta?.captureTime;
+      onFrame(now, typeof capture === 'number' && capture > 0 && capture <= now ? capture : undefined);
       handle = video.requestVideoFrameCallback(tick);
     };
     handle = video.requestVideoFrameCallback(tick);

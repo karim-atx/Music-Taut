@@ -12,7 +12,7 @@
  * 4. Skeleton colours (model/handColour.ts).
  */
 import { HandColours, colourTargets, type ColourKey, type ColourMix, type ColourTarget } from '../model/handColour';
-import { FINGERS, type Finger } from '../model/instruments';
+import { FINGERS, type Finger, type InstrumentId } from '../model/instruments';
 import { MainPlayer, People, type HandObs, type Person, type PlayerEvent, type PoseObs } from '../model/players';
 import { StringBoard, type StringEvent, type StringHand, type TautString } from '../model/strings';
 import type { TrackedHand } from '../tracking/coasting';
@@ -92,6 +92,21 @@ export class PlayEngine {
   /** `pinch`: another classifier or settings (offline comparisons); default: the app's. */
   constructor(pinch: PinchOptions = {}) {
     this.pinches = new PinchTracker(pinch);
+  }
+
+  /**
+   * Instrument picker mode: every new string is this instrument, and the index
+   * starts by the distance rule (GESTURES.pinch.distance); null goes back to
+   * finger pairs, read by the classifier.
+   */
+  setPicker(instrument: InstrumentId | null): void {
+    this.board.setPicker(instrument);
+    this.pinches.setPicker(instrument !== null);
+  }
+
+  /** The picker-mode distance start's self-calibration (dev view, decision log). */
+  get selfCalibration() {
+    return this.pinches.selfCal.state;
   }
 
   /** A personal pinch calibration (calibration.ts), or null for the trained levels. */
@@ -196,6 +211,7 @@ export class PlayEngine {
         pinchSerial: p.serial,
         point: p.finger ? toSpace(pinchPoint(h.hand, p.finger), size) : toSpace(h.hand.landmarks[LM.WRIST]!, size),
         palm: palmLength(h.hand, size),
+        closed: p.closed,
       };
     });
     out.strings.push(...this.board.update(stringHands, t));
@@ -231,6 +247,7 @@ export class PlayEngine {
       // Before anyone is the main player, everyone's hands preview colours (anyone may pinch first).
       input.hands.map((h) => ({ id: h.id, finger: pinch.get(h.id)!.finger, main: mainId === null || isMain(h.id) })),
       live ? { instrument: live.instrument, handIds: [live.aHand, live.bHand].filter((x): x is number => x !== null) } : null,
+      this.board.picker,
     );
     this.colours.update(targets, t);
 

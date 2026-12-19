@@ -28,16 +28,18 @@ export const TRACKING = {
    * - but on the jitter tests' measure (still moments in the short clips,
    *   tests/unit/jitter.test.ts) beta 20 and up let pinch-hold noise through,
    *   worse than unsmoothed in some clips.
-   * Round 2b (the default, profiles.ts `new`): min cutoff 1.5 Hz, beta 5, and
-   * no drawing predictor: the predictor made a still hand look jittery, and
-   * 0.3/12 lagged (npm run audit:display). Round 1.5 had: min cutoff 0.3 Hz
+   * Round 3 (the default, profiles.ts `new`): min cutoff 1.5 Hz, beta 20, and
+   * no drawing predictor. Round 2b had beta 5, which lagged 40–45 ms behind a
+   * moving hand (QA-1, scripts/qa/qa1-filter-sweep.txt); beta 20 is as steady
+   * when still and lags 20–25 ms. The predictor made a still hand look
+   * jittery, and 0.3/12 lagged (npm run audit:display). Round 1.5 had: min cutoff 0.3 Hz
    * (was 0.5), beta 12. Less jitter on
    * both measures (clips 26.96 vs 28.75 mm in total; pinch tests laptop 0.38
    * vs 0.43, phone 0.67 vs 0.74) for about the same lag (+2%). The same on
    * both devices.
    */
   oneEuro: {
-    image: { minCutoff: 1.5, beta: 5, dCutoff: 1 } as OneEuroParams,
+    image: { minCutoff: 1.5, beta: 20, dCutoff: 1 } as OneEuroParams,
     world: { minCutoff: 0.5, beta: 12, dCutoff: 1 } as OneEuroParams,
   },
   /**
@@ -290,7 +292,7 @@ export const TRACKING = {
      */
     confirmFrames: 1,
     /** A new hand must be plausible (`plausible`): its size, and near a hand of the pose when the pose sees the person. */
-    plausibility: false as boolean,
+    plausibility: true as boolean,
   },
 
   /** Plausibility of a new hand (features.plausibility). */

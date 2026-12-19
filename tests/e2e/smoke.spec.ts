@@ -140,7 +140,8 @@ test('?dev=1 has One Euro sliders that change the filter live, and frames reach 
   page.on('console', (msg) => {
     if (msg.type() === 'warning' || msg.type() === 'error') warnings.push(msg.text());
   });
-  await startLive(page, './?dev=1');
+  // The tier fixed at high: on a slow test machine the low tier would set beta 30 itself.
+  await startLive(page, './?dev=1&tier=high');
   const s = await tautState(page);
   expect(s.cameraSettings?.width).toBeGreaterThan(0);
   expect(s.cameraFpsHint).toBe(false);

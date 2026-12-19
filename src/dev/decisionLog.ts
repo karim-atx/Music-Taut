@@ -47,7 +47,10 @@ export interface HandDecision {
 
 export type StringDecision =
   | { type: 'created'; id: number; instrument: InstrumentId; fingers: [Finger, Finger]; hands: [number | null, number | null]; chosenBy: string }
-  | { type: 'pinned'; id: number; instrument: InstrumentId; note: number }
+  /** `maxLengthPalms`: the longest it was while live; pinned well under it means it was let go too soon (Round 3). */
+  | { type: 'pinned'; id: number; instrument: InstrumentId; note: number; lengthPalms?: number; maxLengthPalms?: number }
+  /** An end of the live string slipped (why), was re-grabbed (by which hand, after how long) or pinned after its grace (Round 3). */
+  | { type: 'end'; id: number; end: 'a' | 'b'; what: 'slip' | 'regrab' | 'pinned'; why?: string; hand?: number; sameHand?: boolean; afterMs?: number; lengthPalms: number }
   | { type: 'note'; id: number; note: number }
   | { type: 'cancelled'; id: number }
   | { type: 'removed'; id: number; reason: string }
@@ -123,7 +126,13 @@ export function stringDecisions(events: EngineOutput['strings']): StringDecision
       case 'created':
         return { type: 'created', id: e.string.id, instrument: e.string.instrument, fingers: [...e.string.fingers], hands: [e.string.aHand, e.string.bHand], chosenBy: e.string.chosenBy };
       case 'pinned':
-        return { type: 'pinned', id: e.string.id, instrument: e.string.instrument, note: e.string.note };
+        return { type: 'pinned', id: e.string.id, instrument: e.string.instrument, note: e.string.note, lengthPalms: r5(e.string.lengthPalms), maxLengthPalms: r5(e.string.maxLengthPalms) };
+      case 'end': {
+        const base = { type: 'end' as const, id: e.string.id, end: e.end, what: e.what, lengthPalms: r5(e.string.lengthPalms) };
+        if (e.what === 'slip') return { ...base, why: e.why };
+        if (e.what === 'regrab') return { ...base, hand: e.hand, sameHand: e.sameHand, afterMs: Math.round(e.afterMs) };
+        return base;
+      }
       case 'note':
         return { type: 'note', id: e.string.id, note: e.string.note };
       case 'cancelled':

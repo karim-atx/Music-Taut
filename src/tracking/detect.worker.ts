@@ -175,9 +175,14 @@ scope.onmessage = async (e: MessageEvent<ToWorker>) => {
       console.warn('Could not change the number of hands tracked.', err);
     }
   } else if (msg.type === 'close') {
-    landmarker?.close();
-    zoomLm?.close();
-    refindLm?.close();
+    // close() can throw in Firefox (mediapipe issue #6433); the worker is closing anyway.
+    for (const lm of [landmarker, zoomLm, refindLm]) {
+      try {
+        lm?.close();
+      } catch (err) {
+        console.warn('Could not close a hand landmarker.', err);
+      }
+    }
     landmarker = null;
     zoomLm = null;
     refindLm = null;

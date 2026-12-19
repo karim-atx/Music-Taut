@@ -219,12 +219,13 @@ describe('play engine with two people (synthetic)', () => {
   it('switching to the other person clears the strings (after confirming)', () => {
     const hp = new HandPersistence({ imageSize: () => SOURCE_640 });
     const e = new PlayEngine();
-    for (let t = 0; t <= 1000; t += 33) e.update({ t, hands: hp.update(frame(false, t >= 100 && t < 600), t), size: SOURCE_640, mirrored: true, poses: t % 198 === 99 ? POSES : null });
+    // Let go at 600 ms; the string pins after the re-grab grace (GESTURES.string.regrabMs).
+    for (let t = 0; t <= 1500; t += 33) e.update({ t, hands: hp.update(frame(false, t >= 100 && t < 600), t), size: SOURCE_640, mirrored: true, poses: t % 198 === 99 ? POSES : null });
     expect(e.board.pinnedCount).toBe(1);
     const other = e.persons.find((p) => p.id !== e.player.id && p.handIds.length)!.id;
-    const ask = e.requestSwitch(other, 1033);
+    const ask = e.requestSwitch(other, 1533);
     expect(ask.player).toEqual([{ type: 'confirm', personId: other, reason: 'switch' }]);
-    const yes = e.confirm(true, 1066);
+    const yes = e.confirm(true, 1566);
     expect(yes.strings.map((s) => s.type)).toEqual(['removed']);
     expect(e.player.id).toBe(other);
   });

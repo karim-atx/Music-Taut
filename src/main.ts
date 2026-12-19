@@ -11,7 +11,6 @@ import './styles/fonts';
 import './styles/app.css';
 import { CameraError, checkFrameRate, onEachVideoFrame, prefersLowFrameRate, screenIsPortrait, startCamera, type CameraSession } from './camera';
 import { applyBlurSettings } from './camera/blur';
-import { AdaptiveResolution } from './camera/adaptiveResolution';
 import { AudioEngine } from './audio/engine';
 import { TICK, TWANG, VOICING } from './audio/voicing';
 import { pinchTips, type EngineOutput } from './gestures/engine';
@@ -25,7 +24,9 @@ import { midiToHz, noteName } from './model/pitch';
 import type { StringEvent, TautString } from './model/strings';
 import { Vibration, tauFromT60, visibleFrequency } from './model/vibration';
 import { DistanceHint } from './tracking/distanceHint';
-import { FarHint } from './tracking/farHint';
+import { FAR_HINT, FarHint } from './tracking/farHint';
+import { checkSupport } from './tracking/support';
+import { SlowHint } from './tracking/slowHint';
 import { handSize, type ZoomRect } from './tracking/zoom';
 import { CameraFpsHint } from './tracking/cameraFpsHint';
 import { TRACKING } from './tracking/config';
@@ -67,6 +68,8 @@ import { coverTransform, type HandFrame, type SourceInfo, type ViewTransform } f
 import { LM } from './tracking/types';
 import type { Tracker } from './tracking/handLandmarker';
 import { DEFAULT_PROFILE, applyProfile, profileFromParams } from './tracking/profiles';
+import { TIERS, TIER_CONFIG, TierController, initialTier, tierFromParams, type DeviceInfo, type Tier, type TierChange } from './tracking/tiers';
+import { describeDevice, readDeviceInfo, watchPressure } from './tracking/deviceInfo';
 
 const devMode = import.meta.env.DEV || new URLSearchParams(location.search).has('dev');
 /**
@@ -76,6 +79,10 @@ const devMode = import.meta.env.DEV || new URLSearchParams(location.search).has(
  */
 const trackingProfile = profileFromParams(new URLSearchParams(location.search));
 applyProfile(trackingProfile.profile);
+/** The profile's own pose timing: a capability tier may only make pose rarer than this. */
+const profilePose = { searchMs: TRACKING.poseSearchMs, censusMs: TRACKING.poseCensusMs };
+/** `?tier=` fixes the capability tier (testing). */
+const fixedTier = tierFromParams(new URLSearchParams(location.search));
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function $<T extends HTMLElement>(id: string): T {
@@ -109,6 +116,8 @@ const sideHint = new SideOnHint();
 const calibrateButton = $<HTMLButtonElement>('calibrate-button');
 const resetCalibrationButton = $<HTMLButtonElement>('reset-calibration-button');
 const distanceHintEl = $<HTMLElement>('distance-hint');
+const slowHintEl = $<HTMLElement>('slow-hint');
+const slowHint = new SlowHint();
 const farHintEl = $<HTMLElement>('far-hint');
 const cameraFpsHintEl = $<HTMLElement>('camera-fps-hint');
 const toastEl = $<HTMLElement>('toast');
@@ -149,6 +158,8 @@ const state = {
   tracker: null as Tracker | null,
   replayer: null as Replayer | null,
   replayFrameIndex: -1,
+  /** Capture time of the newest live result not drawn yet (for the capture → drawn latency), or null. */
+  undrawnCapture: null as number | null,
   /** Hands on screen, including coasting ones. */
   shown: 0,
   coasting: 0,
@@ -183,11 +194,35 @@ const pt = (now: number) => now - timeOrigin;
 /** The screen, for which part of a string can be plucked (canvas pixels). */
 const screenInfo = (): ScreenInfo => ({ width: canvas.width, height: canvas.height, margin: 10 * dprNow() });
 const distanceHint = new DistanceHint();
-const farHint = new FarHint();
+let farHint = new FarHint();
 /** Last time the pose tracker saw a second body (for going back to tracking 2 hands). */
 let lastMultiBody = -Infinity;
 const cameraFpsHint = new CameraFpsHint();
-let adaptive = new AdaptiveResolution();
+/** Capability tier (tiers.ts): set when live play starts, then adjusted from the worker's time per frame. */
+let tiers = new TierController(fixedTier ?? 'high', TIER_CONFIG, fixedTier !== null);
+let device: DeviceInfo | null = null;
+let stopPressure: () => void = () => {};
+/** Last screen frame drawn (for the low tier's 30 fps cap). */
+let lastDrawAt = -Infinity;
+
+/** Applies a capability tier's settings (camera, pose, display filter, frame rate and glow are read where used). */
+function applyTier(tier: Tier, cam: CameraSession | null, tracker: Tracker | null): void {
+  const s = TIERS[tier];
+  TRACKING.poseSearchMs = Math.max(profilePose.searchMs, s.poseSearchMs);
+  TRACKING.poseCensusMs = Math.max(profilePose.censusMs, s.poseCensusMs);
+  // The display filter follows the tier only for the default profile (the others are kept as they are, to compare).
+  if (trackingProfile.name === 'new' && !trackingProfile.changed.length && !filterTouched) {
+    TRACKING.oneEuro.image = { ...s.oneEuro };
+    syncFilterSliders();
+  }
+  if (s.camera === 'vga' && cam && tracker && Math.max(cam.width, cam.height) > 640) void lowerCameraResolution(cam, tracker);
+}
+
+function onTierChange(ch: TierChange, cam: CameraSession | null, tracker: Tracker | null): void {
+  console.info(`Capability tier ${ch.from} → ${ch.to}: ${ch.why}.`);
+  applyTier(ch.to, cam, tracker);
+  if (state.source) state.source.tier = ch.to;
+}
 let audio: AudioEngine | null = null;
 const vibrations = new Map<number, Vibration>();
 
@@ -254,8 +289,8 @@ function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = 
   const tracked = pipeline.tracked;
   for (const h of tracked) if (h.status === 'tracked') predictor.observe(h.id, h.hand, pt(nowMs));
   predictor.keep(tracked.map((h) => h.id));
-  distanceHintEl.hidden = !distanceHint.update(hands, nowMs, persistence.justLost);
   const src = state.source ?? { width: 1280, height: 720 };
+  distanceHintEl.hidden = !distanceHint.update(hands, nowMs, persistence.justLost, src.width / src.height);
   // "Come a bit closer" (never together with "Move your hand back a little").
   farHintEl.hidden = !farHint.update(hands, poses, nowMs, src.width / src.height) || !distanceHintEl.hidden;
   if (hands.length > 0 && !state.foundHand) {
@@ -410,6 +445,13 @@ function screenSegment(s: TautString, view: ViewTransform): [Pt, Pt] | null {
 // ---------- draw loop (once per display frame) ----------
 
 function draw(now: number): void {
+  // Low capability tier: at most 30 screen frames a second (the drawing competes with detection for the GPU).
+  const cap = state.mode === 'live' && device?.mobile ? TIERS[tiers.tier].drawFps : 60;
+  if (cap < 60 && now - lastDrawAt < 1000 / cap - 4) {
+    requestAnimationFrame(draw);
+    return;
+  }
+  lastDrawAt = now;
   resizeCanvas();
   loopStats.draw(now);
   if (state.mode === 'replay' && state.replayer) {
@@ -444,6 +486,10 @@ function draw(now: number): void {
   const view = currentView();
   const dpr = dprNow();
   const t0 = performance.now();
+  if (state.undrawnCapture !== null) {
+    loopStats.drewResult(now, t0 - state.undrawnCapture);
+    state.undrawnCapture = null;
+  }
   videoLayer.draw(ctx, state.mode === 'live' ? video : null, view, theme);
 
   // Strings.
@@ -457,9 +503,10 @@ function draw(now: number): void {
     const fade = s.state === 'removing' ? Math.max(0, 1 - (pt(now) - (s.removedAt ?? pt(now))) / 450) : 1;
     const v = vibrations.get(s.id) ?? null;
     v?.prune(now);
-    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], alpha: fade, label: noteName(s.note), vibration: v, live: s.state === 'live' });
+    const left = (since: number | null) => (since === null || s.state !== 'live' ? null : Math.max(0, 1 - (pt(now) - since) / GESTURES.string.regrabMs));
+    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], alpha: fade, label: noteName(s.note), vibration: v, live: s.state === 'live', slipA: left(s.aSlip), slipB: left(s.bSlip) });
   }
-  drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches);
+  drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches, state.mode !== 'live' || !device?.mobile || TIERS[tiers.tier].glow);
   drawStringTags(view, dpr);
 
   // Hands, coloured by instrument.
@@ -512,6 +559,7 @@ function draw(now: number): void {
   });
 
   if (!rawOnly) drawPinchFeedback(shown, playHands, overlay, view, dpr, now);
+  if (state.mode === 'live' && !state.foundHand) drawFramingGuide(dpr);
   // Pointing: a glowing pick dot on the index fingertip, ready to pluck.
   const dots: PickDot[] = [];
   shown.forEach((h, i) => {
@@ -526,7 +574,10 @@ function draw(now: number): void {
   if (devMode && devDetails.open) drawDevBars(shown, playHands);
   pinchTest.tick(now);
   calibration.tick(now, null);
-  if (state.mode === 'live') cameraFpsHintEl.hidden = !cameraFpsHint.update(now);
+  if (state.mode === 'live') {
+    cameraFpsHintEl.hidden = !cameraFpsHint.update(now);
+    slowHintEl.hidden = !slowHint.update(stats.fps, now) || !cameraFpsHintEl.hidden;
+  }
   updateDebug(now);
   requestAnimationFrame(draw);
 }
@@ -564,7 +615,8 @@ function sourceColour(src: HandOrigin): string {
   }
 }
 type PlayHand = EngineOutput['hands'][number];
-const fingerColour = (f: Finger) => theme.instrument[instrumentForSingleFinger(f)];
+/** The colour a pinch previews: the picker's instrument in picker mode (QA-2 F6), else the finger's own instrument. */
+const fingerColour = (f: Finger) => theme.instrument[engine.board.picker ?? instrumentForSingleFinger(f)];
 
 function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, PlayHand>, overlay: readonly OverlayHand[], view: ViewTransform, dpr: number, now: number): void {
   const rings: PinchRing[] = [];
@@ -581,14 +633,32 @@ function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, P
       const at = toCanvasPt(pinchPoint(h.hand, p.finger), view);
       pulses.set(h.id, { ...at, colour: fingerColour(p.finger), age: 0, t0: now });
     }
-    // Building up: the best finger's score from `ringFrom` up to its `on` threshold.
+    // Held: a full ring at the pinch point; letting go: dashed, emptying over the release time (QA-2 F7).
+    if (p.finger) {
+      ringFill.set(h.id, 0);
+      const slipping = p.releasing !== null || p.slipping;
+      rings.push({
+        ...toCanvasPt(pinchPoint(h.hand, p.finger), view),
+        fill: slipping ? 1 - (p.releasing ?? 0) : 1,
+        colour: fingerColour(p.finger),
+        alpha: h.opacity * (h.status === 'tracked' ? 1 : 0.6),
+        state: slipping ? 'slipping' : 'holding',
+      });
+      return;
+    }
+    // Building up: the best finger's score from `ringFrom` up to its `on` threshold, or (picker mode, index) how
+    // close the fingertips are (PinchState.closeness), whichever is further along.
     let target = 0;
     let finger: Finger | null = null;
-    if (!p.finger && h.status === 'tracked') {
+    if (h.status === 'tracked') {
       finger = p.pending?.finger ?? p.best;
       if (finger) {
         const on = p.thresholds[finger].on;
         target = p.pending ? 1 : Math.max(0, Math.min(1, (p.scores[finger] - GESTURES.pinch.ringFrom) / (on - GESTURES.pinch.ringFrom)));
+      }
+      if (engine.board.picker && p.closeness > target) {
+        finger = 'index';
+        target = p.closeness;
       }
     }
     const shownFill = (ringFill.get(h.id) ?? 0) * 0.6 + target * 0.4;
@@ -615,7 +685,46 @@ function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, P
   feedback.pulses = live.length;
   if (rings.length) feedback.ringsSeen++;
   if (live.length) feedback.pulsesSeen++;
-  drawPinchRings(ctx, rings, live, theme, dpr, reducedMotion.matches);
+  drawPinchRings(ctx, rings, live, theme, dpr, reducedMotion.matches, now);
+  drawWaitingHint(shown, playHands, overlay, view, dpr, now);
+}
+
+/**
+ * Framing guide (Round 3, QA-1 F5), until the first hand is found: two dashed outlines where the hands work best,
+ * each about a third of the screen tall (tracking is steadiest with hands at 25–45% of the image's short side).
+ */
+function drawFramingGuide(dpr: number): void {
+  const h = Math.min(canvas.width, canvas.height) / 3;
+  const w = h * 0.75;
+  const cy = canvas.height * 0.52;
+  ctx.save();
+  ctx.strokeStyle = theme.ink;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 2 * dpr;
+  ctx.setLineDash([8 * dpr, 6 * dpr]);
+  for (const cx of [canvas.width * 0.3, canvas.width * 0.7]) {
+    ctx.beginPath();
+    // roundRect: Safari 16, Firefox 112 and later; a plain rectangle before.
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 18 * dpr);
+    else ctx.rect(cx - w / 2, cy - h / 2, w, h);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * One hand pinching, no string yet: a small hint under its pinch point, "now pinch with your other hand", for as
+ * long as the arm window lasts (QA-2 F7: nothing showed that the first pinch was waiting for the second).
+ */
+function drawWaitingHint(shown: readonly ShownHand[], playHands: Map<number, PlayHand>, overlay: readonly OverlayHand[], view: ViewTransform, dpr: number, now: number): void {
+  if (engine.board.live) return;
+  const pinching = shown.filter((h, i) => !overlay[i]!.other && playHands.get(h.id)?.main && playHands.get(h.id)?.pinch.finger);
+  if (pinching.length !== 1) return;
+  const h = pinching[0]!;
+  const p = playHands.get(h.id)!.pinch;
+  if (p.since === null || pt(now) - p.since > GESTURES.string.armWindowMs) return;
+  const at = toCanvasPt(pinchPoint(h.hand, p.finger!), view);
+  drawTag(ctx, 'Now pinch with your other hand', at.x, at.y + 34 * dpr, { fill: theme.memphisPaper, text: theme.memphisInk, shadow: theme.memphisInk, size: 11 }, theme, dpr, h.opacity * 0.9);
 }
 
 // ---------- decision log, string tags, instrument picker ----------
@@ -818,6 +927,16 @@ function toCanvasPt(p: { x: number; y: number }, view: ViewTransform): Pt {
 }
 
 let lastDebugUpdate = 0;
+/**
+ * Keeps the hints below the debug readout, however many lines it wraps to (fonts differ between browsers): its
+ * bottom edge goes into --readout-bottom, which the hints' position reads (app.css).
+ */
+function placeHintsBelowReadout(): void {
+  const root = document.documentElement.style;
+  if (debugReadout.hidden) root.removeProperty('--readout-bottom');
+  else root.setProperty('--readout-bottom', `${Math.ceil(debugReadout.getBoundingClientRect().bottom)}px`);
+}
+
 function updateDebug(now: number): void {
   if (debugReadout.hidden || now - lastDebugUpdate < 250) return;
   lastDebugUpdate = now;
@@ -863,9 +982,14 @@ function updateDebug(now: number): void {
     info.size = `${sizes.join(' ')}${state.zoom ? `${sizes.length ? ' · ' : ''}zoom ${Math.round(state.zoom.w * 100)}%` : ''}`;
   }
   // Two lines: the live loop (Round 1.5), then the usual readout.
-  loopLine.textContent = state.mode === 'live' ? formatLoop(loopStats.summary(now), loopStats.watchingLongTasks) : `draw ${loopStats.summary(now).drawFps.toFixed(0)} fps`;
+  // The capability tier goes on the loop line (hidden on small screens, where the readout must stay short).
+  loopLine.textContent =
+    state.mode === 'live'
+      ? `${formatLoop(loopStats.summary(now), loopStats.watchingLongTasks)} · tier ${tiers.tier}${fixedTier ? ' (fixed)' : ''}`
+      : `draw ${loopStats.summary(now).drawFps.toFixed(0)} fps`;
   mainLine.textContent = formatDebug(info);
   if (!loopLine.isConnected) debugReadout.replaceChildren(loopLine, mainLine);
+  placeHintsBelowReadout();
   if (recorder.isRecording) {
     devStatus.textContent = `Recording… ${(recorder.elapsed(performance.now()) / 1000).toFixed(1)} s, ${recorder.frameCount} frames`;
   }
@@ -979,6 +1103,15 @@ async function startLive(): Promise<void> {
   startButton.disabled = true;
   startButton.textContent = 'Starting…';
   startError.hidden = true;
+  const support = checkSupport();
+  if (!support.ok) {
+    state.mode = 'idle';
+    startButton.disabled = false;
+    startButton.textContent = 'Try again';
+    startError.hidden = false;
+    startError.textContent = support.message ?? 'This browser cannot run hand tracking.';
+    return;
+  }
   try {
     const [cam, tracker] = await Promise.all([state.camera ? Promise.resolve(state.camera) : startCamera(video), trackerReady]);
     state.camera = cam;
@@ -1017,7 +1150,21 @@ function enterLive(): void {
   resetHands();
   stats.reset();
   loopStats.reset();
-  adaptive = new AdaptiveResolution();
+  slowHint.reset();
+  slowHintEl.hidden = true;
+  device = readDeviceInfo(tracker.delegate);
+  tiers = new TierController(fixedTier ?? initialTier(device), TIER_CONFIG, fixedTier !== null);
+  applyTier(tiers.tier, cam, tracker);
+  state.source.tier = tiers.tier;
+  state.source.device = describeDevice(device);
+  // "Come a bit closer" below 15% of the frame on laptops and desktops, 10% on phones (QA-1 F5: below 20%, laptop
+  // hands were lost and mislabelled far more often; phone hands are smaller in the frame, median 20%).
+  farHint = new FarHint({ ...FAR_HINT, tinySize: device.mobile ? 0.1 : 0.15 });
+  stopPressure();
+  stopPressure = watchPressure((p) => {
+    const ch = tiers.pressure(performance.now(), p);
+    if (ch) onTierChange(ch, state.camera, state.tracker);
+  });
   startCard.hidden = true;
   hud.hidden = false;
   // Live play is in the player's own instrument choice (a replay may have left its logged one).
@@ -1027,7 +1174,7 @@ function enterLive(): void {
   for (const b of testButtons) b.disabled = false;
   calibrateButton.disabled = false;
   state.stopFrameLoop?.();
-  state.stopFrameLoop = onEachVideoFrame(video, (now) => {
+  state.stopFrameLoop = onEachVideoFrame(video, (now, captured) => {
     if (state.mode !== 'live') return;
     stats.addCameraFrame(now);
     cameraFpsHint.frame(now);
@@ -1052,12 +1199,14 @@ function enterLive(): void {
         const handled = performance.now();
         stats.add(done, detectionMs);
         stats.addLag(done - sent);
-        const loopInfo: Omit<FrameLoop, 'skipped'> = { lagMs: done - now, mainMs: handled - done };
+        const loopInfo: Omit<FrameLoop, 'skipped'> = { lagMs: done - now, mainMs: handled - done, captureMs: handled - (captured ?? now), fromCapture: captured !== undefined };
+        state.undrawnCapture = captured ?? now;
         if (workerMs !== undefined) loopInfo.workerMs = workerMs;
         if (refind) loopInfo.refind = refind;
         recordFrame(hands, now, detectionMs, poses ?? null, out, loopStats.frame(done, loopInfo));
-        // Detection slower than 30 ms for a few seconds: drop the camera to 640×480.
-        if (adaptive.add(detectionMs, done)) void lowerCameraResolution(cam, tracker);
+        // Capability tier: the worker's time per frame (on the main thread, the detection time).
+        const ch = tiers.add(done, workerMs ?? detectionMs);
+        if (ch) onTierChange(ch, cam, tracker);
       },
       (err: unknown) => console.warn('Hand detection failed for one frame.', err),
     );
@@ -1103,21 +1252,30 @@ if (devMode) {
   setUpFilterSliders();
 }
 
+/** Set once a dev slider has moved the filter: capability tiers then leave the filter alone. */
+let filterTouched = false;
+
 /** Dev panel sliders for the One Euro filter; they change TRACKING.oneEuro live. */
 function setUpFilterSliders(): void {
   for (const input of devPanel.querySelectorAll<HTMLInputElement>('input[data-param]')) {
     const [space, key] = (input.dataset.param ?? '').split('.') as ['image' | 'world', 'minCutoff' | 'beta'];
-    const out = devPanel.querySelector<HTMLOutputElement>(`output[data-for="${input.dataset.param}"]`);
-    const show = () => {
-      if (out) out.value = String(TRACKING.oneEuro[space][key]);
-    };
-    input.value = String(TRACKING.oneEuro[space][key]);
-    show();
     input.addEventListener('input', () => {
       // Replace the object so every filter reads the new value on its next frame.
       TRACKING.oneEuro[space] = { ...TRACKING.oneEuro[space], [key]: Number(input.value) };
-      show();
+      filterTouched = true;
+      syncFilterSliders();
     });
+  }
+  syncFilterSliders();
+}
+
+/** Shows the filter values in use on the dev sliders (also after a capability tier changed them). */
+function syncFilterSliders(): void {
+  for (const input of devPanel.querySelectorAll<HTMLInputElement>('input[data-param]')) {
+    const [space, key] = (input.dataset.param ?? '').split('.') as ['image' | 'world', 'minCutoff' | 'beta'];
+    const out = devPanel.querySelector<HTMLOutputElement>(`output[data-for="${input.dataset.param}"]`);
+    input.value = String(TRACKING.oneEuro[space][key]);
+    if (out) out.value = String(TRACKING.oneEuro[space][key]);
   }
 }
 
@@ -1127,6 +1285,7 @@ window.addEventListener('keydown', (e) => {
   const target = e.target as HTMLElement | null;
   if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
   debugReadout.hidden = !debugReadout.hidden;
+  placeHintsBelowReadout();
   lastDebugUpdate = 0;
 });
 

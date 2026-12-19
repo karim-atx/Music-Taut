@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HandPersistence } from '../../src/tracking/coasting';
-import { DistanceHint, edgeLandmarkCount, handAreaShare, isTooClose } from '../../src/tracking/distanceHint';
+import { DistanceHint, edgeLandmarkCount, handAreaShare, isTooClose, sideShare } from '../../src/tracking/distanceHint';
 import type { HandFrame } from '../../src/tracking/types';
 import { loadFixture } from '../helpers/fixtures';
 
@@ -127,8 +127,10 @@ describe('hint when a hand is lost while close', () => {
     expect(hint.update([], 0, [realHand])).toBe(false);
   });
 
-  it('shows it while a hand is both large and at the edge', () => {
-    const big = large();
+  it('shows it while a hand is both large (over 40% of the short side) and at the edge', () => {
+    // 45% of the image's short side: not too close on its own (the limit is 50%), too close at the edge.
+    const big = large(0.45 / sideShare(realHand, 16 / 9));
+    expect(sideShare(big, 16 / 9)).toBeCloseTo(0.45, 2);
     const minY = Math.min(...big.landmarks.map((p) => p.y));
     const atTop: HandFrame = { ...big, landmarks: big.landmarks.map((p) => ({ ...p, y: p.y - minY + 0.001 })) };
     expect(isTooClose(atTop)).toBe(true);
@@ -136,10 +138,11 @@ describe('hint when a hand is lost while close', () => {
   });
 
   it('triggers in close-up.json as the hand reaches the camera, and in hand-leaves.json', () => {
-    // close-up: the hand grows to 45% of the frame and touches the edge from frame 76.
+    // close-up: the hand's longer side passes 50% of the image's short side at frame 48 (Round 3, QA-1 F5; with the
+    // area rule it showed only from frame 76, when the hand touched the edge at 87%).
     const first = firstHintFrame('close-up');
-    expect(first).toBeGreaterThanOrEqual(76);
-    expect(first).toBeLessThan(90);
+    expect(first).toBeGreaterThanOrEqual(46);
+    expect(first).toBeLessThan(60);
     expect(firstHintFrame('hand-leaves')).toBeGreaterThan(0);
   });
 

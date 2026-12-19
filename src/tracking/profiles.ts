@@ -37,7 +37,11 @@ export interface Profile {
   edgeCut: boolean;
   /** Draw hands predicted between detections (renderPredict.ts). */
   predict: boolean;
+  /** Pose timing (TRACKING.poseSearchMs, poseCensusMs); left out: the defaults (250 ms, 1000 ms). */
+  pose?: { searchMs: number; censusMs: number };
 }
+
+const DEFAULT_POSE = { searchMs: 250, censusMs: 1000 };
 
 /** Mechanisms that can be switched one by one (ablation, ?mech=). */
 export type Mechanism =
@@ -55,7 +59,13 @@ const DISPLAY_EURO: OneEuroParams = { minCutoff: 0.3, beta: 12, dCutoff: 1 };
  * Round 2b display filter: steadier than LIGHT_EURO for a still hand (drawn motion −10%, bone wobble −6%) for
  * almost no lag (+0.002 hand sizes), where 0.3/12 lags +8% (npm run audit:display).
  */
-const STEADY_EURO: OneEuroParams = { minCutoff: 1.5, beta: 5, dCutoff: 1 };
+export const STEADY_EURO: OneEuroParams = { minCutoff: 1.5, beta: 5, dCutoff: 1 };
+/**
+ * Round 3 display filter (QA-1 F1): beta 5 lagged 40–45 ms behind a moving hand (baseline 20 ms), and plucks and
+ * string ends read the same points; beta 20 is as steady for a still hand (5.3 vs 5.2 thousandths of a hand per
+ * frame) and lags 20–25 ms (scripts/qa/qa1-filter-sweep.txt).
+ */
+const RESPONSIVE_EURO: OneEuroParams = { minCutoff: 1.5, beta: 20, dCutoff: 1 };
 
 const OFF: Features = {
   refindCrops: false,
@@ -122,13 +132,19 @@ export const PROFILES: Record<ProfileName, Profile> = {
   new: {
     confidence: { detection: 0.5, presence: 0.5, tracking: 0.5 },
     coasting: { minMs: 200, frames: 3, maxMs: 400 },
-    oneEuro: STEADY_EURO,
+    oneEuro: RESPONSIVE_EURO,
     // Motion-aware coasting: a hand lost while moving fast is kept up to 650 ms (fast moves lost 12 → 4 laptop,
     // 8 → 6 phone; wrong finger unchanged with the 3D pinch check; npm run audit:fast).
-    features: { ...OFF, duplicates: true, labelTiebreak: true, fastCoast: true },
+    // Round 3: plausibility on (synthesis conflict 3): phantom copies of a hand made false pinches and false
+    // strings on the phone; the Round 2b display audit measured no smoothness cost.
+    features: { ...OFF, duplicates: true, labelTiebreak: true, fastCoast: true, plausibility: true },
     hiddenHold: false,
     edgeCut: true, // a pinch rule only (no effect on the drawing): no pinch from a hand cut off at the image edge
     predict: false,
+    // Round 3 (QA-1 F2): a pose result made the hand result it overlapped 34–44 ms later. `new` uses pose only to
+    // tell people apart (pose seeds and zoom are off), so once every 2 s is enough to notice a second person; with
+    // more than 2 hands in view it still runs at TRACKING.poseFps.
+    pose: { searchMs: 2000, censusMs: 2000 },
   },
 };
 
@@ -201,6 +217,8 @@ export function applyProfile(p: Profile): void {
   Object.assign(TRACKING.features, p.features);
   GESTURES.pinch.uncertain.enabled = p.hiddenHold;
   GESTURES.pinch.uncertain.edgeCut = p.edgeCut;
+  TRACKING.poseSearchMs = (p.pose ?? DEFAULT_POSE).searchMs;
+  TRACKING.poseCensusMs = (p.pose ?? DEFAULT_POSE).censusMs;
 }
 
 /** The profile a URL asks for: `?config=` (default `tuned`) and `?mech=+a,-b`. Unknown names are ignored. */

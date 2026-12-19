@@ -199,6 +199,8 @@ export function parseRecording(json: unknown): LandmarkRecording {
   if (s.delegate === 'GPU' || s.delegate === 'CPU') source.delegate = s.delegate;
   if (s.thread === 'worker' || s.thread === 'main') source.thread = s.thread;
   if (typeof s.camera === 'string') source.camera = s.camera;
+  if (typeof s.tier === 'string') source.tier = s.tier;
+  if (typeof s.device === 'string') source.device = s.device;
   const out: LandmarkRecording = { format: RECORDING_FORMAT, version: RECORDING_VERSION, recordedAt: r.recordedAt, source, frames };
   const pt = r.pinchTest as Partial<PinchTestInfo> | undefined;
   if (pt && pt.version === 1 && isNum(pt.speed) && Array.isArray(pt.steps)) {

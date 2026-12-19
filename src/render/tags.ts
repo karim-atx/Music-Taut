@@ -39,7 +39,9 @@ export function drawTag(
   const outline = 2 * dpr;
   const path = () => {
     ctx.beginPath();
-    ctx.roundRect(x0, y0, w, h, r);
+    // roundRect: Safari 16, Firefox 112 and later; square corners before.
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(x0, y0, w, h, r);
+    else ctx.rect(x0, y0, w, h);
   };
   if (style.shadow) {
     ctx.fillStyle = style.shadow;

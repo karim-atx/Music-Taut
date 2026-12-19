@@ -79,10 +79,14 @@ const NAMES: Record<InstrumentId, string> = { guitar: 'Guitar', violin: 'Violin'
 /**
  * What colour each hand should be now.
  * `liveString`: the string being stretched (its instrument and the hands still holding it).
+ * `picked`: the instrument picker's choice (null in finger-pair mode). With it, a pinching hand previews the
+ * instrument the string will have, whatever the finger (Round 3, QA-2 F6: the preview showed the finger's
+ * instrument, which the picker then overrode).
  */
 export function colourTargets(
   hands: readonly ColourHandInput[],
   liveString: { instrument: InstrumentId; handIds: readonly number[] } | null,
+  picked: InstrumentId | null = null,
 ): Map<number, ColourTarget> {
   const out = new Map<number, ColourTarget>();
   const main = hands.filter((h) => h.main);
@@ -98,7 +102,7 @@ export function colourTargets(
   const pinching = main.filter((h) => h.finger);
   if (pinching.length >= 2) {
     const [a, b] = pinching as [ColourHandInput, ColourHandInput];
-    const pair = instrumentForPair(a.finger!, b.finger!);
+    const pair = picked ?? instrumentForPair(a.finger!, b.finger!);
     for (const h of main) {
       if (h === a || h === b) out.set(h.id, pair ? { key: pair, tag: NAMES[pair] } : { key: 'default', tag: 'No instrument' });
       else out.set(h.id, { key: 'default', tag: null });
@@ -107,7 +111,7 @@ export function colourTargets(
   }
   for (const h of main) {
     if (h.finger) {
-      const id = instrumentForSingleFinger(h.finger);
+      const id = picked ?? instrumentForSingleFinger(h.finger);
       out.set(h.id, { key: id, tag: NAMES[id] });
     } else out.set(h.id, { key: 'default', tag: null });
   }

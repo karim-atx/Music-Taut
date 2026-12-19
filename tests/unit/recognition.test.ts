@@ -87,7 +87,10 @@ describe('pinch results (Pinch test 2)', () => {
   it.each([
     // Round 2b: laptop side 0.18 → 0.03 and missed steps 16 → 18, the 3D check (GESTURES.pinch.depth): side-on wrong
     // finger went to 0 instead.
-    ['laptop', { palm: 0.74, side: 0.03, back: 0.73 }, 0.07, 18],
+    // Round 3: missed 18 → 19, the orientation guards (left/right lock, no palm↔back jump; GESTURES.pinch.orientation):
+    // they read palm/back right more often (angles/laptop 60 → 72%, this recording 58 → 60%; scripts/qa/round3-orient.txt)
+    // but the classifier was trained on the unguarded readings, and one more step is missed here.
+    ['laptop', { palm: 0.74, side: 0.03, back: 0.73 }, 0.07, 19],
     ['phone', { palm: 0.66, side: 0.03, back: 0.84 }, 0.09, 19],
   ] as const)('%s', (device, recall, wrong, missed) => {
     const r = pinchResults(load(`pinch-test/${device}-2`), NO_CROPS);

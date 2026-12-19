@@ -76,6 +76,9 @@ test('side-on near misses: "Turn your palm a little towards the camera" shows af
   let t = 0;
   for (const [hand, ms] of [[open, 600], [near, 900], [open, 900], [near, 900], [open, 3000]] as const)
     for (const end = t + ms; t < end; t += 33) frames.push({ t, hands: [hand] });
+  // Finger-pair mode: there the classifier decides every finger. In picker mode the index uses the distance rule
+  // (Round 3), which counts a thumb 8 mm from the index as a pinch.
+  await page.addInitScript(() => localStorage.setItem('taut.fingerMode', '1'));
   await page.goto('./?dev');
   await expect.poll(async () => (await page.evaluate(() => (window as unknown as { __taut: { state(): { trackerReady: boolean } } }).__taut.state())).trackerReady, { timeout: 30_000 }).toBe(true);
   await page.locator('#load-input').setInputFiles({ name: 'side.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(recording(frames))) });

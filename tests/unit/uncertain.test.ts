@@ -23,8 +23,12 @@ useProfile('current');
 
 const ASPECT = 4 / 3;
 const U = GESTURES.pinch.uncertain;
-/** Synthetic hands: the temporal rules with the hand-tuned score (see pinch.test.ts). */
-const SCORE = { cfg: { ...GESTURES.pinch, detector: 'score' as const } };
+/**
+ * Synthetic hands: the temporal rules with the hand-tuned score (see pinch.test.ts), and the release rule these
+ * timings were written for (score under `off` for `releaseMs`; Round 3's sustained-opening rule, release.mode
+ * 'gap', is tested in pinch.test.ts and holds a pinch through hidden-finger frames by itself).
+ */
+const SCORE = { cfg: { ...GESTURES.pinch, detector: 'score' as const, release: { ...GESTURES.pinch.release, mode: 'score' as const } } };
 const OFF = { cfg: { ...SCORE.cfg, uncertain: { ...U, enabled: false } } };
 const HAND = placed(OPEN_HAND, 0.5, 0.7);
 const PINCHED = pinching(HAND, 'index');

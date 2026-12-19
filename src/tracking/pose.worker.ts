@@ -51,7 +51,12 @@ scope.onmessage = async (e: MessageEvent<ToPoseWorker>) => {
       msg.image.close();
     }
   } else if (msg.type === 'close') {
-    pose?.close();
+    // close() can throw in Firefox (mediapipe issue #6433).
+    try {
+      pose?.close();
+    } catch (err) {
+      console.warn('Could not close the pose landmarker.', err);
+    }
     pose = null;
     scope.close();
   }

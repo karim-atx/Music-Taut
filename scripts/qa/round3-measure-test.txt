@@ -1,0 +1,25 @@
+Round 3 measurements, test mode. scripts/qa/round3-measure.script.ts
+
+== A. Touch (test mode): recall % (picker: asked finger / any pinch), wrong finger %, missed steps, median delay ms, per view ==
+laptop: false pinches 0.78/min
+  palm 88% wrong 3% missed 2/24 delay 101
+  side 20% wrong 0% missed 16/24 delay 234
+  back 96% wrong 0% missed 2/16 delay 69
+  far 0% wrong 0% missed 1/1 delay –
+    index|palm 71% wrong 0% missed 0/6 delay 111 | index|side 33% wrong 0% missed 2/6 delay 234 | index|back 100% wrong 0% missed 0/4 delay 69
+    middle|palm 100% wrong 0% missed 0/6 delay 101 | middle|side 13% wrong 0% missed 5/6 delay -84 | middle|back 100% wrong 0% missed 0/4 delay 134
+    ring|palm 100% wrong 0% missed 0/6 delay 135 | ring|side 19% wrong 0% missed 5/6 delay 199 | ring|back 100% wrong 0% missed 1/4 delay 66
+    pinky|palm 78% wrong 12% missed 2/6 delay 134 | pinky|side 24% wrong 1% missed 4/6 delay 467 | pinky|back 80% wrong 0% missed 1/4 delay 0
+phone: false pinches 0.77/min
+  palm 81% wrong 13% missed 4/24 delay 67
+  side 20% wrong 3% missed 19/24 delay 133
+  back 92% wrong 0% missed 1/16 delay 67
+  far –% wrong –% missed 1/1 delay –
+    index|palm 100% wrong 0% missed 0/6 delay 0 | index|side 91% wrong 0% missed 3/6 delay 133 | index|back 100% wrong 0% missed 0/4 delay 0
+    middle|palm 81% wrong 19% missed 2/6 delay 100 | middle|side 19% wrong 0% missed 5/6 delay 66 | middle|back 98% wrong 0% missed 0/4 delay 100
+    ring|palm 95% wrong 5% missed 1/6 delay 67 | ring|side 0% wrong 10% missed 6/6 delay – | ring|back 100% wrong 0% missed 0/4 delay 133
+    pinky|palm 60% wrong 22% missed 1/6 delay 67 | pinky|side 15% wrong 0% missed 5/6 delay 200 | pinky|back 75% wrong 0% missed 1/4 delay 0
+
+== B. Strings: accidental releases/min of holding, wrong-length pins/min, re-grabs, pin error at deliberate release (palm lengths, median / p90), release delay (card → end, median / p90 ms), false-hold % ==
+laptop: holding 105 s; accidental releases 6 = 3.41/min; wrong-length pins 5 = 2.85/min; re-grabs 4; pin error n 28 median 0.03 p90 0.37; release delay median 1586 p90 3224; false-hold 11.91%
+phone: holding 104 s; accidental releases 2 = 1.15/min; wrong-length pins 1 = 0.57/min; re-grabs 3; pin error n 18 median 0.03 p90 0.07; release delay median 1463 p90 3529; false-hold 11.85%

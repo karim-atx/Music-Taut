@@ -6,6 +6,14 @@
  * coloured arc. The fingertip the app thinks is pinching gets a small dot in
  * the same colour (recognition audit), so a misread finger can be corrected
  * before the string is made.
+ *
+ * Round 3 (QA-2 F7), what the player sees through a pinch:
+ * - building: the ring fills as the fingers close (continuously, from how
+ *   close they are), so the player sees how near the pinch is;
+ * - holding: a full ring at the pinch point, in the instrument's colour;
+ * - letting go: the ring turns dashed and empties over the release time (the
+ *   dashes turn slowly unless reduced motion is on), so a release that was
+ *   not meant can be caught by closing the fingers again.
  */
 import type { CanvasTheme } from './theme';
 
@@ -19,6 +27,8 @@ export interface PinchRing {
   alpha: number;
   /** The fingertip being read as pinching, canvas pixels. */
   tip?: { x: number; y: number };
+  /** building (default): filling up to a pinch; holding: pinched; slipping: letting go (fill = time left). */
+  state?: 'building' | 'holding' | 'slipping';
 }
 
 export interface PinchPulse {
@@ -38,11 +48,16 @@ export function drawPinchRings(
   theme: CanvasTheme,
   dpr: number,
   reducedMotion: boolean,
+  now = 0,
 ): void {
   ctx.save();
   ctx.lineCap = 'round';
   const r = 11 * dpr;
   for (const ring of rings) {
+    if (ring.state === 'holding' || ring.state === 'slipping') {
+      drawHeld(ctx, ring, r, theme, dpr, reducedMotion, now);
+      continue;
+    }
     ctx.globalAlpha = ring.alpha * 0.55;
     ctx.strokeStyle = theme.memphisInk;
     ctx.lineWidth = 1.5 * dpr;
@@ -81,6 +96,32 @@ export function drawPinchRings(
     ctx.lineWidth = 1 * dpr;
     ctx.beginPath();
     ctx.arc(p.x, p.y, radius + 3 * dpr, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** A held pinch: a full ring with an ink outline; letting go, a dashed ring that empties as the release comes. */
+function drawHeld(ctx: CanvasRenderingContext2D, ring: PinchRing, r: number, theme: CanvasTheme, dpr: number, reducedMotion: boolean, now: number): void {
+  const slipping = ring.state === 'slipping';
+  ctx.save();
+  ctx.globalAlpha = ring.alpha;
+  ctx.strokeStyle = theme.memphisInk;
+  ctx.lineWidth = 1.5 * dpr;
+  ctx.beginPath();
+  ctx.arc(ring.x, ring.y, r + 3 * dpr, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = ring.colour;
+  ctx.lineWidth = 3.5 * dpr;
+  if (slipping) {
+    ctx.setLineDash([4 * dpr, 4 * dpr]);
+    ctx.lineDashOffset = reducedMotion ? 0 : -(now / 40) % (8 * dpr);
+    ctx.beginPath();
+    ctx.arc(ring.x, ring.y, r, -Math.PI / 2, -Math.PI / 2 + Math.max(0.02, ring.fill) * Math.PI * 2);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(ring.x, ring.y, r, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();

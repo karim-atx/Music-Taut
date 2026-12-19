@@ -1,0 +1,9 @@
+Round 3: palm/back correct on palm/back steps (active hand, after 600 ms, side readings excluded). scripts/qa/round3-orient.script.ts
+guards off: pinch-test/laptop 97.7% of 1160 | pinch-test/laptop-2 57.7% of 878 | angles/laptop 60.2% of 362 | pinch-test/phone 93.8% of 1430 | pinch-test/phone-2 97.1% of 751 | angles/phone 78.4% of 343
+lock only: pinch-test/laptop 97.7% of 1160 | pinch-test/laptop-2 60.0% of 878 | angles/laptop 69.6% of 362 | pinch-test/phone 93.6% of 1430 | pinch-test/phone-2 96.4% of 751 | angles/phone 78.4% of 343
+jump guard only: pinch-test/laptop 96.8% of 1160 | pinch-test/laptop-2 59.3% of 878 | angles/laptop 75.1% of 362 | pinch-test/phone 93.4% of 1430 | pinch-test/phone-2 95.9% of 751 | angles/phone 78.7% of 343
+same-label only: pinch-test/laptop 97.7% of 1160 | pinch-test/laptop-2 57.7% of 878 | angles/laptop 60.2% of 362 | pinch-test/phone 93.8% of 1430 | pinch-test/phone-2 97.1% of 751 | angles/phone 78.4% of 343
+lock + same-label: pinch-test/laptop 97.7% of 1160 | pinch-test/laptop-2 60.0% of 878 | angles/laptop 69.6% of 362 | pinch-test/phone 93.6% of 1430 | pinch-test/phone-2 96.4% of 751 | angles/phone 78.4% of 343
+all on, jump hold 500 ms: pinch-test/laptop 97.0% of 1160 | pinch-test/laptop-2 60.0% of 878 | angles/laptop 71.0% of 362 | pinch-test/phone 93.5% of 1430 | pinch-test/phone-2 96.0% of 751 | angles/phone 78.7% of 343
+all on, jump hold 700 ms: pinch-test/laptop 96.8% of 1160 | pinch-test/laptop-2 59.7% of 878 | angles/laptop 72.1% of 362 | pinch-test/phone 93.4% of 1430 | pinch-test/phone-2 95.9% of 751 | angles/phone 78.7% of 343
+all on: pinch-test/laptop 96.8% of 1160 | pinch-test/laptop-2 59.7% of 878 | angles/laptop 72.1% of 362 | pinch-test/phone 93.4% of 1430 | pinch-test/phone-2 95.9% of 751 | angles/phone 78.7% of 343

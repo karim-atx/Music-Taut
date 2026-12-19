@@ -1,0 +1,153 @@
+## angles/laptop: 2026-12-18T16:53:12+02:00 640x480 mirrored=true fps=30 GPU worker; 1313 frames, 92.0 s, 14.3 processed fps
+  camera: focus n/a, exposure n/a, exposure time n/a, fps 0–30 (30); laptop: not changed
+  detection ms with 0 hands: n=194 median 28 p90 34
+  detection ms with 1 hands: n=1067 median 52 p90 66
+  detection ms with 2 hands: n=52 median 76 p90 92
+  loop: lag (camera callback -> result) median 55 p90 85; worker ms median 53; skipped/frame mean 1.10
+  frame gap median 67 p90 100
+  labels: intro=131 get-ready=89 angle:palm=226 angle:thumb-side=139 angle:back=130 angle:pinky-side=137 angle:fingers-at-camera=143 angle:tilt-up=128 angle:tilt-down=128 pinch=62
+  frames with pose: 0; hand sources: full=1150 refind=21
+## angles/phone: 2026-12-18T16:58:01+02:00 1280x720 mirrored=true fps=30 GPU worker; 1032 frames, 91.9 s, 11.2 processed fps
+  camera: focus n/a, exposure n/a, exposure time n/a, fps 1–60 (30); set: at least 24 fps
+  size changes: 3362:720x1280 3446:1280x720 26196:640x480
+  detection ms with 0 hands: n=166 median 13 p90 20
+  detection ms with 1 hands: n=223 median 18 p90 75
+  detection ms with 2 hands: n=301 median 27 p90 39
+  detection ms with 3 hands: n=341 median 40 p90 77
+  loop: lag (camera callback -> result) median 60 p90 150; worker ms median 60; skipped/frame mean 1.66
+  frame gap median 67 p90 167
+  labels: intro=127 get-ready=110 angle:palm=186 angle:thumb-side=96 angle:back=106 angle:pinky-side=99 angle:fingers-at-camera=107 angle:tilt-up=89 angle:tilt-down=77 pinch=35
+  frames with pose: 228; hand sources: full=867 refind=974 seed=11
+## pinch-test/laptop-2: 2026-12-18T16:48:35+02:00 640x480 mirrored=true fps=30 GPU worker; 2939 frames, 273.8 s, 10.7 processed fps
+  camera: focus n/a, exposure n/a, exposure time n/a, fps 0–30 (30); laptop: not changed
+  detection ms with 0 hands: n=114 median 45 p90 96
+  detection ms with 1 hands: n=2450 median 62 p90 98
+  detection ms with 2 hands: n=375 median 71 p90 115
+  loop: lag (camera callback -> result) median 75 p90 121; worker ms median 73; skipped/frame mean 1.52
+  frame gap median 98 p90 133
+  labels: intro=67 get-ready=290 open=863 pinch=867 release=444 turn=253 point-flick=74 swipe=61 come-back=20
+  frames with pose: 815; hand sources: full=3189 refind=11
+## pinch-test/laptop: 2026-12-17T14:52:27+02:00 640x480 mirrored=true fps=30 GPU worker; 2816 frames, 239.9 s, 11.7 processed fps
+  detection ms with 0 hands: n=19 median 57 p90 79
+  detection ms with 1 hands: n=1636 median 58 p90 63
+  detection ms with 2 hands: n=1161 median 66 p90 91
+  frame gap median 67 p90 133
+  labels: intro=59 get-ready=501 open=604 pinch=614 release=291 move=321 point=80 point-flick=104 swipe=83 get-ready:far=78 open:far=18 pinch:far=19 release:far=8 come-back=36
+  frames with pose: 354; hand sources: full=3957 zoom=1
+## pinch-test/phone-2: 2026-12-18T16:43:05+02:00 640x480 mirrored=true fps=30 GPU worker; 3131 frames, 273.8 s, 11.4 processed fps
+  camera: focus n/a, exposure n/a, exposure time n/a, fps 1–60 (30); set: at least 24 fps: undone (too dark: 0.66 → 0.12)
+  detection ms with 0 hands: n=41 median 17 p90 36
+  detection ms with 1 hands: n=488 median 38 p90 40
+  detection ms with 2 hands: n=1904 median 42 p90 44
+  detection ms with 3 hands: n=507 median 42 p90 60
+  loop: lag (camera callback -> result) median 44 p90 109; worker ms median 44; skipped/frame mean 1.63
+  frame gap median 67 p90 132
+  labels: intro=92 get-ready=282 open=902 pinch=947 release=474 turn=248 point-flick=114 swipe=62 come-back=10
+  frames with pose: 168; hand sources: full=5008 refind=1572 seed=1
+## pinch-test/phone: 2026-12-17T14:59:43+02:00 1280x720 mirrored=true fps=30 GPU worker; 3382 frames, 239.9 s, 14.1 processed fps
+  detection ms with 0 hands: n=98 median 40 p90 60
+  detection ms with 1 hands: n=967 median 45 p90 61
+  detection ms with 2 hands: n=2301 median 44 p90 45
+  detection ms with 3 hands: n=3 median 104 p90 121
+  frame gap median 67 p90 100
+  labels: intro=81 get-ready=597 open=654 pinch=669 release=331 move=435 point=116 point-flick=146 swipe=109 get-ready:far=114 open:far=29 pinch:far=29 release:far=15 come-back=57
+  frames with pose: 325; hand sources: full=5477 zoom=153
+## quality/laptop-480-gpu: 2026-12-18T16:56:42+02:00 640x480 mirrored=true fps=30 GPU worker; 816 frames, 52.9 s, 15.4 processed fps
+  camera: focus n/a, exposure n/a, exposure time n/a, fps 0–30 (30); laptop: not changed
+  detection ms with 0 hands: n=187 median 26 p90 31
+  detection ms with 1 hands: n=614 median 58 p90 83
+  detection ms with 2 hands: n=15 median 66 p90 82
+  loop: lag (camera callback -> result) median 54 p90 79; worker ms median 52; skipped/frame mean 0.94
+  frame gap median 67 p90 100
+  labels: intro=138 get-ready=149 open=240 pinch=248 release=41
+  frames with pose: 0; hand sources: full=644
+## quality/phone-480-gpu: 2026-12-18T16:59:39+02:00 640x480 mirrored=true fps=30 GPU worker; 873 frames, 52.9 s, 16.5 processed fps
+  camera: focus n/a, exposure n/a, exposure time n/a, fps 1–60 (30); set: at least 24 fps
+  detection ms with 0 hands: n=159 median 13 p90 17
+  detection ms with 1 hands: n=467 median 25 p90 42
+  detection ms with 2 hands: n=206 median 38 p90 41
+  detection ms with 3 hands: n=41 median 38 p90 41
+  loop: lag (camera callback -> result) median 32 p90 78; worker ms median 32; skipped/frame mean 0.82
+  frame gap median 50 p90 100
+  labels: intro=149 get-ready=165 open=303 pinch=222 release=34
+  frames with pose: 0; hand sources: full=719 refind=283
+## recordings/close-up: 2026-12-17T03:26:32+02:00 1280x720 mirrored=true fps=30 GPU worker; 127 frames, 16.8 s, 7.6 processed fps
+  detection ms with 0 hands: n=16 median 34 p90 43
+  detection ms with 1 hands: n=111 median 60 p90 76
+  frame gap median 133 p90 135
+  frames with pose: 0; hand sources: full=111
+## recordings/fist-palm: 2026-12-17T02:48:36+02:00 1280x720 mirrored=true fps=30 - -; 65 frames, 8.5 s, 7.6 processed fps
+  detection ms with 0 hands: n=14 median 25 p90 36
+  detection ms with 1 hands: n=51 median 44 p90 49
+  frame gap median 133 p90 135
+  frames with pose: 0; hand sources: full=51
+## recordings/flick-fast: 2026-12-17T04:00:40+02:00 640x480 mirrored=true fps=30 GPU worker; 304 frames, 15.6 s, 19.5 processed fps
+  detection ms with 0 hands: n=167 median 27 p90 32
+  detection ms with 1 hands: n=137 median 53 p90 63
+  frame gap median 50 p90 69
+  frames with pose: 0; hand sources: full=137
+## recordings/flick: 2026-12-17T03:26:04+02:00 1280x720 mirrored=true fps=30 GPU worker; 63 frames, 8.3 s, 7.6 processed fps
+  detection ms with 0 hands: n=43 median 36 p90 43
+  detection ms with 1 hands: n=20 median 57 p90 63
+  frame gap median 133 p90 135
+  frames with pose: 0; hand sources: full=20
+## recordings/hand-leaves: 2026-12-17T02:48:46+02:00 1280x720 mirrored=true fps=30 - -; 70 frames, 9.2 s, 7.6 processed fps
+  detection ms with 0 hands: n=11 median 25 p90 42
+  detection ms with 1 hands: n=59 median 46 p90 66
+  frame gap median 133 p90 135
+  frames with pose: 0; hand sources: full=59
+## recordings/pinch-2fingers: 2026-12-17T02:47:22+02:00 1280x720 mirrored=true fps=30 - -; 51 frames, 6.7 s, 7.6 processed fps
+  detection ms with 0 hands: n=12 median 25 p90 46
+  detection ms with 1 hands: n=3 median 40 p90 46
+  detection ms with 2 hands: n=36 median 47 p90 53
+  frame gap median 133 p90 135
+  frames with pose: 0; hand sources: full=75
+## recordings/pinch-3fingers: 2026-12-17T02:47:30+02:00 1280x720 mirrored=true fps=30 - -; 64 frames, 8.4 s, 7.6 processed fps
+  detection ms with 0 hands: n=15 median 24 p90 48
+  detection ms with 1 hands: n=2 median 47 p90 47
+  detection ms with 2 hands: n=47 median 46 p90 52
+  frame gap median 133 p90 135
+  frames with pose: 0; hand sources: full=96
+## recordings/pinch-4fingers: 2026-12-17T02:47:45+02:00 1280x720 mirrored=true fps=30 - -; 61 frames, 8.0 s, 7.6 processed fps
+  detection ms with 0 hands: n=14 median 29 p90 48
+  detection ms with 2 hands: n=47 median 46 p90 53
+  frame gap median 133 p90 150
+  frames with pose: 0; hand sources: full=94
+## recordings/pinch-index-middle: 2026-12-17T02:47:14+02:00 1280x720 mirrored=true fps=30 - -; 49 frames, 6.4 s, 7.7 processed fps
+  detection ms with 0 hands: n=11 median 26 p90 34
+  detection ms with 1 hands: n=1 median 60 p90 60
+  detection ms with 2 hands: n=37 median 47 p90 55
+  frame gap median 134 p90 150
+  frames with pose: 0; hand sources: full=75
+## recordings/pinch-index: 2026-12-17T02:45:50+02:00 1280x720 mirrored=true fps=30 - -; 151 frames, 23.5 s, 6.4 processed fps
+  detection ms with 0 hands: n=94 median 39 p90 48
+  detection ms with 2 hands: n=57 median 48 p90 54
+  frame gap median 133 p90 139
+  frames with pose: 0; hand sources: full=114
+## recordings/pinch-middle: 2026-12-17T02:46:26+02:00 1280x720 mirrored=true fps=30 - -; 92 frames, 12.1 s, 7.6 processed fps
+  detection ms with 0 hands: n=19 median 26 p90 50
+  detection ms with 2 hands: n=73 median 46 p90 52
+  frame gap median 134 p90 135
+  frames with pose: 0; hand sources: full=146
+## recordings/pinch-pinky: 2026-12-17T02:46:54+02:00 1280x720 mirrored=true fps=30 - -; 69 frames, 9.1 s, 7.6 processed fps
+  detection ms with 0 hands: n=13 median 29 p90 49
+  detection ms with 1 hands: n=3 median 65 p90 66
+  detection ms with 2 hands: n=53 median 49 p90 53
+  frame gap median 133 p90 135
+  frames with pose: 0; hand sources: full=109
+## recordings/pinch-ring: 2026-12-17T02:46:40+02:00 1280x720 mirrored=true fps=30 - -; 81 frames, 10.7 s, 7.6 processed fps
+  detection ms with 0 hands: n=16 median 23 p90 51
+  detection ms with 2 hands: n=65 median 47 p90 53
+  frame gap median 133 p90 135
+  frames with pose: 0; hand sources: full=130
+## recordings/still: 2026-12-17T04:00:32+02:00 640x480 mirrored=true fps=30 GPU worker; 89 frames, 6.1 s, 14.6 processed fps
+  detection ms with 0 hands: n=8 median 30 p90 35
+  detection ms with 1 hands: n=81 median 56 p90 64
+  frame gap median 67 p90 99
+  frames with pose: 0; hand sources: full=81
+## recordings/stretch: 2026-12-17T03:26:17+02:00 1280x720 mirrored=true fps=30 GPU worker; 75 frames, 9.9 s, 7.6 processed fps
+  detection ms with 0 hands: n=13 median 34 p90 47
+  detection ms with 1 hands: n=1 median 70 p90 70
+  detection ms with 2 hands: n=61 median 67 p90 76
+  frame gap median 133 p90 148
+  frames with pose: 0; hand sources: full=123

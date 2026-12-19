@@ -24,6 +24,23 @@ export default defineConfig({
         },
       },
     },
+    {
+      // Firefox's built-in fake camera (a test pattern) with the permission prompt off.
+      name: 'firefox',
+      use: {
+        ...devices['Desktop Firefox'],
+        launchOptions: {
+          firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true },
+        },
+      },
+    },
+    {
+      // WebKit (Safari's engine) has no fake camera in Playwright: only the tests that replay recordings (no camera),
+      // plus the page load and sound checks.
+      name: 'webkit',
+      use: { ...devices['Desktop Safari'] },
+      grep: /home page loads|replays a landmark recording|sound: every instrument|replay: both hands pinch|six strings vibrating|instrument picker: tap a chip|several people|session logged in the browser replays/,
+    },
   ],
   webServer: {
     command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,

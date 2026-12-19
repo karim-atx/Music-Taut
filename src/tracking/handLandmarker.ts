@@ -80,7 +80,12 @@ async function createMainThreadTracker(maxHands: number, fixedHands: boolean, cp
       return Promise.resolve({ hands, detectionMs: performance.now() - t0 });
     },
     close() {
-      landmarker.close();
+      // close() can throw in Firefox (mediapipe issue #6433).
+      try {
+        landmarker.close();
+      } catch (err) {
+        console.warn('Could not close the hand landmarker.', err);
+      }
     },
   };
 }
@@ -150,6 +155,8 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
     };
     return poseWorker;
   };
+  /** A pose frame to send when the pending hand result arrives. */
+  let poseAfter: HTMLVideoElement | null = null;
   const sendPose = async (video: HTMLVideoElement, timestampMs: number): Promise<void> => {
     const pw = startPose();
     if (!pw || poseBusy) return;
@@ -169,6 +176,10 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
     if (!pending || !('id' in msg) || msg.id !== pending.id) return;
     const p = pending;
     pending = null;
+    if (poseAfter) {
+      void sendPose(poseAfter, performance.now());
+      poseAfter = null;
+    }
     if (msg.type === 'result') {
       const r: DetectResult = { hands: msg.hands, detectionMs: msg.detectionMs };
       if (freshPoses) {
@@ -220,7 +231,9 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
         const image = useVideoFrame ? new VideoFrame(video, { timestamp: Math.round(timestampMs * 1000) }) : await createImageBitmap(video);
         sentVideoFrame = !(image instanceof ImageBitmap);
         send({ type: 'frame', id, image, timestampMs }, [image]);
-        if (options?.pose) void sendPose(video, timestampMs);
+        // The pose frame goes once this hand result is back (QA-1 F2: run together on the GPU, a pose made the hand
+        // result 34–44 ms later); its result comes with a later hand result.
+        if (options?.pose) poseAfter = video;
       } catch (err) {
         pending = null;
         if (useVideoFrame) {

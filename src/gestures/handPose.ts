@@ -11,6 +11,19 @@
  * the image is mirrored, so the result does not depend on mirroring. The
  * label is smoothed per tracked hand, so one wrong frame cannot flip it.
  *
+ * Round 3 (QA-1 F4: in some sessions MediaPipe gave a wrong left/right label
+ * on 24–32% of frames, and a skeleton showing the other face on 17–20%):
+ * - Label lock (`GESTURES.pinch.orientation`): once a hand has had `lockFrames`
+ *   confident labels (score ≥ `lockScore`) in a row, its left/right is locked;
+ *   it changes only after `unlockMs` of confident contrary labels (labels
+ *   under `voteScore` neither count against the lock nor reset that timer).
+ *   Before a lock, the running vote decides, as before.
+ * - No palm↔back jump: a change straight from palm to back (or back to palm)
+ *   without the hand reading side-on within `jumpSideMs` is held as the old
+ *   face (`flipPending`) until the new face has lasted `jumpHoldMs`. A real
+ *   turn passes through side-on; a flipped skeleton does not.
+ * - Two hands of one player with the same label: see PinchTracker.
+ *
  * Hand size: rigid bones only, so it does not change when the hand turns.
  * - World size: mean length of wrist→index knuckle, wrist→middle knuckle,
  *   wrist→pinky knuckle and index knuckle→pinky knuckle (metres).
@@ -134,6 +147,8 @@ export interface HandPoseState {
   scale: number;
   /** +1 for a hand MediaPipe calls "Left", −1 for "Right" (a running vote, so one wrong label does not flip it). */
   labelSign: 1 | -1;
+  /** A palm↔back change without passing side-on is waiting to be confirmed: the old face is reported, and no pinch starts. */
+  flipPending: boolean;
 }
 
 /** Orientation and size of one tracked hand, smoothed over its frames. */
@@ -143,27 +158,76 @@ export class HandPoseTracker {
   /** Running vote of the left/right label: > 0 means "Left". */
   private labelVote = 0;
   private kind: Facing | null = null;
-  private last: HandPoseState = { facing: 0, orientation: 'side', size: NaN, scale: NaN, labelSign: 1 };
+  private last: HandPoseState = { facing: 0, orientation: 'side', size: NaN, scale: NaN, labelSign: 1, flipPending: false };
+  /** Locked left/right (+1 Left, −1 Right), the run of confident labels towards a lock, and since when the label has disagreed. */
+  private locked: 1 | -1 | null = null;
+  private run = { sign: 0, n: 0 };
+  private contrarySince: number | null = null;
+  /** When the hand last read side-on, and a palm↔back change waiting to be confirmed (its face, since when). */
+  private sideAt = -Infinity;
+  private jump: { to: Facing; since: number } | null = null;
 
   constructor(private readonly cfg = GESTURES.pinch) {
     this.size = new RunningMedian(cfg.sizeWindow);
     this.scale = new RunningMedian(cfg.sizeWindow);
   }
 
-  update(hand: HandFrame, aspect: number): HandPoseState {
-    const vote = (hand.handedness.label === 'Left' ? 1 : -1) * Math.max(0.05, hand.handedness.score);
+  /** `t`: frame time in ms (for the label lock and the jump guard); without it, both are off. */
+  update(hand: HandFrame, aspect: number, t?: number): HandPoseState {
+    const o = this.cfg.orientation;
+    const sign: 1 | -1 = hand.handedness.label === 'Left' ? 1 : -1;
+    const score = hand.handedness.score;
+    const vote = sign * Math.max(0.05, score);
     this.labelVote = Math.max(-5, Math.min(5, this.labelVote * 0.9 + vote));
-    const labelSign = this.labelVote >= 0 ? 1 : -1;
-    const facing = facingValue(hand, aspect, labelSign);
-    this.kind = classifyFacing(facing, this.kind, this.cfg);
+    let labelSign: 1 | -1 = this.labelVote >= 0 ? 1 : -1;
+    if (o.enabled && o.lock && t !== undefined) labelSign = this.lockLabel(sign, score, t, labelSign);
+    let facing = facingValue(hand, aspect, labelSign);
+    let kind = classifyFacing(facing, this.kind, this.cfg);
+    let flipPending = false;
+    if (o.enabled && o.jumpGuard && t !== undefined) {
+      if (kind === 'side') this.sideAt = t;
+      const jump = (kind === 'palm' && this.kind === 'back') || (kind === 'back' && this.kind === 'palm');
+      if (jump && t - this.sideAt > o.jumpSideMs) {
+        if (!this.jump || this.jump.to !== kind) this.jump = { to: kind, since: t };
+        if (t - this.jump.since < o.jumpHoldMs) {
+          // Report the old face (and its sign) until the new one has lasted.
+          kind = this.kind!;
+          facing = (kind === 'palm' ? 1 : -1) * Math.abs(facing);
+          flipPending = true;
+        } else this.jump = null;
+      } else if (!jump) this.jump = null;
+    }
+    this.kind = kind;
     this.last = {
       facing,
-      orientation: this.kind,
+      orientation: kind,
       size: this.size.push(worldHandSize(hand)),
       scale: this.scale.push(imageScale(hand, aspect)),
       labelSign,
+      flipPending,
     };
     return this.last;
+  }
+
+  /** The left/right lock: set after a run of confident labels, changed only after `unlockMs` of confident contrary ones. */
+  private lockLabel(sign: 1 | -1, score: number, t: number, voted: 1 | -1): 1 | -1 {
+    const o = this.cfg.orientation;
+    if (this.locked === null) {
+      if (score >= o.lockScore) {
+        this.run = this.run.sign === sign ? { sign, n: this.run.n + 1 } : { sign, n: 1 };
+        if (this.run.n >= o.lockFrames) this.locked = sign;
+      } else if (score >= o.voteScore && this.run.sign !== sign) this.run = { sign: 0, n: 0 };
+      return this.locked ?? voted;
+    }
+    if (score >= o.voteScore && sign !== this.locked) {
+      this.contrarySince ??= t;
+      if (t - this.contrarySince >= o.unlockMs) {
+        this.locked = sign;
+        this.contrarySince = null;
+        this.labelVote = 5 * sign;
+      }
+    } else if (score >= o.voteScore) this.contrarySince = null;
+    return this.locked;
   }
 
   get state(): HandPoseState {

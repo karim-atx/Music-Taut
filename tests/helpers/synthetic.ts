@@ -132,11 +132,14 @@ export function stringScenario(fingers: [Finger, Finger] = ['index', 'index'], d
   return frames;
 }
 
-/** One string made by both hands pinching `fingers` at height y, from t0; takes 900 ms. */
+/**
+ * One string made by both hands pinching `fingers` at height y, from t0; takes 1600 ms: the hands stay open for
+ * 950 ms after letting go, past the re-grab grace (GESTURES.string.regrabMs), so the next string is a new one.
+ */
 function stringAt(fingers: [Finger, Finger], y: number, t0: number, dt: number, frames: LandmarkFrame[]): number {
   const left = OPEN_HAND;
   const right = otherHand(OPEN_HAND);
-  for (let t = t0; t < t0 + 900; t += dt) {
+  for (let t = t0; t < t0 + 1600; t += dt) {
     const k = t - t0;
     const spread = 0.1 + Math.min(1, Math.max(0, (k - 100) / 400)) * 0.08;
     const pinched = k >= 100 && k < 650;
@@ -144,12 +147,12 @@ function stringAt(fingers: [Finger, Finger], y: number, t0: number, dt: number, 
     const b = pinched ? pinching(right, fingers[1]) : right;
     frames.push({ t, hands: [thumbAt(a, 0.5 - spread, y), thumbAt(b, 0.5 + spread, y)] });
   }
-  return t0 + 900;
+  return t0 + 1600;
 }
 
 /**
  * Six strings (each instrument once), then both hands hold different
- * pinches (index, then middle 500 ms later, so no new string is made) for
+ * pinches (index, then middle 2 s later, so no new string is made) for
  * `holdMs`: two coloured hands (Bass) and six pinned strings.
  */
 export function sixStringsScenario(holdMs = 8000, dt = 33): LandmarkFrame[] {
@@ -168,7 +171,8 @@ export function sixStringsScenario(holdMs = 8000, dt = 33): LandmarkFrame[] {
   const right = otherHand(OPEN_HAND);
   for (const t0 = t; t < t0 + holdMs; t += dt) {
     const a = t - t0 >= 100 ? pinching(left, 'index') : left;
-    const b = t - t0 >= 600 ? pinching(right, 'middle') : right;
+    // 2 s apart: more than the arm window (GESTURES.string.armWindowMs, 1.5 s), so no string.
+    const b = t - t0 >= 2100 ? pinching(right, 'middle') : right;
     frames.push({ t, hands: [thumbAt(a, 0.3, 0.5), thumbAt(b, 0.7, 0.5)] });
   }
   return frames;

@@ -88,7 +88,7 @@ export class PlayPipeline {
         this.engine.setCalibration(a.calibration);
         return { strings: [], player: [] };
       case 'picker':
-        this.engine.board.setPicker(a.instrument);
+        this.engine.setPicker(a.instrument);
         return { strings: [], player: [] };
       case 'set-instrument': {
         const e = this.engine.board.setInstrument(a.stringId, a.instrument);
