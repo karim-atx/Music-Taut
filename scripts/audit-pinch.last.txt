@@ -1,0 +1,138 @@
+# 1. First pinch of each pinch step (one per hand, orientation and finger: 2 per finger and orientation)
+
+## laptop
+laptop shipped model · palm  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      2      0      0      0   100% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+laptop shipped model · side  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      1      0      0      1    50% of 2
+  asked ring                0      0      1      0      1    50% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+laptop shipped model · back  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      2      0      0      0   100% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+laptop from phone · palm  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      2      0      0      0   100% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+laptop from phone · side  index middle   ring  pinky   none   correct
+  asked index               1      0      0      0      1    50% of 2
+  asked middle              0      1      0      1      0    50% of 2
+  asked ring                0      0      1      0      1    50% of 2
+  asked pinky               0      0      0      0      2     0% of 2
+laptop from phone · back  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      2      0      0      0   100% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+laptop other half · palm  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      2      0      0      0   100% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+laptop other half · side  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              2      0      0      0      0     0% of 2
+  asked ring                1      0      1      0      0    50% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+laptop other half · back  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      2      0      0      0   100% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      1      1    50% of 2
+
+## phone
+phone shipped model · palm  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      1      0      0      1    50% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+phone shipped model · side  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      1      0      0      1    50% of 2
+  asked ring                0      0      1      0      1    50% of 2
+  asked pinky               0      0      0      1      1    50% of 2
+phone shipped model · back  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      2      0      0      0   100% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+phone from laptop · palm  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      2      0      0      0   100% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+phone from laptop · side  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      2      0      0      0   100% of 2
+  asked ring                0      0      1      0      1    50% of 2
+  asked pinky               0      0      1      1      0    50% of 2
+phone from laptop · back  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      2      0      0      0   100% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+phone other half · palm  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      1      0      0      1    50% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      2      0   100% of 2
+phone other half · side  index middle   ring  pinky   none   correct
+  asked index               0      0      0      0      2     0% of 2
+  asked middle              0      0      0      0      2     0% of 2
+  asked ring                0      0      0      0      2     0% of 2
+  asked pinky               0      0      0      1      1    50% of 2
+phone other half · back  index middle   ring  pinky   none   correct
+  asked index               2      0      0      0      0   100% of 2
+  asked middle              0      2      0      0      0   100% of 2
+  asked ring                0      0      2      0      0   100% of 2
+  asked pinky               0      0      0      1      1    50% of 2
+
+## Palm and back together, both devices
+shipped (in-sample)     index middle   ring  pinky   none   correct
+  asked index               8      0      0      0      0   100% of 8
+  asked middle              0      7      0      0      1    88% of 8
+  asked ring                0      0      8      0      0   100% of 8
+  asked pinky               0      0      0      8      0   100% of 8
+other device            index middle   ring  pinky   none   correct
+  asked index               8      0      0      0      0   100% of 8
+  asked middle              0      8      0      0      0   100% of 8
+  asked ring                0      0      8      0      0   100% of 8
+  asked pinky               0      0      0      8      0   100% of 8
+other half              index middle   ring  pinky   none   correct
+  asked index               8      0      0      0      0   100% of 8
+  asked middle              0      7      0      0      1    88% of 8
+  asked ring                0      0      8      0      0   100% of 8
+  asked pinky               0      0      0      6      2    75% of 8
+
+# 2. Smoothing lag at contact (pinch steps, the hand doing the step)
+laptop: contact seen later in smoothed landmarks by median 0 ms (max 202); gap settles (within 0.05 hand sizes of its hold value) 64 ms after raw contact in raw landmarks, 133 ms in smoothed
+phone: contact seen later in smoothed landmarks by median 67 ms (max 134); gap settles (within 0.05 hand sizes of its hold value) 67 ms after raw contact in raw landmarks, 267 ms in smoothed
+
+# 3. Landmark quality (raw landmarks, the hand doing the step)
+laptop palm: jitter (median, % of hand size) thumb 1.07, index 0.78, middle 0.81, ring 1.05, pinky 1.00; open hand: fingertips collapsed 0%, out of order 0% of 132 frames
+laptop side: jitter (median, % of hand size) thumb 1.30, index 1.54, middle 1.24, ring 1.37, pinky 1.42; open hand: fingertips collapsed 92%, out of order 0% of 130 frames
+laptop back: jitter (median, % of hand size) thumb 1.70, index 1.02, middle 0.97, ring 1.13, pinky 1.05; open hand: fingertips collapsed 0%, out of order 0% of 129 frames
+phone palm: jitter (median, % of hand size) thumb 1.08, index 0.96, middle 0.87, ring 0.89, pinky 1.00; open hand: fingertips collapsed 0%, out of order 0% of 137 frames
+phone side: jitter (median, % of hand size) thumb 1.18, index 1.78, middle 2.30, ring 1.52, pinky 1.31; open hand: fingertips collapsed 89%, out of order 4% of 135 frames
+phone back: jitter (median, % of hand size) thumb 2.13, index 1.44, middle 1.23, ring 1.36, pinky 1.35; open hand: fingertips collapsed 0%, out of order 0% of 140 frames
+
+# 4. Fast moves: hand lost (a tracked hand disappears or gets a new id) per step
+laptop move palm       : 0.0 hands lost per step (0 in 1 steps), 0 frames rejected as bad, lost while fast 0 (found again 0, not found 0)
+laptop move side       : 0.0 hands lost per step (0 in 1 steps), 0 frames rejected as bad, lost while fast 1 (found again 1, not found 0)
+laptop move back       : 0.0 hands lost per step (0 in 1 steps), 1 frames rejected as bad, lost while fast 1 (found again 1, not found 0)
+laptop point-flick palm: 0.0 hands lost per step (0 in 1 steps), 0 frames rejected as bad, lost while fast 0 (found again 0, not found 0)
+laptop point-flick side: 0.0 hands lost per step (0 in 1 steps), 0 frames rejected as bad, lost while fast 0 (found again 0, not found 0)
+laptop swipe           : 0.0 hands lost per step (0 in 1 steps), 2 frames rejected as bad, lost while fast 19 (found again 19, not found 0)
+phone move palm       : 0.0 hands lost per step (0 in 1 steps), 0 frames rejected as bad, lost while fast 0 (found again 0, not found 0)
+phone move side       : 0.0 hands lost per step (0 in 1 steps), 0 frames rejected as bad, lost while fast 0 (found again 0, not found 0)
+phone move back       : 0.0 hands lost per step (0 in 1 steps), 1 frames rejected as bad, lost while fast 4 (found again 4, not found 0)
+phone point-flick palm: 0.0 hands lost per step (0 in 1 steps), 0 frames rejected as bad, lost while fast 0 (found again 0, not found 0)
+phone point-flick side: 0.0 hands lost per step (0 in 1 steps), 0 frames rejected as bad, lost while fast 0 (found again 0, not found 0)
+phone swipe           : 0.0 hands lost per step (0 in 1 steps), 8 frames rejected as bad, lost while fast 20 (found again 20, not found 0)

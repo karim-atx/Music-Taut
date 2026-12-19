@@ -97,3 +97,19 @@ describe('colour fades', () => {
     expect(mixToCss({ default: 1 }, theme)).toBe('rgb(255 244 226)');
   });
 });
+
+describe('picker mode preview (Round 3, QA-2 F6)', () => {
+  it('a pinching hand previews the picked instrument, whatever the finger; a pair too', () => {
+    const one = colourTargets([{ id: 1, finger: 'ring', main: true }, { id: 2, finger: null, main: true }], null, 'violin');
+    expect(one.get(1)).toEqual({ key: 'violin', tag: 'Violin' });
+    expect(one.get(2)).toEqual({ key: 'default', tag: null });
+    const pair = colourTargets([{ id: 1, finger: 'ring', main: true }, { id: 2, finger: 'pinky', main: true }], null, 'violin');
+    expect(pair.get(1)).toEqual({ key: 'violin', tag: 'Violin' });
+    expect(pair.get(2)).toEqual({ key: 'violin', tag: 'Violin' });
+  });
+
+  it('finger-pair mode (no pick) keeps the finger instruments', () => {
+    const one = colourTargets([{ id: 1, finger: 'ring', main: true }], null, null);
+    expect(one.get(1)).toEqual({ key: 'harp', tag: 'Harp' });
+  });
+});

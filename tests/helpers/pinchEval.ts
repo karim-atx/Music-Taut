@@ -27,6 +27,7 @@ import { HandPersistence, type HandStatus, type TrackedHand } from '../../src/tr
 import { HandPoseTracker } from '../../src/gestures/handPose';
 import { gap } from '../../src/gestures/pinchScore';
 import type { FrameLabel, HandFrame, LandmarkFrame } from '../../src/tracking/types';
+import { TRACKING } from '../../src/tracking/config';
 
 export interface DetectorState {
   finger: Finger | null;
@@ -34,7 +35,7 @@ export interface DetectorState {
   pointing?: boolean;
 }
 export interface Detector {
-  update(hands: readonly { id: number; hand: HandFrame; status: HandStatus }[], t: number, aspect: number): Map<number, DetectorState>;
+  update(hands: readonly { id: number; hand: HandFrame; contact?: HandFrame; status: HandStatus }[], t: number, aspect: number): Map<number, DetectorState>;
 }
 
 export interface Cell {
@@ -74,14 +75,37 @@ export function stepBounds(rec: LandmarkRecording): Map<number, { startMs: numbe
   return new Map((rec.pinchTest?.steps ?? []).map((s) => [s.step, { startMs: s.startMs, endMs: s.endMs }]));
 }
 
+const tracked = new WeakMap<readonly LandmarkFrame[], Map<string, TrackedHand[][]>>();
+/** Drops the cached tracking results of these frames (long ablation runs). */
+export function forgetTracked(frames: readonly LandmarkFrame[]): void {
+  tracked.delete(frames);
+}
+/**
+ * The recording's frames through the app's tracking (HandPersistence). The
+ * same frames and tracking settings always give the same hands, so they are
+ * kept (training and tuning replay the same recordings many times).
+ */
+export function trackedHands(rec: LandmarkRecording, frames: readonly LandmarkFrame[] = rec.frames): TrackedHand[][] {
+  const key = JSON.stringify([TRACKING, rec.source]);
+  let byKey = tracked.get(frames);
+  if (!byKey) tracked.set(frames, (byKey = new Map()));
+  let hit = byKey.get(key);
+  if (!hit) {
+    const hp = new HandPersistence({ imageSize: () => rec.source });
+    hit = frames.map((f) => hp.update(f.hands, f.t, f.poses ?? null));
+    byKey.set(key, hit);
+  }
+  return hit;
+}
+
 /** Runs the recording through tracking and the detector. */
 export function replay(rec: LandmarkRecording, detector: Detector, frames: readonly LandmarkFrame[] = rec.frames): EvalResult['frames'] {
-  const hp = new HandPersistence({ imageSize: () => rec.source });
   const aspect = rec.source.width / rec.source.height;
-  return frames.map((f) => {
-    const hands = hp.update(f.hands, f.t);
+  const all = trackedHands(rec, frames);
+  return frames.map((f, i) => {
+    const hands = all[i]!;
     const states = detector.update(
-      hands.map((h) => ({ id: h.id, hand: h.hand, status: h.status })),
+      hands.map((h) => ({ id: h.id, hand: h.hand, contact: h.contact, status: h.status })),
       f.t,
       aspect,
     );

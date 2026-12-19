@@ -3,7 +3,9 @@ import { HandPinch, PinchTracker, baseThresholds, isFist, pinchDistance, pinchPo
 import { combine, thresholds, weightsFor } from '../../src/gestures/pinchScore';
 import { GESTURES } from '../../src/gestures/config';
 import { HandPersistence } from '../../src/tracking/coasting';
-import { OPEN_HAND, depthError, loadRecording, pinching, placed, rotated } from '../helpers/synthetic';
+import { HandPoseTracker } from '../../src/gestures/handPose';
+import { CLASSES, type SharedModel } from '../../src/gestures/pinchModel';
+import { OPEN_HAND, depthError, loadRecording, pinching, placed, rotated as rotatedAbout } from '../helpers/synthetic';
 
 /** Feeds the same hand for `ms` at 30 fps; returns the last state. */
 function hold(p: HandPinch, hand: typeof OPEN_HAND, from: number, ms: number, status: 'tracked' | 'coasting' = 'tracked') {
@@ -15,12 +17,22 @@ function hold(p: HandPinch, hand: typeof OPEN_HAND, from: number, ms: number, st
 const ASPECT = 4 / 3;
 
 /**
+ * The test hand turned about its wrist. Its wrist is at x = 0.23: turned 180°,
+ * its fingertips would reach past the left edge of the image, where a hand
+ * counts as cut off (GESTURES.pinch.uncertain). So it is first moved to the middle.
+ */
+const rotated = (h: typeof OPEN_HAND, deg: number, aspect: number) => rotatedAbout(placed(h, 0.5, 0.63), deg, aspect);
+
+/**
  * The synthetic hands below (a real hand with a fingertip moved onto the
  * thumb) test the temporal rules and the hand-tuned score. They are not
  * natural enough for the learned classifier, which is tested on the real
  * recordings (below, and pinchModel.test.ts, pinchRegression.test.ts).
  */
-const SCORE = { cfg: { ...GESTURES.pinch, detector: 'score' as const } };
+// The timing tests below use the 2-frame / 100 ms stable rule.
+const SCORE = { cfg: { ...GESTURES.pinch, detector: 'score' as const, stableFrames: 2, stableMs: 100 } };
+/** The same with the release rule before Round 3 (score under `off` for `releaseMs`), for the tests of that rule. */
+const SCORE_LEGACY = { cfg: { ...SCORE.cfg, release: { ...GESTURES.pinch.release, mode: 'score' as const } } };
 
 describe('pinch score', () => {
   it('the open test hand scores near 0 for every finger', () => {
@@ -156,12 +168,41 @@ describe('pinch timing and rules', () => {
     expect(p.state.serial).toBe(0);
   });
 
-  it('releases once the score stays under off for 80 ms', () => {
-    const p = new HandPinch(SCORE);
+  it('legacy rule (release.mode score): releases once the score stays under off for 80 ms', () => {
+    const p = new HandPinch(SCORE_LEGACY);
     hold(p, pinching(OPEN_HAND, 'index'), 0, 300);
     expect(p.update(OPEN_HAND, 'tracked', 333).finger).toBe('index');
     expect(p.update(OPEN_HAND, 'tracked', 366).finger).toBe('index');
     expect(p.update(OPEN_HAND, 'tracked', 420).finger).toBeNull();
+  });
+
+  it(`releases only after the fingers are clearly open for ${GESTURES.pinch.release.holdMs} ms, never on one open frame`, () => {
+    const holdMs = GESTURES.pinch.release.holdMs;
+    // One open frame (a classifier dip, a bad frame) does not release.
+    const p = new HandPinch(SCORE);
+    hold(p, pinching(OPEN_HAND, 'index'), 0, 300);
+    p.update(OPEN_HAND, 'tracked', 333);
+    expect(hold(p, pinching(OPEN_HAND, 'index'), 366, 300).finger).toBe('index');
+    expect(p.state.serial).toBe(1);
+    // Open for good: still held just before holdMs, released after it, and "releasing" says how far along it is.
+    const q = new HandPinch(SCORE);
+    hold(q, pinching(OPEN_HAND, 'index'), 0, 300);
+    const s1 = q.update(OPEN_HAND, 'tracked', 333);
+    expect(s1.finger).toBe('index');
+    expect(s1.slipping).toBe(true);
+    let t = 366;
+    for (; t < 333 + holdMs - 20; t += 33) expect(q.update(OPEN_HAND, 'tracked', t).finger).toBe('index');
+    expect(q.state.releasing).toBeGreaterThan(0.5);
+    for (; t <= 333 + holdMs + 70; t += 33) q.update(OPEN_HAND, 'tracked', t);
+    expect(q.state.finger).toBeNull();
+  });
+
+  it('a brief tracking loss (coasting) does not release a held pinch', () => {
+    const p = new HandPinch(SCORE);
+    hold(p, pinching(OPEN_HAND, 'index'), 0, 300);
+    expect(hold(p, pinching(OPEN_HAND, 'index'), 333, 400, 'coasting').finger).toBe('index');
+    expect(hold(p, pinching(OPEN_HAND, 'index'), 766, 200).finger).toBe('index');
+    expect(p.state.serial).toBe(1);
   });
 
   it('Simple mode: a two-finger touch counts as one finger only when that finger clearly dominates (the margin decides)', () => {
@@ -201,6 +242,126 @@ describe('pinch timing and rules', () => {
     const h = pinching(OPEN_HAND, 'index');
     const p = pinchPoint(h, 'index');
     expect(p.x).toBeCloseTo((h.landmarks[4]!.x + h.landmarks[8]!.x) / 2, 9);
+  });
+});
+
+describe('hold through rotation', () => {
+  // The score reads only the image here (all weight on the image signal), so a contact hidden side-on (the
+  // tracked thumb tip drawn away from the fingertip while the 3D gap stays closed) drops the score, as it does
+  // with real side-on landmarks.
+  const IMAGE_ONLY = {
+    cfg: {
+      ...GESTURES.pinch,
+      detector: 'score' as const,
+      weights: { palm: { world: 0, image: 1, pad: 0, curl: 0, motion: 0 }, side: { world: 0, image: 1, pad: 0, curl: 0, motion: 0 }, back: { world: 0, image: 1, pad: 0, curl: 0, motion: 0 } },
+    },
+  };
+  const IMAGE_LEGACY = { cfg: { ...IMAGE_ONLY.cfg, release: { ...GESTURES.pinch.release, mode: 'score' as const } } };
+  const PINCHED = pinching(OPEN_HAND, 'index', 0.008, 0.02);
+  /** The image hand size of a hand (image units). */
+  const imageSize = (h: typeof OPEN_HAND) => {
+    const pose = new HandPoseTracker();
+    let s = pose.update(h, ASPECT);
+    for (let i = 0; i < 5; i++) s = pose.update(h, ASPECT);
+    return s.scale * s.size;
+  };
+  /** The hand at `deg`, with the image thumb tip drawn `k` hand sizes away from where it is (3D unchanged). */
+  const hidden = (h: typeof OPEN_HAND, deg: number, k: number) => {
+    const r = rotated(h, deg, ASPECT);
+    const c = structuredClone(r);
+    c.landmarks[4] = { ...c.landmarks[4]!, y: c.landmarks[4]!.y + k * imageSize(r) };
+    return c;
+  };
+  /** Pinch palm-on for 400 ms, then turn to side-on over 300 ms; returns the time reached. */
+  function pinchThenTurn(p: HandPinch, end: number): number {
+    let t = 0;
+    for (; t <= 400; t += 33) p.update(rotated(PINCHED, 0, ASPECT), 'tracked', t, ASPECT);
+    expect(p.state.finger).toBe('index');
+    expect(p.state.orientation).toBe('palm');
+    for (; t <= 700; t += 33) p.update(rotated(PINCHED, (end * (t - 400)) / 300, ASPECT), 'tracked', t, ASPECT);
+    return t;
+  }
+
+  it('a pinch started palm-on stays held when the hand turns side-on and the contact is hidden', () => {
+    const p = new HandPinch(IMAGE_ONLY);
+    let t = pinchThenTurn(p, 90);
+    for (; t <= 2000; t += 33) p.update(hidden(PINCHED, 90, 0.5), 'tracked', t, ASPECT);
+    expect(p.state.orientation).toBe('side');
+    expect(p.state.scores.index).toBeLessThan(p.state.thresholds.index.off);
+    expect(p.state.finger).toBe('index');
+    expect(p.state.heldThroughTurn).toBe(true);
+    expect(p.state.serial).toBe(1);
+  });
+
+  it('… and is released side-on once the fingers clearly open (gap wide in the image and in 3D)', () => {
+    const p = new HandPinch(IMAGE_ONLY);
+    let t = pinchThenTurn(p, 90);
+    for (; t <= 1000; t += 33) p.update(hidden(PINCHED, 90, 0.5), 'tracked', t, ASPECT);
+    expect(p.state.finger).toBe('index');
+    const opened = t;
+    for (; t <= opened + 200; t += 33) p.update(hidden(OPEN_HAND, 90, 0.9), 'tracked', t, ASPECT);
+    expect(p.state.finger).toBeNull();
+    expect(p.state.heldThroughTurn).toBe(false);
+  });
+
+  it('… and is released after rotationHold.maxMs at most (a safety if the opening is never seen)', () => {
+    const p = new HandPinch(IMAGE_ONLY);
+    let t = pinchThenTurn(p, 90);
+    const turned = t;
+    for (; t <= turned + GESTURES.pinch.rotationHold.maxMs + 200; t += 33) p.update(hidden(PINCHED, 90, 0.5), 'tracked', t, ASPECT);
+    expect(p.state.finger).toBeNull();
+  });
+
+  it('legacy rule: a pinch started side-on is released as usual when its score drops (no hold)', () => {
+    const p = new HandPinch(IMAGE_LEGACY);
+    let t = 0;
+    for (; t <= 400; t += 33) p.update(rotated(PINCHED, 90, ASPECT), 'tracked', t, ASPECT);
+    expect(p.state.finger).toBe('index');
+    expect(p.state.orientation).toBe('side');
+    const from = t;
+    for (; t <= from + 200; t += 33) p.update(hidden(PINCHED, 90, 0.5), 'tracked', t, ASPECT);
+    expect(p.state.finger).toBeNull();
+  });
+
+  it('legacy rule: palm-on, a dropping score releases as usual (the hold is only for a turn to side-on)', () => {
+    const p = new HandPinch(IMAGE_LEGACY);
+    let t = 0;
+    for (; t <= 400; t += 33) p.update(rotated(PINCHED, 0, ASPECT), 'tracked', t, ASPECT);
+    const from = t;
+    for (; t <= from + 200; t += 33) p.update(hidden(PINCHED, 0, 0.5), 'tracked', t, ASPECT);
+    expect(p.state.finger).toBeNull();
+  });
+
+  it('with the classifier: a sure "no pinch" and some widening release it side-on', () => {
+    // A toy classifier on one feature, the image gap to the finger's pad: sure of a pinch below 0.2 hand sizes,
+    // sure of "no pinch" above it.
+    const model: SharedModel = { kind: 'shared', features: ['padI'], classes: [...CLASSES], mean: [0.3], std: [0.1], w: [-8], v: [0], u: [0], bias: [0, 0, 0, 0] };
+    const p = new HandPinch({ model });
+    let t = pinchThenTurn(p, 90);
+    const turned = t;
+    for (; t <= turned + 300; t += 33) p.update(hidden(PINCHED, 90, 0.5), 'tracked', t, ASPECT);
+    expect(p.state.finger).toBeNull();
+  });
+
+  for (const deg of [0, 45, 90, 135, 180]) {
+    it(`${deg}°: a contact hidden in the picture but closed in 3D holds (hold rather than flip); a real opening releases`, () => {
+      const p = new HandPinch(IMAGE_ONLY);
+      let t = 0;
+      for (; t <= 400; t += 33) p.update(rotated(PINCHED, deg, ASPECT), 'tracked', t, ASPECT);
+      expect(p.state.finger).toBe('index');
+      for (const end = t + 1500; t <= end; t += 33) p.update(hidden(PINCHED, deg, 0.5), 'tracked', t, ASPECT);
+      expect(p.state.finger, 'hidden contact').toBe('index');
+      for (const end = t + 400; t <= end; t += 33) p.update(rotated(OPEN_HAND, deg, ASPECT), 'tracked', t, ASPECT);
+      expect(p.state.finger, 'opened').toBeNull();
+    });
+  }
+
+  it('legacy rule: can be turned off (rotationHold.enabled)', () => {
+    const p = new HandPinch({ cfg: { ...IMAGE_LEGACY.cfg, rotationHold: { ...GESTURES.pinch.rotationHold, enabled: false } } });
+    let t = pinchThenTurn(p, 90);
+    const turned = t;
+    for (; t <= turned + 300; t += 33) p.update(hidden(PINCHED, 90, 0.5), 'tracked', t, ASPECT);
+    expect(p.state.finger).toBeNull();
   });
 });
 

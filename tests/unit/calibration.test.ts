@@ -34,16 +34,18 @@ describe('pinch calibration', () => {
   });
 
   it('makes a finger easier when this person pinches it weakly, within the limit', () => {
-    const c = run(0.5)!;
+    // Pinches scoring a little under the start level.
+    const weakLevel = base('index').on - 0.1;
+    const c = run(weakLevel)!;
     for (const f of FINGERS) {
       expect(c.shift[f]).toBeLessThan(0);
       const th = applyCalibration(base(f), f, c);
-      expect(th.on).toBeLessThanOrEqual(0.5);
+      expect(th.on).toBeLessThanOrEqual(weakLevel);
       expect(th.on).toBeGreaterThanOrEqual(base(f).on - CALIBRATION.maxEasier);
       expect(th.off).toBeLessThanOrEqual(th.on - CALIBRATION.minGap);
     }
     // Very weak: capped.
-    const weak = run(0.1)!;
+    const weak = run(0.02)!;
     for (const f of FINGERS) expect(weak.shift[f]).toBe(-CALIBRATION.maxEasier);
   });
 

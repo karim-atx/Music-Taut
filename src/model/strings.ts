@@ -1,16 +1,35 @@
 /**
  * Strings (PLAN.md, Gesture system: String lifecycle). Pure.
  *
- * 1. Arm: both hands start a pinch within 300 ms of each other. The finger
- *    pair picks the instrument; a pair with no instrument (e.g. ring + pinky)
- *    makes no string.
+ * 1. Arm: both hands hold a pinch, the first started at most 1.5 s before the
+ *    second (`armWindowMs`), the hands are of a similar size and at least a
+ *    palm length apart (a phantom copy of a hand never makes a string). The
+ *    finger pair picks the instrument; a pair with no instrument (e.g. ring +
+ *    pinky) makes no string.
  * 2. Stretch: the live string follows both pinch points; its note follows the
  *    length (in palm lengths) with hysteresis.
- * 3. Pin: each end freezes where its hand lets go. When both hands have let
- *    go, the string keeps its instrument and note. If a holding hand is out of
- *    view for over 0.5 s while stretching, the string is cancelled.
- * 4. Limit: up to 6 strings. Pinning a 7th removes the oldest with a fade, so
+ * 3. Slip and re-grab (Round 3; QA round 2): when an end's pinch ends, or its
+ *    hand is lost, the end stops where the fingers were last closed and slips.
+ *    A pinch by the same hand, or by another of the player's hands near the
+ *    end, picks it up again: the same string goes on. A slipping end waits up
+ *    to `slipHeldMs` while the other end is held; once no end is held, the
+ *    ends pin `finalReleaseMs` after a release by opening, or `regrabMs`
+ *    after the last hand was lost.
+ * 4. Pin: when both ends have pinned, the string keeps its instrument and
+ *    note. If both holding hands are out of view for `cancelAfterMs`, the
+ *    string is cancelled.
+ * 5. Limit: up to 6 strings. Pinning a 7th removes the oldest with a fade, so
  *    play is never blocked.
+ *
+ * Two ways to choose the instrument (recognition audit; the user compares
+ * them before choosing the default):
+ * - 'fingers' (default): the finger pair picks it (instruments.ts).
+ * - 'picker': the instrument comes from the on-screen palette
+ *   (`setPicker`), and any single-finger pinch on both hands makes a string
+ *   (the guide asks for index fingers, the most reliable; a misread finger
+ *   then never changes the instrument).
+ * A string's instrument can also be changed after it is made (`setInstrument`),
+ * to fix a misread.
  *
  * Positions are in camera space (tracking/space.ts), so strings stay put
  * relative to the camera image when the screen or the phone rotates.
@@ -33,6 +52,17 @@ export interface StringHand {
   point: Pt;
   /** Palm length in camera space. */
   palm: number;
+  /** The held pinch's gap is still closed this frame (PinchState.closed): the end may pin here. Default true. */
+  closed?: boolean;
+}
+
+/** One end of the live string: its recent positions while held, and its slip. */
+interface EndTrack {
+  history: { t: number; p: Pt; closed: boolean }[];
+  /** The hand that held it (while slipping, for a re-grab by the same hand). */
+  hand: number;
+  /** The pinch serial it was held with. */
+  serial: number;
 }
 
 export type StringState = 'live' | 'pinned' | 'removing';
@@ -40,11 +70,21 @@ export type StringState = 'live' | 'pinned' | 'removing';
 export interface TautString {
   id: number;
   instrument: InstrumentId;
+  /** The fingers that made it (hand A's, hand B's), as read when it was made. */
+  fingers: [Finger, Finger];
+  /** How the instrument was chosen: by the finger pair, the palette, or changed afterwards by the player. */
+  chosenBy: 'fingers' | 'picker' | 'fixed';
   a: Pt;
   b: Pt;
-  /** Hand still holding each end (null once that end is pinned). */
+  /** Hand still holding each end (null once that end slips or is pinned). */
   aHand: number | null;
   bHand: number | null;
+  /** When each end started slipping (its pinch ended or its hand was lost), or null: it can still be re-grabbed. */
+  aSlip: number | null;
+  bSlip: number | null;
+  /** While slipping: when that end will pin unless it is re-grabbed (for the countdown ring). */
+  aPinAt: number | null;
+  bPinAt: number | null;
   /** MIDI note. */
   note: number;
   state: StringState;
@@ -53,6 +93,8 @@ export interface TautString {
   removedAt: number | null;
   /** Length in palm lengths when it was pinned (or now, while live). */
   lengthPalms: number;
+  /** The longest it was while live (palm lengths): a string pinned much shorter than this let go too soon (Round 3). */
+  maxLengthPalms: number;
 }
 
 export type StringEvent =
@@ -60,7 +102,12 @@ export type StringEvent =
   | { type: 'note'; string: TautString }
   | { type: 'pinned'; string: TautString }
   | { type: 'cancelled'; id: number }
+  /** An end of the live string: started slipping (why), was re-grabbed (by which hand), or pinned after its grace. */
+  | { type: 'end'; string: TautString; end: 'a' | 'b'; what: 'slip'; why: 'released' | 'lost' }
+  | { type: 'end'; string: TautString; end: 'a' | 'b'; what: 'regrab'; hand: number; sameHand: boolean; afterMs: number }
+  | { type: 'end'; string: TautString; end: 'a' | 'b'; what: 'pinned' }
   | { type: 'removed'; id: number; reason: 'limit' | 'clear' }
+  | { type: 'instrument'; string: TautString; from: InstrumentId }
   | { type: 'no-instrument'; fingers: [Finger, Finger] };
 
 export class StringBoard {
@@ -72,6 +119,31 @@ export class StringBoard {
   private used = new Set<string>();
   /** When each holding hand was last seen. */
   private seen = new Map<number, number>();
+  /** The live string's ends. */
+  private ends: Record<'a' | 'b', EndTrack | null> = { a: null, b: null };
+  /** Since when no end of the live string is held, and how the last one let go (QA round 2: the final release). */
+  private noneHeld: { since: number; why: 'released' | 'lost' } | null = null;
+  /** The instrument picker mode: the palette's instrument for every string, or null (the finger pair decides). */
+  private picked: InstrumentId | null = null;
+
+  /** Instrument picker mode: every new string is this instrument; null goes back to finger pairs. */
+  setPicker(instrument: InstrumentId | null): void {
+    this.picked = instrument;
+  }
+
+  get picker(): InstrumentId | null {
+    return this.picked;
+  }
+
+  /** Changes a string's instrument (fixing a misread). Returns the event, or null if there is no such string. */
+  setInstrument(id: number, instrument: InstrumentId): StringEvent | null {
+    const s = this.list.find((x) => x.id === id && x.state !== 'removing');
+    if (!s || s.instrument === instrument) return null;
+    const from = s.instrument;
+    s.instrument = instrument;
+    s.chosenBy = 'fixed';
+    return { type: 'instrument', string: s, from };
+  }
 
   constructor(private readonly cfg = GESTURES.string) {}
 
@@ -108,9 +180,14 @@ export class StringBoard {
     // The two most recent pinches.
     const [h1, h2] = [...pinching].sort((x, y) => y.pinchSince! - x.pinchSince!) as [StringHand, StringHand];
     if (Math.abs(h1.pinchSince! - h2.pinchSince!) > this.cfg.armWindowMs) return;
+    // Phantom guard: hands of a similar size, a palm length or more apart.
+    const small = Math.min(h1.palm, h2.palm);
+    const big = Math.max(h1.palm, h2.palm);
+    if (!(big > 0) || small / big < this.cfg.armMinPalmRatio) return;
+    if (dist(h1.point, h2.point) < this.cfg.armMinApartPalms * ((h1.palm + h2.palm) / 2)) return;
     this.used.add(`${h1.id}:${h1.pinchSerial}`);
     this.used.add(`${h2.id}:${h2.pinchSerial}`);
-    const id = instrumentForPair(h1.finger!, h2.finger!);
+    const id = this.picked ?? instrumentForPair(h1.finger!, h2.finger!);
     if (!id) {
       events.push({ type: 'no-instrument', fingers: [h1.finger!, h2.finger!] });
       return;
@@ -123,41 +200,139 @@ export class StringBoard {
     const s: TautString = {
       id: this.nextId++,
       instrument: id,
+      fingers: [ha.finger!, hb.finger!],
+      chosenBy: this.picked ? 'picker' : 'fingers',
       a: { ...ha.point },
       b: { ...hb.point },
       aHand: ha.id,
       bHand: hb.id,
+      aSlip: null,
+      bSlip: null,
+      aPinAt: null,
+      bPinAt: null,
       note: this.pitch.update(lengthPalms),
       state: 'live',
       createdAt: t,
       pinnedAt: null,
       removedAt: null,
       lengthPalms,
+      maxLengthPalms: lengthPalms,
     };
     this.list.push(s);
+    this.ends = {
+      a: { history: [{ t, p: { ...ha.point }, closed: true }], hand: ha.id, serial: ha.pinchSerial },
+      b: { history: [{ t, p: { ...hb.point }, closed: true }], hand: hb.id, serial: hb.pinchSerial },
+    };
     events.push({ type: 'created', string: s });
+  }
+
+  /** Where an end pins when its pinch ends at `t`: the last closed frame in the recent history, else `pinRewindMs` before. */
+  private pinPoint(e: EndTrack, t: number): Pt {
+    const h = e.history.filter((x) => x.t >= t - this.cfg.pinHistoryMs);
+    const closed = [...h].reverse().find((x) => x.closed);
+    if (closed) return { ...closed.p };
+    const before = [...e.history].reverse().find((x) => x.t <= t - this.cfg.pinRewindMs) ?? e.history[0];
+    return before ? { ...before.p } : { x: 0, y: 0 };
   }
 
   private stretch(s: TautString, hands: readonly StringHand[], t: number, events: StringEvent[]): void {
     const byId = new Map(hands.map((h) => [h.id, h]));
+    const holders = new Set([s.aHand, s.bHand].filter((x): x is number => x !== null));
+    // Both ends' hands (holding or slipping) out of view too long: the string is cancelled.
+    const gone = (e: EndTrack | null) => e !== null && !byId.has(e.hand) && t - (this.seen.get(e.hand) ?? t) > this.cfg.cancelAfterMs;
+    if (gone(this.ends.a) && gone(this.ends.b)) {
+      this.list = this.list.filter((x) => x !== s);
+      this.pitch = null;
+      this.ends = { a: null, b: null };
+      this.noneHeld = null;
+      events.push({ type: 'cancelled', id: s.id });
+      return;
+    }
+    // Pass 1: held ends follow their pinch; an end whose pinch ended (or whose hand is lost) starts slipping.
+    let lastWhy: 'released' | 'lost' | null = null;
     for (const end of ['a', 'b'] as const) {
+      const e = this.ends[end];
       const handId = end === 'a' ? s.aHand : s.bHand;
-      if (handId === null) continue;
+      if (!e || handId === null) continue;
       const h = byId.get(handId);
-      if (!h) {
-        // Out of view: cancel after 0.5 s.
-        if (t - (this.seen.get(handId) ?? t) > this.cfg.cancelAfterMs) {
-          this.list = this.list.filter((x) => x !== s);
-          this.pitch = null;
-          events.push({ type: 'cancelled', id: s.id });
-          return;
-        }
+      if (h && h.finger) {
+        // Held: the end follows the pinch point.
+        s[end] = { ...h.point };
+        e.history.push({ t, p: { ...h.point }, closed: h.closed ?? true });
+        while (e.history.length > 1 && e.history[0]!.t < t - this.cfg.pinHistoryMs - 200) e.history.shift();
         continue;
       }
-      if (h.finger) {
-        s[end] = { ...h.point };
-      } else if (end === 'a') s.aHand = null;
-      else s.bHand = null;
+      // The pinch ended (hand in view, not pinching) or the hand is lost: the end slips from where it was last closed.
+      s[end] = this.pinPoint(e, t);
+      if (end === 'a') {
+        s.aHand = null;
+        s.aSlip = t;
+      } else {
+        s.bHand = null;
+        s.bSlip = t;
+      }
+      lastWhy = h ? 'released' : 'lost';
+      events.push({ type: 'end', string: s, end, what: 'slip', why: lastWhy });
+    }
+    if (s.aHand === null && s.bHand === null) this.noneHeld ??= { since: t, why: lastWhy ?? 'released' };
+    else this.noneHeld = null;
+
+    // Pass 2: slipping ends are re-grabbed, or pin when their time is up.
+    const palm = this.palm ?? 0;
+    for (const end of ['a', 'b'] as const) {
+      const e = this.ends[end];
+      const slip = end === 'a' ? s.aSlip : s.bSlip;
+      if (!e || slip === null) continue;
+      const otherHeld = (end === 'a' ? s.bHand : s.aHand) !== null;
+      // Both hands out of view: the string is cancelled after `cancelAfterMs` (PLAN.md), unless one comes back first.
+      const bothGone = !!this.ends.a && !!this.ends.b && !byId.has(this.ends.a.hand) && !byId.has(this.ends.b.hand);
+      const pinAt = otherHeld
+        ? slip + this.cfg.slipHeldMs
+        : bothGone
+          ? Infinity
+          : this.noneHeld!.since + (this.noneHeld!.why === 'released' ? this.cfg.finalReleaseMs : this.cfg.regrabMs);
+      const shown = Number.isFinite(pinAt) ? pinAt : this.noneHeld!.since + this.cfg.cancelAfterMs;
+      if (end === 'a') s.aPinAt = shown;
+      else s.bPinAt = shown;
+      // A pinch by the same hand, or another of the player's hands near the end, picks it up again. The end's own
+      // hand first; never a much smaller hand (a phantom copy; QA round 2, gestures F13).
+      const candidates = hands.filter((h) => {
+        if (!h.finger || holders.has(h.id) || this.used.has(`${h.id}:${h.pinchSerial}`)) return false;
+        if (h.id === e.hand && h.pinchSerial === e.serial) return false; // the pinch that just ended (a coasting hand keeps it)
+        if (palm > 0 && h.palm < this.cfg.armMinPalmRatio * palm) return false;
+        const r = (h.id === e.hand ? this.cfg.regrabSamePalms : this.cfg.regrabPalms) * palm;
+        return dist(h.point, s[end]) <= r;
+      });
+      const grab = candidates.find((h) => h.id === e.hand) ?? candidates.sort((x, y) => dist(x.point, s[end]) - dist(y.point, s[end]))[0];
+      if (grab && t <= pinAt) {
+        this.used.add(`${grab.id}:${grab.pinchSerial}`);
+        if (end === 'a') {
+          s.aHand = grab.id;
+          s.aSlip = null;
+          s.aPinAt = null;
+        } else {
+          s.bHand = grab.id;
+          s.bSlip = null;
+          s.bPinAt = null;
+        }
+        holders.add(grab.id);
+        this.noneHeld = null;
+        this.ends[end] = { history: [{ t, p: { ...grab.point }, closed: grab.closed ?? true }], hand: grab.id, serial: grab.pinchSerial };
+        s[end] = { ...grab.point };
+        events.push({ type: 'end', string: s, end, what: 'regrab', hand: grab.id, sameHand: grab.id === e.hand, afterMs: t - slip });
+        continue;
+      }
+      if (t > pinAt) {
+        if (end === 'a') {
+          s.aSlip = null;
+          s.aPinAt = null;
+        } else {
+          s.bSlip = null;
+          s.bPinAt = null;
+        }
+        this.ends[end] = null;
+        events.push({ type: 'end', string: s, end, what: 'pinned' });
+      }
     }
     // Palm length: average of the hands in view, smoothed.
     const palms = [s.aHand, s.bHand, ...hands.map((h) => h.id)]
@@ -169,13 +344,14 @@ export class StringBoard {
     }
     if (this.palm && this.pitch) {
       s.lengthPalms = dist(s.a, s.b) / this.palm;
+      s.maxLengthPalms = Math.max(s.maxLengthPalms, s.lengthPalms);
       const note = this.pitch.update(s.lengthPalms);
       if (note !== s.note) {
         s.note = note;
         events.push({ type: 'note', string: s });
       }
     }
-    if (s.aHand === null && s.bHand === null) this.pin(s, t, events);
+    if (s.aHand === null && s.bHand === null && s.aSlip === null && s.bSlip === null) this.pin(s, t, events);
   }
 
   private pin(s: TautString, t: number, events: StringEvent[]): void {
@@ -189,6 +365,8 @@ export class StringBoard {
     s.state = 'pinned';
     s.pinnedAt = t;
     this.pitch = null;
+    this.ends = { a: null, b: null };
+    this.noneHeld = null;
     events.push({ type: 'pinned', string: s });
   }
 
@@ -197,19 +375,41 @@ export class StringBoard {
     return s.state === 'pinned' && s.pinnedAt !== null && t - s.pinnedAt >= this.cfg.settleMs;
   }
 
-  /** Removes every string with a fade. */
-  clear(t: number): StringEvent[] {
+  /** Removes every string with a fade (`keepLive`: all but a string still being stretched). */
+  clear(t: number, keepLive = false): StringEvent[] {
     const events: StringEvent[] = [];
     for (const s of this.list) {
-      if (s.state === 'removing') continue;
+      if (s.state === 'removing' || (keepLive && s.state === 'live')) continue;
+      const wasLive = s.state === 'live';
       s.state = 'removing';
       s.removedAt = t;
       s.aHand = null;
       s.bHand = null;
+      s.aSlip = null;
+      s.bSlip = null;
+      s.aPinAt = null;
+      s.bPinAt = null;
+      if (wasLive) {
+        this.pitch = null;
+        this.ends = { a: null, b: null };
+        this.noneHeld = null;
+      }
       events.push({ type: 'removed', id: s.id, reason: 'clear' });
     }
-    this.pitch = null;
     return events;
+  }
+
+  /**
+   * Starts over: no strings at all (none fading) and string ids from 1, so a
+   * decision log (which starts with a reset) replays with the same ids. The
+   * instrument picker is kept: it is a setting, logged when a log starts.
+   */
+  reset(): void {
+    this.list = [];
+    this.nextId = 1;
+    this.ends = { a: null, b: null };
+    this.noneHeld = null;
+    this.resetHands();
   }
 
   /** Forgets which pinches were used (after a player switch, pinch states start over). */

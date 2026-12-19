@@ -14,7 +14,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -26,10 +26,10 @@ jobs:
         run: npm run typecheck
       - name: Unit tests
         run: npm test
-      - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
-      - name: End-to-end tests (builds the site first)
-        run: npm run test:e2e
+      - name: Install Chromium and Firefox for Playwright
+        run: npx playwright install --with-deps chromium firefox
+      - name: End-to-end tests in Chromium and Firefox (builds the site first)
+        run: npm run test:e2e -- --project=chromium --project=firefox
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -37,3 +37,27 @@ jobs:
           name: playwright-results
           path: test-results/
           retention-days: 7
+
+  # WebKit (Safari's engine) on Linux: the replay tests only (Playwright has no fake camera for WebKit). Not required
+  # yet: it has not run on CI before, and a WebKit failure there should be read before it can block a pull request.
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install WebKit for Playwright
+        run: npx playwright install --with-deps webkit
+      - name: End-to-end tests in WebKit (replays)
+        run: npm run test:e2e -- --project=webkit
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results-webkit
+          path: test-results/

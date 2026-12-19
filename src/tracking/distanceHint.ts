@@ -11,7 +11,20 @@
  * - at once, when a hand is lost right after it was large (over ~35% of the
  *   frame) or touching the frame edge, and
  * - when a hand is both large (over ~35%) and touching the edge.
+ *
+ * Round 3 (QA-1 F5): "large" is now the hand box's longer side as a share of
+ * the image's shorter side (as the rest of tracking measures hand size):
+ * over 50% shows the hint (a hand that big is lost often and, once lost
+ * close up, is not found again), and a hand lost at over 40%, or while
+ * touching the edge, shows it at once. Tracking works best at 25–45%.
+ *
+ * QA round 2 (vision finding 4): the edge rules fired for any hand cut off by
+ * the edge, whatever its size, so a normal-size hand resting at the bottom of
+ * a phone image showed "move back" 30–55% of the time. A hand at the edge
+ * now counts only when it is also big (`edgeSideShare`): a small hand at the
+ * edge is leaving the frame or resting, not too close.
  */
+import { handSize } from './zoom';
 import type { HandFrame } from './types';
 
 export interface DistanceHintOptions {
@@ -29,6 +42,12 @@ export interface DistanceHintOptions {
   lostAreaShare: number;
   /** "Touching the edge": at least this many landmarks at the edge. */
   lostEdgeLandmarks: number;
+  /** Too close: the hand box's longer side over this share of the image's shorter side. */
+  maxSideShare: number;
+  /** A hand lost while its longer side was over this share shows the hint at once; with 2+ edge landmarks, so does a hand this big. */
+  lostSideShare: number;
+  /** The edge rules count a hand only when its longer side is over this share too. */
+  edgeSideShare: number;
 }
 
 export const DEFAULT_DISTANCE_HINT: DistanceHintOptions = {
@@ -39,7 +58,15 @@ export const DEFAULT_DISTANCE_HINT: DistanceHintOptions = {
   hideAfterMs: 1000,
   lostAreaShare: 0.35,
   lostEdgeLandmarks: 2,
+  maxSideShare: 0.5,
+  lostSideShare: 0.4,
+  edgeSideShare: 0.35,
 };
+
+/** The hand box's longer side as a share of the image's shorter side (`aspect`: width / height). */
+export function sideShare(hand: HandFrame, aspect: number): number {
+  return handSize(hand, aspect) / Math.min(1, aspect);
+}
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
@@ -57,13 +84,15 @@ export function edgeLandmarkCount(hand: HandFrame, margin = DEFAULT_DISTANCE_HIN
 }
 
 /** True if this hand is too close to the camera or cut off by the frame edge. */
-export function isTooClose(hand: HandFrame, opts: DistanceHintOptions = DEFAULT_DISTANCE_HINT): boolean {
+export function isTooClose(hand: HandFrame, opts: DistanceHintOptions = DEFAULT_DISTANCE_HINT, aspect = 16 / 9): boolean {
   const area = handAreaShare(hand);
+  const side = sideShare(hand, aspect);
   const edges = edgeLandmarkCount(hand, opts.edgeMargin);
   return (
     area > opts.maxAreaShare ||
-    edges >= opts.minEdgeLandmarks ||
-    (area > opts.lostAreaShare && edges >= opts.lostEdgeLandmarks)
+    side > opts.maxSideShare ||
+    (side > opts.edgeSideShare && edges >= opts.minEdgeLandmarks) ||
+    ((area > opts.lostAreaShare || side > opts.lostSideShare) && edges >= opts.lostEdgeLandmarks)
   );
 }
 
@@ -91,17 +120,22 @@ export class DistanceHint {
    * Feed the detected hands of each camera frame, and the hands that were just
    * lost (from HandPersistence.justLost). Returns whether the hint should show.
    */
-  update(hands: readonly HandFrame[], nowMs: number, justLost: readonly HandFrame[] = []): boolean {
-    const lostWhileClose = justLost.some(
-      (h) => handAreaShare(h) > this.opts.lostAreaShare || edgeLandmarkCount(h, this.opts.edgeMargin) >= this.opts.lostEdgeLandmarks,
-    );
+  update(hands: readonly HandFrame[], nowMs: number, justLost: readonly HandFrame[] = [], aspect = 16 / 9): boolean {
+    const lostWhileClose = justLost.some((h) => {
+      const side = sideShare(h, aspect);
+      return (
+        handAreaShare(h) > this.opts.lostAreaShare ||
+        side > this.opts.lostSideShare ||
+        (side > this.opts.edgeSideShare && edgeLandmarkCount(h, this.opts.edgeMargin) >= this.opts.lostEdgeLandmarks)
+      );
+    });
     if (lostWhileClose) {
       this.shown = true;
       this.since = null;
       this.clearSince = nowMs;
       return true;
     }
-    const close = hands.some((h) => isTooClose(h, this.opts));
+    const close = hands.some((h) => isTooClose(h, this.opts, aspect));
     if (close) {
       this.clearSince = null;
       this.since ??= nowMs;

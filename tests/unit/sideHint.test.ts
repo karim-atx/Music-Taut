@@ -57,6 +57,15 @@ describe('side-on hint', () => {
     expect(on).toBe(true);
   });
 
+  it('ignores a hand cut off at the image edge or with fingers not seen clearly', () => {
+    const h = new SideOnHint();
+    const edge = (best: number) => ({ ...st(best, 'side'), uncertain: true, uncertainWhy: 'edge' }) as unknown as PinchState;
+    for (const t0 of [0, 1000, 2000]) {
+      for (let t = t0; t < t0 + 300; t += 33) expect(h.update(t, [{ id: 1, pinch: edge(0.4) }])).toBe(false);
+      expect(h.update(t0 + 330, [{ id: 1, pinch: edge(0.02) }])).toBe(false);
+    }
+  });
+
   it('at most once every 3 minutes', () => {
     const h = new SideOnHint();
     attempt(h, 0, 0.4, 'side');

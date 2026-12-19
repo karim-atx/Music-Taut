@@ -12,7 +12,7 @@
   </head>
   <body>
     <canvas id="stage" aria-label="Camera view with hand tracking"></canvas>
-    <video id="camera" playsinline muted hidden></video>
+    <video id="camera" class="camera-source" playsinline muted aria-hidden="true"></video>
 
     <!-- Memphis confetti: decorative, kept to the edges of the camera view. -->
     <div class="confetti" aria-hidden="true">
@@ -47,10 +47,11 @@
       <p id="far-hint" class="hint" role="status" hidden>Come a bit closer</p>
       <p id="side-hint" class="hint" role="status" hidden>Turn your palm a little towards the camera</p>
       <p id="camera-fps-hint" class="hint" role="status" hidden>Your camera is slowing down — try more light</p>
+      <p id="slow-hint" class="hint" role="status" hidden>Hand tracking is slow on this device. Closing other apps and tabs helps; Chrome or Edge usually run it fastest.</p>
       <p id="toast" class="hint toast" role="status" hidden></p>
     </div>
 
-    <p id="looking" class="looking" role="status" hidden><span class="looking-dot" aria-hidden="true"></span>Looking for your hands…</p>
+    <p id="looking" class="looking" role="status" hidden><span class="looking-dot" aria-hidden="true"></span>Looking for your hands… Hold them up inside the outlines, about an arm's length from the camera.</p>
 
     <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden>
       <p id="confirm-text">Switch to this player? Your strings will be cleared.</p>
@@ -65,8 +66,13 @@
       <h2 id="pt-title" aria-live="polite"></h2>
       <p id="pt-detail" class="pt-detail"></p>
       <p class="pt-timer"><span id="pt-seconds">0</span></p>
+      <p id="pt-feedback" class="pt-feedback" aria-live="polite" hidden></p>
       <progress id="pt-progress" max="1" value="0" aria-label="Time left in this step"></progress>
-      <button id="pt-stop" type="button">Stop test</button>
+      <div class="pt-buttons">
+        <button id="pt-retry" type="button" aria-label="Retry: clear the strings and try this task again" hidden>Retry</button>
+        <button id="pt-skip" type="button" aria-label="Skip this task" hidden>Skip</button>
+        <button id="pt-stop" type="button">Stop test</button>
+      </div>
     </section>
 
     <section id="calibrate" class="pinch-test" aria-label="Pinch calibration" hidden>
@@ -77,7 +83,17 @@
       <button id="cal-cancel" type="button">Cancel</button>
     </section>
 
+    <div id="palette" class="palette" role="toolbar" aria-label="Instrument picker: point at an instrument for a moment, or tap it" hidden>
+      <button type="button" data-instrument="guitar" aria-pressed="true">Guitar</button>
+      <button type="button" data-instrument="violin" aria-pressed="false">Violin</button>
+      <button type="button" data-instrument="harp" aria-pressed="false">Harp</button>
+      <button type="button" data-instrument="oud" aria-pressed="false">Oud</button>
+      <button type="button" data-instrument="bass" aria-pressed="false">Bass</button>
+      <button type="button" data-instrument="sitar" aria-pressed="false">Sitar</button>
+    </div>
+
     <nav id="hud" class="hud" aria-label="Playing controls" hidden>
+      <button id="finger-mode-button" type="button" aria-pressed="false" title="Off: choose the instrument on the palette, then pinch index fingers. On: the fingers you pinch choose it.">Advanced: choose instrument by finger</button>
       <button id="switch-button" type="button" hidden>Switch player</button>
       <output id="string-count" class="count" aria-label="Strings">0/6</output>
       <button id="clear-button" type="button" disabled>Clear all</button>
@@ -95,6 +111,34 @@
         <button id="calibrate-button" type="button" disabled>Calibrate pinch</button>
         <button id="reset-calibration-button" type="button" disabled>Reset calibration</button>
         <button id="stop-replay-button" type="button" hidden>Stop replay</button>
+      </div>
+      <div class="row">
+        <button id="angles-button" type="button" disabled>Angles test</button>
+        <button id="pinch-test-2-button" type="button" disabled>Pinch test 2</button>
+        <button id="guided-play-button" type="button" disabled>Guided play</button>
+        <button id="quality-button" type="button" disabled>Quality check</button>
+      </div>
+      <div class="row dev-options">
+        <label><input id="decision-log-toggle" type="checkbox" /> Log decisions</label>
+        <label><input id="source-colour-toggle" type="checkbox" /> Colour hands by source</label>
+        <label><input id="raw-only-toggle" type="checkbox" /> Raw MediaPipe only</label>
+        <label for="choice-select">Instrument choice</label>
+        <select id="choice-select">
+          <option value="picker" selected>Instrument picker</option>
+          <option value="fingers">Finger pairs</option>
+        </select>
+      </div>
+      <div class="row dev-options">
+        <label for="intended-select">I meant</label>
+        <select id="intended-select">
+          <option value="guitar">Guitar</option>
+          <option value="violin">Violin</option>
+          <option value="harp">Harp</option>
+          <option value="oud">Oud</option>
+          <option value="bass">Bass</option>
+          <option value="sitar">Sitar</option>
+        </select>
+        <button id="wrong-instrument-button" type="button" disabled title="Saves the last string and what you meant into the decision log">Wrong instrument?</button>
       </div>
       <input id="load-input" class="visually-hidden" type="file" accept="application/json,.json" tabindex="-1" aria-hidden="true" />
       <div class="pinch-scores">

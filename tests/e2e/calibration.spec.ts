@@ -67,14 +67,18 @@ test('blocked storage: the app still starts and calibration still runs', async (
 });
 
 test('side-on near misses: "Turn your palm a little towards the camera" shows after 2 missed pinches', async ({ page }) => {
-  // A side-on hand twice closes its thumb almost onto the middle finger; the scores rise but no pinch starts.
+  // A side-on hand twice closes its thumb almost onto the index finger (8 mm short); the score rises
+  // (to about 0.39 with the recognition-audit model, between the attempt level 0.3 and `on` 0.4) but no pinch starts.
   const aspect = 4 / 3; // the synthetic recording's 640×480 camera
-  const open = rotated(OPEN_HAND, 80, aspect);
-  const near = rotated(pinching(OPEN_HAND, 'middle', 0.003), 80, aspect);
+  const open = rotated(OPEN_HAND, 60, aspect);
+  const near = rotated(pinching(OPEN_HAND, 'index', 0.008), 60, aspect);
   const frames: LandmarkFrame[] = [];
   let t = 0;
   for (const [hand, ms] of [[open, 600], [near, 900], [open, 900], [near, 900], [open, 3000]] as const)
     for (const end = t + ms; t < end; t += 33) frames.push({ t, hands: [hand] });
+  // Finger-pair mode: there the classifier decides every finger. In picker mode the index uses the distance rule
+  // (Round 3), which counts a thumb 8 mm from the index as a pinch.
+  await page.addInitScript(() => localStorage.setItem('taut.fingerMode', '1'));
   await page.goto('./?dev');
   await expect.poll(async () => (await page.evaluate(() => (window as unknown as { __taut: { state(): { trackerReady: boolean } } }).__taut.state())).trackerReady, { timeout: 30_000 }).toBe(true);
   await page.locator('#load-input').setInputFiles({ name: 'side.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(recording(frames))) });

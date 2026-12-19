@@ -113,6 +113,8 @@ export interface DebugInfo {
   cameraFps?: number;
   /** Hand frames rejected as bad since start. */
   rejected?: number;
+  /** Hands lost while moving fast and not found again (recognition audit). */
+  lostFast?: number;
   detectionMs: number | null;
   lagMs?: number | null;
   drawMs?: number | null;
@@ -134,6 +136,8 @@ export interface DebugInfo {
   orient?: string;
   /** Each hand's size as a share of the frame, and the far-away zoom: e.g. "A 14% B 3% zoom · zoom 30%". */
   size?: string;
+  /** The tracking configuration when not the default (?config=, ?mech=; tracking/profiles.ts), e.g. "baseline +refindCrops". */
+  config?: string;
 }
 
 const ms = (v: number | null) => (v === null ? '–' : `${v.toFixed(1)} ms`);
@@ -163,6 +167,8 @@ export function formatDebug(info: DebugInfo): string {
     info.size ? `size ${info.size}` : '',
     info.poseMs !== undefined ? `pose ${ms(info.poseMs)}` : '',
     info.rejected !== undefined ? `rejected ${info.rejected}` : '',
+    info.lostFast !== undefined ? `lost fast ${info.lostFast}` : '',
+    info.config ? `config ${info.config}` : '',
     info.source,
     where,
   ]

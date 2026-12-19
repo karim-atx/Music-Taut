@@ -6,9 +6,9 @@
  * - live (fake camera): one person, so the tracker follows 2 hands.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 import { OPEN_HAND, placed, recording } from '../helpers/synthetic';
 import type { LandmarkFrame } from '../../src/tracking/types';
+import { fixtureText } from '../helpers/fixtures';
 
 type S = {
   trackerReady: boolean;
@@ -28,7 +28,7 @@ async function replay(page: Page, name: string, json: string): Promise<void> {
 }
 
 test('pointing: the pick dot shows on the fingertip and no pinch is made (flick-fast.json)', async ({ page }) => {
-  await replay(page, 'flick-fast.json', readFileSync('tests/fixtures/recordings/flick-fast.json', 'utf8'));
+  await replay(page, 'flick-fast.json', fixtureText('recordings/flick-fast'));
   await expect.poll(async () => (await state(page)).pinchFeedback.pickDotsSeen, { timeout: 8000 }).toBeGreaterThan(5);
   // Play a while longer: still no pinch at all.
   await page.waitForTimeout(1500);
@@ -83,8 +83,12 @@ test('switching the tracker to 6 hands and back while live keeps detection runni
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 60_000 }).toBe('live');
   type Hook = { __taut: { setMaxHands(n: number): void; state(): { maxHands: number; fps: number; replayFrameIndex: number } } };
-  await page.evaluate(() => (window as unknown as Hook).__taut.setMaxHands(6));
-  expect((await state(page)).maxHands).toBe(6);
+  // Set and read in one go: with one person in view the app asks for 2 hands again at its next result.
+  expect(await page.evaluate(() => {
+    const t = (window as unknown as Hook).__taut;
+    t.setMaxHands(6);
+    return t.state().maxHands;
+  })).toBe(6);
   await page.waitForTimeout(3000);
   await page.evaluate(() => (window as unknown as Hook).__taut.setMaxHands(2));
   await page.waitForTimeout(3000);

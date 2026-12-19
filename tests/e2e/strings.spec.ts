@@ -28,7 +28,11 @@ interface State {
 
 const state = (page: Page): Promise<State> => page.evaluate(() => (window as unknown as { __taut: { state(): State } }).__taut.state());
 
+/** These scenarios choose instruments by finger pairs: "Advanced: choose instrument by finger" on, as the player would set it. */
+const fingerMode = (page: Page) => page.addInitScript(() => localStorage.setItem('taut.fingerMode', '1'));
+
 async function replay(page: Page, name: string, frames: ReturnType<typeof stringScenario>, url = './?dev'): Promise<void> {
+  await fingerMode(page);
   await page.goto(url);
   // The hand model preloads and warms up at page load; wait for it so its GPU work cannot stall the replay.
   await expect.poll(() => page.evaluate(() => (window as unknown as { __taut: { state(): { trackerReady: boolean } } }).__taut.state().trackerReady), { timeout: 30_000 }).toBe(true);
@@ -111,13 +115,16 @@ for (const [w, h, name] of [
       await expect(page.locator('#looking')).toBeVisible();
       await page.evaluate(() => (window as unknown as { __taut: { toast(t: string): void } }).__taut.toast('Six strings is the limit — the oldest one faded away'));
       // Show the distance hint and the Switch player button too (the app hides them each frame when not needed).
-      await page.addStyleTag({ content: '#distance-hint[hidden], #toast[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
+      await page.addStyleTag({ content: '#distance-hint[hidden], #toast[hidden], #camera-fps-hint[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
       await expect(page.locator('#distance-hint')).toBeVisible();
       await expect(page.locator('#switch-button')).toBeVisible();
       await expect(page.locator('#hud')).toBeVisible();
       await page.waitForTimeout(400);
       await page.screenshot({ path: `test-results/layout-${name}.png` });
-      const ids = ['topbar', 'debug-readout', 'distance-hint', 'toast', 'looking', 'hud', 'dev-panel'];
+      // The instrument palette is shown by default (picker mode).
+      await expect(page.locator('#palette')).toBeVisible();
+      // All three hints at once (the slow-camera one too): the worst case for the middle of a phone screen.
+      const ids = ['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette'];
       const boxes: { id: string; x: number; y: number; width: number; height: number }[] = [];
       for (const id of ids) {
         const el = page.locator(`#${id}, .${id}`).first();
@@ -125,7 +132,7 @@ for (const [w, h, name] of [
         const b = await el.boundingBox();
         if (b) boxes.push({ id, ...b });
       }
-      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['topbar', 'debug-readout', 'distance-hint', 'toast', 'looking', 'hud', 'dev-panel']));
+      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette']));
       const overlaps: string[] = [];
       for (let i = 0; i < boxes.length; i++)
         for (let j = i + 1; j < boxes.length; j++) {

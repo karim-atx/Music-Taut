@@ -2,8 +2,13 @@
  * The JSON file the landmark recorder writes and the replayer reads.
  * Pure logic (no DOM), so it is unit-tested.
  */
+import { HAND_ANGLES } from '../tracking/types';
+import type { FrameLoop } from './loopStats';
 import { LANDMARKS_PER_HAND, type FrameLabel, type HandFrame, type LandmarkFrame, type Point3, type PoseFrame, type SourceInfo } from '../tracking/types';
 import type { PinchTestInfo } from './pinchTest';
+import type { DecisionLogInfo, FrameDecision } from './decisionLog';
+import type { GuidedOutcome, GuidedPlayInfo, GuidedTaskResult } from './guidedSession';
+import { INSTRUMENTS, type InstrumentId } from '../model/instruments';
 
 export const RECORDING_FORMAT = 'taut-landmarks';
 export const RECORDING_VERSION = 1;
@@ -17,8 +22,12 @@ export interface LandmarkRecording {
   source: SourceInfo;
   /** Frames in order; `t` is ms since the first frame of the recording. */
   frames: LandmarkFrame[];
-  /** Pinch test recordings only: the steps and when each ran. Frames carry a `label` too. */
+  /** Guided tests (pinch test, pinch test 2, guided play) only: the steps and when each ran. Frames carry a `label` too. */
   pinchTest?: PinchTestInfo;
+  /** Recorded with the decision log on (dev/decisionLog.ts): settings, player actions and "Wrong instrument?" labels. Frames carry a `decision` too. */
+  decisionLog?: DecisionLogInfo;
+  /** Guided play (version 2, tasks that wait for the player): the mode, and per task the outcome, tries and instruments made. Older Guided play files have only `pinchTest`. */
+  guidedPlay?: GuidedPlayInfo;
 }
 
 /** e.g. taut-recording-2026-12-17-0215.json (local time). */
@@ -72,7 +81,7 @@ function parseHand(v: unknown, where: string): HandFrame {
     landmarks: parsePoints(h.landmarks, `${where}.landmarks`),
     worldLandmarks: parsePoints(h.worldLandmarks, `${where}.worldLandmarks`),
     handedness: { label: hd.label, score: hd.score },
-    ...(h.source === 'zoom' ? { source: 'zoom' as const } : {}),
+    ...(h.source === 'zoom' || h.source === 'refind' || h.source === 'seed' ? { source: h.source } : {}),
   };
 }
 
@@ -90,12 +99,18 @@ function parsePoses(v: unknown): PoseFrame[] | null {
     if (!q || !centre || !Array.isArray(q.wrists) || !b || !isNum(b.x0) || !isNum(b.y0) || !isNum(b.x1) || !isNum(b.y1)) continue;
     const pose: PoseFrame = { wrists: q.wrists.map(pt), centre, box: { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 } };
     if (isNum(q.shoulderWidth)) pose.shoulderWidth = q.shoulderWidth;
+    if (Array.isArray(q.hands))
+      pose.hands = q.hands.map((h) => {
+        const r = h as { x?: unknown; y?: unknown; size?: unknown } | null;
+        return r && isNum(r.x) && isNum(r.y) && isNum(r.size) ? { x: r.x, y: r.y, size: r.size } : null;
+      });
     out.push(pose);
   }
   return out;
 }
 
-const KINDS = ['intro', 'get-ready', 'open', 'pinch', 'release', 'move', 'point', 'point-flick', 'swipe', 'come-back'];
+const KINDS = ['intro', 'get-ready', 'open', 'pinch', 'release', 'move', 'point', 'point-flick', 'swipe', 'come-back', 'turn', 'make', 'pluck', 'angle'];
+const INSTRUMENT_IDS: readonly string[] = INSTRUMENTS.map((i) => i.id);
 const SIDES = ['right', 'left', 'both'];
 const ORIENTS = ['palm', 'side', 'back', null];
 const FINGER_NAMES = ['index', 'middle', 'ring', 'pinky', null];
@@ -107,7 +122,32 @@ function parseLabel(v: unknown): FrameLabel | null {
   if (!ORIENTS.includes(l.orientation ?? null) || !FINGER_NAMES.includes(l.finger ?? null)) return null;
   const out: FrameLabel = { step: l.step, kind: l.kind!, hand: l.hand!, orientation: l.orientation ?? null, finger: l.finger ?? null };
   if (l.far === true) out.far = true;
+  if (typeof l.instrument === 'string' && INSTRUMENT_IDS.includes(l.instrument)) out.instrument = l.instrument as InstrumentId;
+  if (l.moving === true) out.moving = true;
+  if (typeof l.angle === 'string' && (HAND_ANGLES as readonly string[]).includes(l.angle)) out.angle = l.angle;
   return out;
+}
+
+const OUTCOMES: readonly GuidedOutcome[] = ['success', 'skipped', 'timeout'];
+
+function parseGuidedPlay(v: unknown): GuidedPlayInfo | null {
+  const g = v as Partial<GuidedPlayInfo> | null;
+  if (!g || typeof g !== 'object' || g.version !== 2 || (g.mode !== 'fingers' && g.mode !== 'picker') || !isNum(g.seed) || !isNum(g.taskMs) || !Array.isArray(g.tasks)) return null;
+  const tasks = g.tasks.flatMap((x): GuidedTaskResult[] => {
+    const t = x as Partial<GuidedTaskResult> | null;
+    if (!t || !isNum(t.task) || !isNum(t.step) || !INSTRUMENT_IDS.includes(t.instrument as string)) return [];
+    if (t.orientation !== 'palm' && t.orientation !== 'side' && t.orientation !== 'back') return [];
+    if (!OUTCOMES.includes(t.outcome as GuidedOutcome) || !isNum(t.tries) || !isNum(t.wrongTries) || !isNum(t.noStringTries) || !isNum(t.timeMs) || !Array.isArray(t.made)) return [];
+    const made = t.made.filter((m): m is InstrumentId => typeof m === 'string' && INSTRUMENT_IDS.includes(m));
+    const r: GuidedTaskResult = { task: t.task, step: t.step, instrument: t.instrument!, orientation: t.orientation, outcome: t.outcome!, tries: t.tries, wrongTries: t.wrongTries, noStringTries: t.noStringTries, made, timeMs: t.timeMs };
+    // Stretch-and-pin tasks (QA round 2).
+    if (isNum(t.targetNote)) {
+      r.targetNote = t.targetNote;
+      r.pinned = Array.isArray(t.pinned) ? t.pinned.filter(isNum) : [];
+    }
+    return [r];
+  });
+  return { version: 2, mode: g.mode, seed: g.seed, taskMs: g.taskMs, tasks };
 }
 
 /** Checks a parsed JSON value and returns a typed recording, or throws RecordingError. */
@@ -140,6 +180,23 @@ export function parseRecording(json: unknown): LandmarkRecording {
     if (label) frame.label = label;
     const poses = parsePoses(fr.poses);
     if (poses) frame.poses = poses;
+    const loop = fr.loop as Partial<FrameLoop> | undefined;
+    if (loop && isNum(loop.lagMs) && isNum(loop.mainMs) && isNum(loop.skipped)) {
+      const l: FrameLoop = { lagMs: loop.lagMs, mainMs: loop.mainMs, skipped: loop.skipped };
+      if (isNum(loop.workerMs)) l.workerMs = loop.workerMs;
+      const r = loop.refind as Partial<NonNullable<FrameLoop['refind']>> | undefined;
+      if (r && isNum(r.crops) && isNum(r.found) && isNum(r.ms)) l.refind = { crops: r.crops, found: r.found, ms: r.ms };
+      frame.loop = l;
+    }
+    const size = fr.size as { width?: unknown; height?: unknown } | undefined;
+    if (size && isNum(size.width) && isNum(size.height) && size.width > 0 && size.height > 0) frame.size = { width: size.width, height: size.height };
+    if (fr.screen === null) frame.screen = null;
+    else {
+      const sc = fr.screen as { width?: unknown; height?: unknown; margin?: unknown } | undefined;
+      if (sc && isNum(sc.width) && isNum(sc.height) && isNum(sc.margin)) frame.screen = { width: sc.width, height: sc.height, margin: sc.margin };
+    }
+    const d = fr.decision as Partial<FrameDecision> | undefined;
+    if (d && typeof d === 'object' && Array.isArray(d.hands) && Array.isArray(d.strings) && Array.isArray(d.plucks) && Array.isArray(d.player)) frame.decision = d as FrameDecision;
     return frame;
   });
 
@@ -147,6 +204,9 @@ export function parseRecording(json: unknown): LandmarkRecording {
   if (isNum(s.frameRate)) source.frameRate = s.frameRate;
   if (s.delegate === 'GPU' || s.delegate === 'CPU') source.delegate = s.delegate;
   if (s.thread === 'worker' || s.thread === 'main') source.thread = s.thread;
+  if (typeof s.camera === 'string') source.camera = s.camera;
+  if (typeof s.tier === 'string') source.tier = s.tier;
+  if (typeof s.device === 'string') source.device = s.device;
   const out: LandmarkRecording = { format: RECORDING_FORMAT, version: RECORDING_VERSION, recordedAt: r.recordedAt, source, frames };
   const pt = r.pinchTest as Partial<PinchTestInfo> | undefined;
   if (pt && pt.version === 1 && isNum(pt.speed) && Array.isArray(pt.steps)) {
@@ -156,7 +216,21 @@ export function parseRecording(json: unknown): LandmarkRecording {
       return l && isNum(q.startMs) && isNum(q.endMs) ? [{ ...l, startMs: q.startMs, endMs: q.endMs }] : [];
     });
     out.pinchTest = { version: 1, speed: pt.speed, steps };
+    if (typeof pt.test === 'string') out.pinchTest.test = pt.test;
+    if (isNum(pt.seed)) out.pinchTest.seed = pt.seed;
+    if (pt.mode === 'fingers' || pt.mode === 'picker') out.pinchTest.mode = pt.mode;
   }
+  const dl = r.decisionLog as Partial<DecisionLogInfo> | undefined;
+  if (dl && dl.version === 1 && Array.isArray(dl.actions)) {
+    out.decisionLog = {
+      version: 1,
+      settings: dl.settings && typeof dl.settings === 'object' ? dl.settings : {},
+      actions: dl.actions.filter((a) => a && isNum(a.t) && isNum(a.afterFrame) && a.action && typeof a.action.type === 'string'),
+      wrongInstrument: Array.isArray(dl.wrongInstrument) ? dl.wrongInstrument.filter((w) => w && isNum(w.t) && isNum(w.stringId)) : [],
+    };
+  }
+  const gp = parseGuidedPlay(r.guidedPlay);
+  if (gp) out.guidedPlay = gp;
   return out;
 }
 

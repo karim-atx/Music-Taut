@@ -13,6 +13,8 @@ export interface BarHand {
   thresholds: Readonly<Record<Finger, { on: number; off: number }>>;
   held: Finger | null;
   pending: Finger | null;
+  /** Fingers not seen clearly: the state is being held as it was ('holding'), or only shown as unsure ('unsure'). */
+  uncertain?: { holding: boolean; why: string } | null;
   colours: Readonly<Record<Finger, string>>;
 }
 
@@ -46,7 +48,8 @@ export function drawPinchBars(canvas: HTMLCanvasElement, hands: readonly BarHand
   hands.forEach((h, i) => {
     const top = i * blockH;
     ctx.fillStyle = INK;
-    ctx.fillText(`${h.name} · ${h.orientation} ${h.facing >= 0 ? '+' : ''}${h.facing.toFixed(2)}`, 6, top + 10);
+    const unsure = h.uncertain ? ` · ${h.uncertain.holding ? 'uncertain, holding' : 'unsure'} (${h.uncertain.why})` : '';
+    ctx.fillText(`${h.name} · ${h.orientation} ${h.facing >= 0 ? '+' : ''}${h.facing.toFixed(2)}${unsure}`, 6, top + 10);
     FINGERS.forEach((f, j) => {
       const y = top + 20 + j * rowH;
       const s = h.scores[f];

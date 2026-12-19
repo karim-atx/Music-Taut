@@ -29,7 +29,7 @@ test('pinch test: guided steps with a countdown, then a labelled recording that 
   await page.goto('./?dev=1');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
-  const button = page.getByRole('button', { name: 'Pinch test' });
+  const button = page.getByRole('button', { name: 'Pinch test', exact: true });
   await expect(button).toBeEnabled();
 
   // Run it 10× faster than real time (about 18 s).
@@ -39,7 +39,7 @@ test('pinch test: guided steps with a countdown, then a labelled recording that 
   const card = page.getByRole('region', { name: 'Pinch test' });
   await expect(card).toBeVisible();
   // At 10× each card lasts a fraction of a second: check the card's parts, not one particular step.
-  await expect(card).toContainText(new RegExp(`Step \\d+ of ${PINCH_TEST_STEPS.length}`));
+  await expect(card).toContainText(new RegExp(`[Ss]tep \\d+ of ${PINCH_TEST_STEPS.length}`));
   await expect(card.getByRole('heading')).toHaveText(/Pinch test|Pinch \w+ now and hold|Open hand|Release|hand|Move your hands/);
   await expect(card.locator('#pt-seconds')).toHaveText(/^\d+$/);
   // The dev panel and controls step aside while it runs.
@@ -71,7 +71,7 @@ test('pinch test: Stop ends it without saving', async ({ page }) => {
   await page.goto('./?dev=1');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
-  await page.getByRole('button', { name: 'Pinch test' }).click();
+  await page.getByRole('button', { name: 'Pinch test', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Pinch test' })).toBeVisible();
   await page.getByRole('button', { name: 'Stop test' }).click();
   await expect(page.getByRole('region', { name: 'Pinch test' })).toBeHidden();
@@ -91,7 +91,7 @@ for (const [w, h, name] of [
       await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
       // Open the folded dev panel and start the test.
       await page.locator('#dev-details > summary').click();
-      await page.getByRole('button', { name: 'Pinch test' }).click();
+      await page.getByRole('button', { name: 'Pinch test', exact: true }).click();
       const card = page.getByRole('region', { name: 'Pinch test' });
       await expect(card).toBeVisible();
       await page.waitForTimeout(300);
