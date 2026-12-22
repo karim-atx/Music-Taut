@@ -18,7 +18,7 @@ import type { InstrumentId } from '../model/instruments';
 import type { PlayerEvent } from '../model/players';
 import type { StringEvent } from '../model/strings';
 import { HandPersistence, type TrackedHand } from '../tracking/coasting';
-import { coverTransform } from '../tracking/coords';
+import { viewTransform } from '../tracking/coords';
 import { visibleInSpace, type ScreenInfo } from '../tracking/space';
 import type { HandFrame, PoseFrame } from '../tracking/types';
 import type { PinchCalibration } from './calibration';
@@ -66,7 +66,7 @@ export class PlayPipeline {
   frame(input: FrameInput): EngineOutput {
     this.tracked = this.persistence.update(input.hands, input.t, input.poses);
     const { size, screen } = input;
-    const view = screen ? coverTransform({ ...size, mirrored: input.mirrored }, screen.width, screen.height) : null;
+    const view = screen ? viewTransform({ ...size, mirrored: input.mirrored }, screen.width, screen.height) : null;
     return this.engine.update({
       t: input.t,
       hands: this.tracked,

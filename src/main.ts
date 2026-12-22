@@ -48,6 +48,8 @@ import { SideOnHint } from './gestures/sideHint';
 import {
   PULSE_MS,
   VideoLayer,
+  bandHeights,
+  drawBands,
   drawHandOverlay,
   drawPickDots,
   drawPinchBars,
@@ -64,7 +66,7 @@ import {
   type PinchPulse,
   type PinchRing,
 } from './render';
-import { coverTransform, type HandFrame, type SourceInfo, type ViewTransform } from './tracking';
+import { viewTransform, visibleShare, type HandFrame, type SourceInfo, type ViewTransform } from './tracking';
 import { LM } from './tracking/types';
 import type { Tracker } from './tracking/handLandmarker';
 import { DEFAULT_PROFILE, applyProfile, profileFromParams } from './tracking/profiles';
@@ -446,7 +448,26 @@ resizeCanvas();
 /** The one transform from the camera image to the screen: video, hands, strings and taps all use it. */
 function currentView(): ViewTransform {
   const source = state.source ?? { width: 1280, height: 720, mirrored: true };
-  return coverTransform(source, canvas.width, canvas.height);
+  return viewTransform(source, canvas.width, canvas.height);
+}
+
+/**
+ * Upright phones: the room above and below the camera image, in CSS pixels, as --band-top and --band-bottom, and
+ * the .upright-fit class while there is room, so the logo, messages, palette and confetti can sit there (app.css).
+ */
+let lastBands = '';
+function setBandVars(view: ViewTransform): void {
+  const dpr = dprNow();
+  const b = bandHeights(view, canvas.height);
+  const top = Math.round(b.top / dpr);
+  const bottom = Math.round(b.bottom / dpr);
+  const key = `${top},${bottom}`;
+  if (key === lastBands) return;
+  lastBands = key;
+  const root = document.documentElement;
+  root.style.setProperty('--band-top', `${top}px`);
+  root.style.setProperty('--band-bottom', `${bottom}px`);
+  root.classList.toggle('upright-fit', top >= 24 || bottom >= 24);
 }
 
 /** A string's ends on screen, clipped to the screen edge after a rotation (tracking/space.ts). */
@@ -504,6 +525,8 @@ function draw(now: number): void {
     state.undrawnCapture = null;
   }
   videoLayer.draw(ctx, state.mode === 'live' ? video : null, view, theme);
+  drawBands(ctx, view, theme, dprNow());
+  setBandVars(view);
 
   // Strings.
   // Hands as drawn now: tracked hands predicted between detections (renderPredict.ts).
@@ -574,7 +597,7 @@ function draw(now: number): void {
   });
 
   if (!rawOnly) drawPinchFeedback(shown, playHands, overlay, view, dpr, now);
-  if (state.mode === 'live' && !state.foundHand) drawFramingGuide(dpr);
+  if (state.mode === 'live' && !state.foundHand) drawFramingGuide(view, dpr);
   // Pointing: a glowing pick dot on the index fingertip, ready to pluck.
   const dots: PickDot[] = [];
   shown.forEach((h, i) => {
@@ -706,22 +729,31 @@ function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, P
 
 /**
  * Framing guide (Round 3, QA-1 F5), until the first hand is found: two dashed outlines where the hands work best,
- * each about a third of the screen tall (tracking is steadiest with hands at 25–45% of the image's short side).
+ * each about a third of the visible image's short side tall (tracking is steadiest with hands at 25–45% of it), on
+ * the image (upright phones: not in the room above and below it). "Looking for your hands…" keeps clear of them.
  */
-function drawFramingGuide(dpr: number): void {
-  const h = Math.min(canvas.width, canvas.height) / 3;
+function guideRects(view: ViewTransform): { x: number; y: number; w: number; h: number }[] {
+  const x0 = Math.max(0, view.offsetX);
+  const y0 = Math.max(0, view.offsetY);
+  const vw = Math.min(canvas.width, view.offsetX + view.drawWidth) - x0;
+  const vh = Math.min(canvas.height, view.offsetY + view.drawHeight) - y0;
+  const h = Math.min(vw, vh) / 3;
   const w = h * 0.75;
-  const cy = canvas.height * 0.52;
+  const cy = y0 + vh * 0.52;
+  return [0.3, 0.7].map((f) => ({ x: x0 + vw * f - w / 2, y: cy - h / 2, w, h }));
+}
+
+function drawFramingGuide(view: ViewTransform, dpr: number): void {
   ctx.save();
   ctx.strokeStyle = theme.ink;
   ctx.globalAlpha = 0.55;
   ctx.lineWidth = 2 * dpr;
   ctx.setLineDash([8 * dpr, 6 * dpr]);
-  for (const cx of [canvas.width * 0.3, canvas.width * 0.7]) {
+  for (const r of guideRects(view)) {
     ctx.beginPath();
     // roundRect: Safari 16, Firefox 112 and later; a plain rectangle before.
-    if (typeof ctx.roundRect === 'function') ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 18 * dpr);
-    else ctx.rect(cx - w / 2, cy - h / 2, w, h);
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(r.x, r.y, r.w, r.h, 18 * dpr);
+    else ctx.rect(r.x, r.y, r.w, r.h);
     ctx.stroke();
   }
   ctx.restore();
@@ -955,17 +987,31 @@ function placeHintsBelowReadout(): void {
 const hintsEl = document.querySelector<HTMLElement>('.hints');
 let lastLookingPlaced = 0;
 /**
- * Keeps "Looking for your hands…" below the hints (a phone in portrait with the slow-camera hint, a toast and the
- * distance hint can reach the middle of the screen): sets the lowest centre that clears them, 4 times a second.
+ * Places "Looking for your hands…" 4 times a second: never over the hints above it (a phone in portrait with the
+ * slow-camera hint, a toast and the distance hint can reach the middle of the screen), and never over the hand
+ * outlines it refers to: just below them, or just above them where there is no room below.
  */
 function placeLookingBelowHints(now: number): void {
   if (lookingEl.hidden || !hintsEl || now - lastLookingPlaced < 250) return;
   lastLookingPlaced = now;
   const shown = [...hintsEl.children].filter((c) => (c as HTMLElement).offsetParent !== null);
-  const bottom = shown.reduce((b, c) => Math.max(b, c.getBoundingClientRect().bottom), 0);
-  const root = document.documentElement.style;
-  if (!bottom) root.removeProperty('--looking-min-top');
-  else root.setProperty('--looking-min-top', `${Math.ceil(bottom + 10 + lookingEl.offsetHeight / 2)}px`);
+  const hintsBottom = shown.reduce((b, c) => Math.max(b, c.getBoundingClientRect().bottom), 0);
+  const half = lookingEl.offsetHeight / 2;
+  const dpr = dprNow();
+  const rects = guideRects(currentView());
+  const guideTop = Math.min(...rects.map((r) => r.y)) / dpr;
+  const guideBottom = Math.max(...rects.map((r) => r.y + r.h)) / dpr;
+  // The lowest the message may reach: above the controls and the palette, where they are beside it.
+  const me = lookingEl.getBoundingClientRect();
+  const below = [hud, paletteEl]
+    .filter((e) => !e.hidden && e.offsetParent !== null)
+    .map((e) => e.getBoundingClientRect())
+    .filter((r) => r.right > me.left && r.left < me.right && r.top > guideBottom);
+  const floor = Math.min(...below.map((r) => r.top), window.innerHeight) - 8;
+  let centre = guideBottom + 12 + half;
+  if (centre + half > floor) centre = guideTop - 12 - half;
+  if (hintsBottom) centre = Math.max(centre, hintsBottom + 10 + half);
+  document.documentElement.style.setProperty('--looking-top', `${Math.round(centre)}px`);
 }
 
 function updateDebug(now: number): void {
@@ -988,6 +1034,8 @@ function updateDebug(now: number): void {
     const cs = state.camera.settings();
     info.source = `${cs.width ?? '?'}×${cs.height ?? '?'}${cs.frameRate ? ` @${Math.round(cs.frameRate)}` : ''} mirrored`;
   }
+  // How much of the camera image is on screen (upright phones: all of it; cover crops the rest).
+  if (info.source) info.source += ` · ${Math.round(visibleShare(currentView(), canvas.width, canvas.height) * 100)}% shown`;
   if (state.mode === 'live') {
     info.cameraFps = stats.cameraFps;
     info.lagMs = stats.lagMs;
@@ -1522,6 +1570,13 @@ if (devMode) {
         trackerWarmupMs: state.tracker?.warmupMs ?? null,
         trackerReady: state.tracker !== null,
         trackerError: state.trackerError,
+        // The camera image on screen (CSS px), how much of it shows, and the hand outlines (upright view tests).
+        view: (() => {
+          const v = currentView();
+          const d = dprNow();
+          return { x: v.offsetX / d, y: v.offsetY / d, width: v.drawWidth / d, height: v.drawHeight / d, shown: visibleShare(v, canvas.width, canvas.height) };
+        })(),
+        guides: guideRects(currentView()).map((r) => ({ x: r.x / dprNow(), y: r.y / dprNow(), width: r.w / dprNow(), height: r.h / dprNow() })),
         timing: state.timing,
         replayFrameIndex: state.replayFrameIndex,
         audio: audio ? { state: audio.ctx.state, silentSwitchFix: audio.silentSwitchFix } : null,

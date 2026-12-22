@@ -456,8 +456,8 @@ button[aria-pressed='true'] {
 .looking {
   position: fixed;
   left: 50%;
-  /* Centred, but never over the hints above it (--looking-min-top: the centre that clears them, set by main.ts). */
-  top: max(50%, var(--looking-min-top, 0px));
+  /* Just below the hand outlines (or above them), never over the hints: --looking-top is set by main.ts. */
+  top: var(--looking-top, 50%);
   transform: translate(-50%, -50%);
   display: flex;
   align-items: center;
@@ -581,8 +581,42 @@ button[aria-pressed='true'] {
     top: max(14px, env(safe-area-inset-top));
     bottom: auto;
   }
+  /* Beside the palette (left), so it never runs over the chips; rounded, not a circle, when it wraps. */
   .looking {
     font-size: 1rem;
+    left: auto;
+    right: max(12px, env(safe-area-inset-right));
+    transform: translateY(-50%);
+    max-width: calc(100vw - 104px);
+    border-radius: 24px;
+  }
+}
+
+/*
+ * Upright phones show the whole camera image across the screen (coords.ts, viewTransform): the room above and below
+ * it (--band-top, --band-bottom, set by main.ts) is the Memphis background. The palette's chips end at the image's
+ * bottom edge, and the confetti that sat on the image moves to the room below it, above the controls.
+ */
+@media (orientation: portrait) {
+  .upright-fit .palette {
+    top: auto;
+    transform: none;
+    bottom: calc(var(--band-bottom, 0px) + 12px);
+  }
+  .upright-fit .confetti .c6,
+  .upright-fit .confetti .c7,
+  .upright-fit .confetti .c8 {
+    top: calc(100% - var(--band-bottom, 0px) + 14px);
+    right: auto;
+  }
+  .upright-fit .confetti .c6 {
+    left: 34%;
+  }
+  .upright-fit .confetti .c7 {
+    left: 58%;
+  }
+  .upright-fit .confetti .c8 {
+    left: 80%;
   }
 }
 
@@ -636,9 +670,7 @@ button[aria-pressed='true'] {
   .confetti .top-row {
     display: none;
   }
-  .looking {
-    top: max(66%, var(--looking-min-top, 0px));
-  }
+
 }
 
 

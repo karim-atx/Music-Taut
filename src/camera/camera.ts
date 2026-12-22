@@ -46,16 +46,19 @@ export function prefersLowFrameRate(): boolean {
 /**
  * 1280×720, 60 fps where the camera offers it and at least 30 fps.
  * Phones and tablets ask for 30 fps (PLAN.md: phones stay at 30 to save power and heat).
+ * Upright (portrait) asks for 3:4, e.g. 960×1280: front cameras are 4:3, so a 9:16 picture would cut a quarter of
+ * the sensor's width, and upright that width is what both hands need. Sideways stays 16:9.
  * `strict: false` drops the 30 fps minimum, for cameras that cannot reach it.
  */
 export function videoConstraints(lowFrameRate: boolean, strict = true, portrait = false, size: { width: number; height: number } = { width: 1280, height: 720 }): MediaTrackConstraints {
   const long = Math.max(size.width, size.height);
   const short = Math.min(size.width, size.height);
+  const portraitWidth = Math.round((long * 3) / 4);
   return {
     facingMode: 'user',
-    width: { ideal: portrait ? short : long },
+    width: { ideal: portrait ? portraitWidth : long },
     height: { ideal: portrait ? long : short },
-    aspectRatio: { ideal: portrait ? short / long : long / short },
+    aspectRatio: { ideal: portrait ? 3 / 4 : long / short },
     frameRate: lowFrameRate ? { ideal: 30 } : strict ? { ideal: 60, min: 30 } : { ideal: 60 },
   };
 }
