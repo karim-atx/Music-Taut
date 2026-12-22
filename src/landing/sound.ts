@@ -22,7 +22,7 @@ function unlock(): void {
     if (session) session.type = 'playback';
     ctx = new AudioContext({ latencyHint: 'interactive' });
     out = ctx.createGain();
-    out.gain.value = muted ? 0 : 0.55;
+    out.gain.value = muted ? 0 : 0.9;
     const limit = ctx.createDynamicsCompressor();
     limit.threshold.value = -8;
     limit.ratio.value = 12;
@@ -34,7 +34,7 @@ for (const type of ['pointerdown', 'pointerup', 'keydown']) addEventListener(typ
 
 export function setMuted(m: boolean): void {
   muted = m;
-  if (ctx && out) out.gain.setTargetAtTime(m ? 0 : 0.55, ctx.currentTime, 0.02);
+  if (ctx && out) out.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.02);
 }
 
 export interface Pluck {
