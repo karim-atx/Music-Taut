@@ -3,6 +3,7 @@ import { VOICING } from '../audio/voicing';
 import { instrument, type InstrumentId } from '../model/instruments';
 import { Vibration, tauFromT60, visibleFrequency } from '../model/vibration';
 import { hz, pluck } from './sound';
+import { rootUnit } from './stage';
 
 /** Low to high, a C major chord from left to right. */
 const SINGERS: { id: InstrumentId; midi: number; y: number; head: string }[] = [
@@ -27,6 +28,7 @@ export function startChoir(root: HTMLElement, calm: boolean): void {
   });
   let cell = 0;
   let h = 0;
+  let unit = 1;
   const eye = { x: 0, y: 0 };
   let visible = false;
   let shown = false;
@@ -66,6 +68,7 @@ export function startChoir(root: HTMLElement, calm: boolean): void {
   window.addEventListener('pointermove', (e) => { eye.x = e.clientX; eye.y = e.clientY; }, { passive: true });
 
   new ResizeObserver(() => {
+    unit = rootUnit();
     cell = root.clientWidth / rows.length;
     h = rows[0]!.lines[0]!.parentElement!.clientHeight; // the string ends on its name plate
   }).observe(root);
@@ -82,10 +85,10 @@ export function startChoir(root: HTMLElement, calm: boolean): void {
     requestAnimationFrame(frame);
     if (!visible) return;
     const box = root.getBoundingClientRect();
-    const size = Math.min(1.35, cell / 108);
+    const size = Math.min(1.35 * unit, cell / 108, h / 250);
     rows.forEach((r, i) => {
       r.vib.prune(now);
-      const swing = Math.min(cell * 0.16, 30) * (calm ? 0.3 : 1);
+      const swing = Math.min(cell * 0.16, 30 * unit) * (calm ? 0.3 : 1);
       const x = (t: number) => cell / 2 + r.vib.offset(t, now) * swing;
       let d = '';
       for (let k = 0; k <= 36; k++) d += `${k ? 'L' : 'M'}${x(k / 36).toFixed(1)} ${((k / 36) * h).toFixed(1)}`;

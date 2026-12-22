@@ -21,6 +21,9 @@ type Side = 'left' | 'right';
 
 const $ = <T extends Element>(id: string) => document.getElementById(id) as unknown as T;
 
+/** How much larger than normal the page is drawn (see the root font size in landing.css). */
+export const rootUnit = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
+
 export function startStage(calm: boolean): { select(id: InstrumentId, sound?: boolean): void } {
   const stage = $<HTMLElement>('stage');
   const play = $<HTMLElement>('play');
@@ -35,6 +38,8 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
   let h = 0;
   let top = 0;
   let scale = 0.26;
+  /** Root text size over 16 px: 1 on ordinary screens, up to 2.5 on very large ones. */
+  let unit = 1;
   let id: InstrumentId = 'guitar';
   let notes = noteWindow(id);
   let step = 5;
@@ -46,14 +51,15 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
   const kick: Record<Side, number> = { left: 0, right: 0 };
 
   const px = (s: Side): Pt => ({ x: at[s].x * w, y: at[s].y * h });
-  const minGap = () => Math.min(150, w * 0.3);
+  const minGap = () => Math.min(150 * unit, w * 0.3);
 
   function measure(): void {
     const r = play.getBoundingClientRect();
     w = r.width;
     h = r.height;
     top = r.top;
-    scale = Math.max(0.15, Math.min(0.27, w / 5200 + 0.06, h / 1250));
+    unit = rootUnit();
+    scale = Math.max(0.12, Math.min(0.27 * unit, (w / unit / 5200 + 0.06) * unit, h / 1150));
     for (const s of ['left', 'right'] as const) hands[s].style.width = `${ART_W * scale}px`;
     confetti.resize(w, h, Math.min(2, devicePixelRatio || 1));
     settle(false);
@@ -61,7 +67,7 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
 
   /** Keeps the hands on stage, then works out the note. */
   function settle(ticks: boolean): void {
-    const edge = Math.max(34, 60 * scale * 4) / w;
+    const edge = Math.max(34, 240 * scale) / w;
     const gap = minGap() / w;
     const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
     at.left.x = clamp(at.left.x, edge, 1 - edge - gap);
@@ -84,7 +90,7 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
       grips[s].style.transform = `translate(${px(s).x}px, ${px(s).y}px)`;
     }
     // Only this strip blocks scrolling on touch screens; the rest of the page still scrolls.
-    const pad = 46;
+    const pad = Math.min(46 * unit, h * 0.24);
     band.style.left = `${a.x}px`;
     band.style.width = `${b.x - a.x}px`;
     band.style.top = `${Math.min(a.y, b.y) - pad}px`;
@@ -229,7 +235,7 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     const nx = -(b.y - a.y) / len;
     const ny = (b.x - a.x) / len;
-    const swing = Math.min(44, len * 0.09) * (calm ? 0.3 : 1);
+    const swing = Math.min(44 * unit, len * 0.09) * (calm ? 0.3 : 1);
     vib.prune(now);
     let d = '';
     let mid = a;
@@ -241,7 +247,7 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
       d += `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
     }
     for (const l of lines) l.setAttribute('d', d);
-    note.style.transform = `translate(-50%, -50%) translate(${a.x + (b.x - a.x) / 2}px, ${mid.y - 46}px)`;
+    note.style.transform = `translate(-50%, -50%) translate(${a.x + (b.x - a.x) / 2}px, ${mid.y - 46 * unit}px)`;
     confetti.draw(dt, w, h);
   }
 

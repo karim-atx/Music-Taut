@@ -39,10 +39,19 @@ test('landing page: old developer links still open the app', async ({ page }) =>
   await expect(page).toHaveURL(/\/play\/\?dev=1$/);
 });
 
-for (const width of [360, 844]) {
-  test(`landing page fits a ${width}px screen`, async ({ page }) => {
-    await page.setViewportSize({ width, height: width === 360 ? 740 : 390 });
+const SCREENS = [[280, 653], [320, 568], [390, 844], [844, 390], [568, 320], [820, 1180], [1024, 600], [1440, 900], [2560, 1080], [3840, 2160]] as const;
+for (const [width, height] of SCREENS) {
+  test(`landing page fits ${width}x${height}: the string and all six instruments on the first screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
     await page.goto('../');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(page.getByRole('radio')).toHaveCount(6);
+    const m = await page.evaluate(() => {
+      const bottom = (s: string) => document.querySelector(s)!.getBoundingClientRect().bottom;
+      return { wide: document.documentElement.scrollWidth, string: bottom('#band'), picker: bottom('#picker'), choir: document.querySelector('#choir')!.clientHeight };
+    });
+    expect(m.wide).toBeLessThanOrEqual(width);
+    expect(m.string).toBeLessThanOrEqual(height);
+    expect(m.picker).toBeLessThanOrEqual(height + 1);
+    expect(m.choir).toBeLessThanOrEqual(height);
   });
 }
