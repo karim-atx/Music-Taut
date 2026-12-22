@@ -46,6 +46,34 @@ test('home page loads with the start button and a strict content security policy
   expect(policy).not.toContain('googleapis');
 });
 
+test('no WebGL: the start card says so at once, and Start does not wait for hand tracking', async ({ page }) => {
+  // MediaPipe reads every image through WebGL, even on the CPU: without it hand tracking can never start. Happens when
+  // the browser's hardware acceleration or WebGL is off, or its graphics driver is blocked (and on CI's Firefox).
+  await page.addInitScript(() => {
+    for (const C of [HTMLCanvasElement, typeof OffscreenCanvas === 'function' ? OffscreenCanvas : null]) {
+      if (!C) continue;
+      const get = C.prototype.getContext as (this: unknown, kind: string, ...rest: unknown[]) => unknown;
+      C.prototype.getContext = function (this: unknown, kind: string, ...rest: unknown[]) {
+        return /webgl/i.test(kind) ? null : get.call(this, kind, ...rest);
+      } as typeof C.prototype.getContext;
+    }
+  });
+  await page.goto('./?dev=1');
+  const error = page.locator('#start-error');
+  // At once: no model is loaded, so there is nothing to wait for.
+  await expect(error).toBeVisible({ timeout: 5_000 });
+  await expect(error).toContainText('Hand tracking needs WebGL');
+  await expect(error).toContainText('hardware acceleration');
+  const s = await page.evaluate(() => (window as unknown as { __taut: { state(): { trackerReady: boolean; trackerError: string | null } } }).__taut.state());
+  expect(s.trackerReady).toBe(false);
+  expect(s.trackerError).toContain('WebGL');
+  // Start says the same and stays on the start card, ready to try again.
+  await page.getByRole('button', { name: 'Start camera' }).click();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 5_000 });
+  await expect(error).toContainText('Hand tracking needs WebGL');
+  expect((await tautState(page)).mode).toBe('idle');
+});
+
 test('replays a landmark recording and draws both hands', async ({ page, baseURL }) => {
   const foreign = watchForeignRequests(page, baseURL!);
   await page.goto('./?dev');
@@ -78,7 +106,7 @@ async function startLive(page: Page, url: string): Promise<string[]> {
   return cspViolations;
 }
 
-test('starts the (fake) camera and runs hand tracking on it', async ({ page, baseURL }) => {
+test('starts the (fake) camera and runs hand tracking on it', { tag: '@tracker' }, async ({ page, baseURL }) => {
   const foreign = watchForeignRequests(page, baseURL!);
   const cspViolations = await startLive(page, './?dev');
   const s = await tautState(page);
@@ -98,7 +126,7 @@ test('starts the (fake) camera and runs hand tracking on it', async ({ page, bas
   expect(cspViolations.filter((v) => !v.includes('odml.pa.googleapis.com'))).toEqual([]);
 });
 
-test('?detect=main runs hand tracking on the main thread instead', async ({ page }) => {
+test('?detect=main runs hand tracking on the main thread instead', { tag: '@tracker' }, async ({ page }) => {
   await startLive(page, './?dev&detect=main');
   expect((await tautState(page)).thread).toBe('main');
   await expect(page.locator('#debug-readout')).toContainText(/(GPU|CPU) main$/);
@@ -115,7 +143,7 @@ test('the D key shows and hides the debug readout on the live build, without ?de
   await expect(readout).toBeHidden();
 });
 
-test('?dev=1 shows the readout, and it fills in fps, detect time, GPU/CPU and worker/main', async ({ page }) => {
+test('?dev=1 shows the readout, and it fills in fps, detect time, GPU/CPU and worker/main', { tag: '@tracker' }, async ({ page }) => {
   await startLive(page, './?dev=1');
   await expect(page.locator('#debug-readout')).toBeVisible();
   await expect(page.locator('#debug-readout')).toContainText(
@@ -123,7 +151,7 @@ test('?dev=1 shows the readout, and it fills in fps, detect time, GPU/CPU and wo
   );
 });
 
-test('the lower confidence thresholds do not invent hands: the fake camera shows none', async ({ page }) => {
+test('the lower confidence thresholds do not invent hands: the fake camera shows none', { tag: '@tracker' }, async ({ page }) => {
   // Chromium's fake camera shows a moving test pattern with no hands in it.
   await startLive(page, './?dev');
   const seen: number[] = [];
@@ -135,7 +163,7 @@ test('the lower confidence thresholds do not invent hands: the fake camera shows
   await expect(page.locator('#distance-hint')).toBeHidden();
 });
 
-test('?dev=1 has One Euro sliders that change the filter live, and frames reach the worker without errors', async ({ page }) => {
+test('?dev=1 has One Euro sliders that change the filter live, and frames reach the worker without errors', { tag: '@tracker' }, async ({ page }) => {
   const warnings: string[] = [];
   page.on('console', (msg) => {
     if (msg.type() === 'warning' || msg.type() === 'error') warnings.push(msg.text());

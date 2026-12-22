@@ -17,7 +17,7 @@ async function live(page: Page): Promise<void> {
   await expect.poll(async () => (await state(page)).mode, { timeout: 60_000 }).toBe('live');
 }
 
-test('Calibrate pinch shows the prompts and Cancel ends it without saving', async ({ page }) => {
+test('Calibrate pinch shows the prompts and Cancel ends it without saving', { tag: '@tracker' }, async ({ page }) => {
   await live(page);
   await expect(page.getByRole('button', { name: 'Reset calibration' })).toBeDisabled();
   await page.getByRole('button', { name: 'Calibrate pinch' }).click();
@@ -33,14 +33,14 @@ test('Calibrate pinch shows the prompts and Cancel ends it without saving', asyn
   expect(s.calibration).toBeNull();
 });
 
-test('a calibration with no hand in view saves nothing and says so', async ({ page }) => {
+test('a calibration with no hand in view saves nothing and says so', { tag: '@tracker' }, async ({ page }) => {
   await live(page);
   await page.getByRole('button', { name: 'Calibrate pinch' }).click();
   await expect(page.getByText('I could not see your hand well enough')).toBeVisible({ timeout: 15_000 });
   expect((await state(page)).calibration).toBeNull();
 });
 
-test('a stored calibration is loaded, and Reset calibration removes it', async ({ page }) => {
+test('a stored calibration is loaded, and Reset calibration removes it', { tag: '@tracker' }, async ({ page }) => {
   await page.addInitScript(() => {
     if (!sessionStorage.getItem('seeded')) {
       localStorage.setItem('taut.pinchCalibration.v1', JSON.stringify({ version: 1, shift: { index: -0.1, middle: 0, ring: 0, pinky: 0 }, at: 1 }));
@@ -55,7 +55,7 @@ test('a stored calibration is loaded, and Reset calibration removes it', async (
   await expect(page.getByRole('button', { name: 'Reset calibration' })).toBeDisabled();
 });
 
-test('blocked storage: the app still starts and calibration still runs', async ({ page }) => {
+test('blocked storage: the app still starts and calibration still runs', { tag: '@tracker' }, async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
   });
@@ -66,7 +66,7 @@ test('blocked storage: the app still starts and calibration still runs', async (
   expect((await state(page)).calibration).toBeNull();
 });
 
-test('side-on near misses: "Turn your palm a little towards the camera" shows after 2 missed pinches', async ({ page }) => {
+test('side-on near misses: "Turn your palm a little towards the camera" shows after 2 missed pinches', { tag: '@tracker' }, async ({ page }) => {
   // A side-on hand twice closes its thumb almost onto the index finger (8 mm short); the score rises
   // (to about 0.39 with the recognition-audit model, between the attempt level 0.3 and `on` 0.4) but no pinch starts.
   const aspect = 4 / 3; // the synthetic recording's 640×480 camera

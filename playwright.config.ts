@@ -27,7 +27,10 @@ export default defineConfig({
     },
     {
       // Firefox's built-in fake camera (a test pattern) with the permission prompt off.
+      // Tests tagged @tracker need hand tracking, which needs WebGL. GitHub's machine gives Firefox none
+      // (scripts/ci/firefox-webgl.mjs checks and sets TAUT_FIREFOX_NO_WEBGL), so there only those are left out.
       name: 'firefox',
+      ...(process.env.TAUT_FIREFOX_NO_WEBGL === '1' ? { grepInvert: /@tracker/ } : {}),
       use: {
         ...devices['Desktop Firefox'],
         launchOptions: {
@@ -40,7 +43,7 @@ export default defineConfig({
       // plus the page load and sound checks.
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
-      grep: /home page loads|replays a landmark recording|sound: every instrument|replay: both hands pinch|six strings vibrating|instrument picker: tap a chip|several people|session logged in the browser replays/,
+      grep: /home page loads|no WebGL|replays a landmark recording|sound: every instrument|replay: both hands pinch|six strings vibrating|instrument picker: tap a chip|several people|session logged in the browser replays/,
     },
   ],
   webServer: {

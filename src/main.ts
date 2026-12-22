@@ -25,7 +25,7 @@ import type { StringEvent, TautString } from './model/strings';
 import { Vibration, tauFromT60, visibleFrequency } from './model/vibration';
 import { DistanceHint } from './tracking/distanceHint';
 import { FAR_HINT, FarHint } from './tracking/farHint';
-import { checkSupport } from './tracking/support';
+import { checkSupport, checkTracking } from './tracking/support';
 import { SlowHint } from './tracking/slowHint';
 import { handSize, type ZoomRect } from './tracking/zoom';
 import { CameraFpsHint } from './tracking/cameraFpsHint';
@@ -162,6 +162,8 @@ const state = {
   source: null as SourceInfo | null,
   camera: null as CameraSession | null,
   tracker: null as Tracker | null,
+  /** Why hand tracking could not load, once it has failed (shown on the start card). */
+  trackerError: null as string | null,
   replayer: null as Replayer | null,
   replayFrameIndex: -1,
   /** Capture time of the newest live result not drawn yet (for the capture → drawn latency), or null. */
@@ -240,15 +242,19 @@ function ensureAudio(): void {
 // ---------- preload: model and warm-up while the start screen shows ----------
 
 const pageStart = performance.now();
-const trackerReady: Promise<Tracker> = import('./tracking/handLandmarker')
-  .then((m) => m.createTracker())
-  .then((t) => {
-    state.tracker = t;
-    state.timing.pageToTrackerReady = performance.now() - pageStart;
-    return t;
-  });
-trackerReady.catch(() => {
-  /* reported when Start is pressed */
+// No WebGL (or no wasm SIMD): MediaPipe cannot run, so the model is not loaded and the start card says why at once.
+const trackingSupport = checkTracking();
+const trackerReady: Promise<Tracker> = (trackingSupport.ok ? import('./tracking/handLandmarker').then((m) => m.createTracker()) : Promise.reject(new Error(trackingSupport.message))).then((t) => {
+  state.tracker = t;
+  state.timing.pageToTrackerReady = performance.now() - pageStart;
+  return t;
+});
+trackerReady.catch((err: unknown) => {
+  // Shown at once, not only when Start is pressed, so nobody waits for hand tracking that will never come.
+  state.trackerError = trackingSupport.ok ? `Hand tracking could not load (${err instanceof Error ? err.message : String(err)}). Please reload the page.` : (trackingSupport.message ?? 'This browser cannot run hand tracking.');
+  if (state.mode !== 'idle') return; // Start's own error handling reports it
+  startError.hidden = false;
+  startError.textContent = state.trackerError;
 });
 
 // ---------- each detection result ----------
@@ -1147,7 +1153,7 @@ async function startLive(): Promise<void> {
     startButton.textContent = 'Try again';
     startError.hidden = false;
     startError.textContent =
-      err instanceof CameraError ? err.message : `Hand tracking could not load (${err instanceof Error ? err.message : String(err)}).`;
+      err instanceof CameraError ? err.message : (state.trackerError ?? `Hand tracking could not load (${err instanceof Error ? err.message : String(err)}).`);
     return;
   }
   enterLive();
@@ -1515,6 +1521,7 @@ if (devMode) {
         trackerLoadMs: state.tracker?.loadMs ?? null,
         trackerWarmupMs: state.tracker?.warmupMs ?? null,
         trackerReady: state.tracker !== null,
+        trackerError: state.trackerError,
         timing: state.timing,
         replayFrameIndex: state.replayFrameIndex,
         audio: audio ? { state: audio.ctx.state, silentSwitchFix: audio.silentSwitchFix } : null,

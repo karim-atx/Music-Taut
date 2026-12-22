@@ -27,7 +27,7 @@ async function replay(page: Page, name: string, json: string): Promise<void> {
   await expect(page.locator('#dev-status')).toContainText(`Replaying ${name}`);
 }
 
-test('pointing: the pick dot shows on the fingertip and no pinch is made (flick-fast.json)', async ({ page }) => {
+test('pointing: the pick dot shows on the fingertip and no pinch is made (flick-fast.json)', { tag: '@tracker' }, async ({ page }) => {
   await replay(page, 'flick-fast.json', fixtureText('recordings/flick-fast'));
   await expect.poll(async () => (await state(page)).pinchFeedback.pickDotsSeen, { timeout: 8000 }).toBeGreaterThan(5);
   // Play a while longer: still no pinch at all.
@@ -36,7 +36,7 @@ test('pointing: the pick dot shows on the fingertip and no pinch is made (flick-
   expect(s.pinches.every((p) => p.serial === 0)).toBe(true);
 });
 
-test('too far away: "Come a bit closer" shows when a body is seen without hands; the readout shows hand sizes', async ({ page }) => {
+test('too far away: "Come a bit closer" shows when a body is seen without hands; the readout shows hand sizes', { tag: '@tracker' }, async ({ page }) => {
   const body = { wrists: [{ x: 0.45, y: 0.6 }, { x: 0.55, y: 0.6 }], centre: { x: 0.5, y: 0.45 }, box: { x0: 0.42, y0: 0.35, x1: 0.58, y1: 0.9 }, shoulderWidth: 0.07 };
   const frames: LandmarkFrame[] = [];
   // 1 s with one hand (its size shows in the readout), then 4 s of a far-away body and no hands.
@@ -48,7 +48,7 @@ test('too far away: "Come a bit closer" shows when a body is seen without hands;
   expect((await state(page)).farHint).toBe(true);
 });
 
-test('live, one person: the tracker follows 2 hands (so it can skip its palm detector)', async ({ page }) => {
+test('live, one person: the tracker follows 2 hands (so it can skip its palm detector)', { tag: '@tracker' }, async ({ page }) => {
   await page.goto('./?dev=1');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 60_000 }).toBe('live');
@@ -57,7 +57,7 @@ test('live, one person: the tracker follows 2 hands (so it can skip its palm det
   expect((await state(page)).maxHands).toBe(2);
 });
 
-test('far-hands zoom path runs in the worker without errors (?zoom=1 forces a centre crop)', async ({ page }) => {
+test('far-hands zoom path runs in the worker without errors (?zoom=1 forces a centre crop)', { tag: '@tracker' }, async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -74,7 +74,7 @@ test('far-hands zoom path runs in the worker without errors (?zoom=1 forces a ce
   expect(errors).toEqual([]);
 });
 
-test('switching the tracker to 6 hands and back while live keeps detection running', async ({ page }) => {
+test('switching the tracker to 6 hands and back while live keeps detection running', { tag: '@tracker' }, async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (m) => {
     if (/could not change|hand detection failed/i.test(m.text())) errors.push(m.text());

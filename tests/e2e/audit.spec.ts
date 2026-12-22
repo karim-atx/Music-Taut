@@ -33,7 +33,7 @@ async function ready(page: Page): Promise<void> {
 const load = (page: Page, name: string, json: string) =>
   page.locator('#load-input').setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(json) });
 
-test('a session logged in the browser replays offline to exactly the same decisions; Wrong instrument is logged', async ({ page }) => {
+test('a session logged in the browser replays offline to exactly the same decisions; Wrong instrument is logged', { tag: '@tracker' }, async ({ page }) => {
   // Finger pairs ("Advanced: choose instrument by finger"), so index + pinky makes a sitar.
   await page.addInitScript(() => localStorage.setItem('taut.fingerMode', '1'));
   await ready(page);
@@ -63,7 +63,7 @@ test('a session logged in the browser replays offline to exactly the same decisi
   expect(parityReport(rec, mismatches)).toMatch(/^Parity OK/);
 });
 
-test('instrument picker: tap a chip and strings are that instrument; tapping a string tag changes it', async ({ page }) => {
+test('instrument picker: tap a chip and strings are that instrument; tapping a string tag changes it', { tag: '@tracker' }, async ({ page }) => {
   await ready(page);
   // The picker is the default (guitar chosen); the palette shows once playing (here a replay, which loops).
   await expect(page.locator('#choice-select')).toHaveValue('picker');
@@ -94,7 +94,7 @@ test('instrument picker: tap a chip and strings are that instrument; tapping a s
 });
 
 for (const [w, h] of [[390, 844], [844, 390], [1280, 720]] as const) {
-  test(`the palette does not cover the controls at ${w}×${h}`, async ({ page }) => {
+  test(`the palette does not cover the controls at ${w}×${h}`, { tag: '@tracker' }, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await ready(page);
     await load(page, 'string.json', JSON.stringify(recording(stringScenario())));
@@ -115,7 +115,7 @@ for (const [w, h] of [[390, 844], [844, 390], [1280, 720]] as const) {
   });
 }
 
-test('picker mode is the default: index pinches make the chosen instrument; "Advanced: choose instrument by finger" switches to finger pairs and is remembered', async ({ page }) => {
+test('picker mode is the default: index pinches make the chosen instrument; "Advanced: choose instrument by finger" switches to finger pairs and is remembered', { tag: '@tracker' }, async ({ page }) => {
   await ready(page);
   await load(page, 'string.json', JSON.stringify(recording(stringScenario(['index', 'index']))));
   await expect.poll(async () => (await state(page)).mode).toBe('replay');
@@ -145,7 +145,7 @@ test('picker mode is the default: index pinches make the chosen instrument; "Adv
   expect(await page.evaluate(() => localStorage.getItem('taut.fingerMode'))).toBeNull();
 });
 
-test('guided play: tasks wait with Retry and Skip, skip themselves at the time limit (fast), and the recording saves the tries', async ({ page }) => {
+test('guided play: tasks wait with Retry and Skip, skip themselves at the time limit (fast), and the recording saves the tries', { tag: '@tracker' }, async ({ page }) => {
   await page.goto('./?dev=1');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
@@ -186,7 +186,7 @@ test('guided play: tasks wait with Retry and Skip, skip themselves at the time l
   await expect(page.locator('#dev-status')).toContainText('Saved taut-guided-play-');
 });
 
-test('angles test: runs (fast), saves angle labels, loop timings and the camera info', async ({ page }) => {
+test('angles test: runs (fast), saves angle labels, loop timings and the camera info', { tag: '@tracker' }, async ({ page }) => {
   await page.goto('./?dev=1');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
@@ -205,7 +205,7 @@ test('angles test: runs (fast), saves angle labels, loop timings and the camera 
   await expect(page.locator('#debug-readout .loop-line')).toContainText(/draw \d+ fps · det [\d.]+\/s · lag/);
 });
 
-test('tracking configuration: ?config= and ?mech= pick it, the readout shows it; the debug view toggles draw without errors', async ({ page }) => {
+test('tracking configuration: ?config= and ?mech= pick it, the readout shows it; the debug view toggles draw without errors', { tag: '@tracker' }, async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('./?dev=1&config=baseline&mech=+refindCrops');

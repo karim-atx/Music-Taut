@@ -20,7 +20,7 @@ Taut is a browser app for laptops, desktops and phones. The webcam tracks both h
 - **Type:** Space Grotesk Bold (headings, buttons), Inter (body), JetBrains Mono (note readouts); all free.
 - **Illustrations** (`public/illustrations/`, WebP, under 100 KB each): `welcome-hero`; `step-pinch`, `step-stretch`, `step-flick` (step cards, help); `problem-camera-blocked`, `problem-too-dark`, `problem-show-hands`; `people-lineup` (help, about); `readme-banner` (README, social preview).
 
-**Camera-view and string tokens.** Dark: Night #07070B (background), Surface #111119, Line #24242F, Ink #F4F2EC, Muted #9C99AA, Core #FFF8E7 (white-hot string centre), Record #FF3B30. Light: Background #F6F5F1, Surface #FFFFFF, Line #DEDCD5, Ink #16161D, Muted #5F5C70, Record #E5281E; deeper strings, softer glow, no white core. Panels and buttons use the Memphis palette. The app follows the device's light/dark setting, with a sun/moon switch (Phase 3). The six instrument colours (instrument table) share one lightness and glow recipe, so none looks louder.
+**Camera-view and string tokens.** Dark: background deep indigo #15132B (behind the camera image), Surface #111119, Line #24242F, Ink #F4F2EC, Muted #9C99AA, Core #FFF8E7 (white-hot string centre), Record #FF3B30. Light: background Paper #FFF4E2, Surface #FFFFFF, Line #DEDCD5, Ink #16161D, Muted #5F5C70, Record #E5281E; deeper strings, softer glow, no white core. Panels and buttons use the Memphis palette. The app follows the device's light/dark setting, with a sun/moon switch (Phase 3). The six instrument colours (instrument table) share one lightness and glow recipe, so none looks louder.
 
 ## Site and hosting
 
@@ -283,17 +283,19 @@ Claude Code can't see a camera or hear sound; the app is checked through recordi
 1. **Vitest:** fixtures through the gesture engine and string model; every gesture or sound change comes with fixture or `OfflineAudioContext` tests. `tests/unit/pureLogic.test.ts` fails if `src/gestures` or `src/model` uses the DOM, camera, canvas or audio.
 2. **Audio:** offline-rendered notes within ±5 cents; six ringing chord strings never above −1 dBFS.
 3. **Playwright:** Chromium and Firefox with their fake cameras; WebKit (no fake camera) runs replay, page-load and sound tests only. Dev builds expose app state to tests. App tests open `/play/`; `landing.spec.ts` checks the landing page at ten screen sizes.
-4. **CI** on every pull request: unit tests, then Chromium and Firefox (blocks merging); WebKit in a separate, non-blocking job.
+4. **CI** on every pull request: unit tests, then Chromium and Firefox (blocks merging; aim under 12 minutes); WebKit in a separate, non-blocking job.
+5. **Firefox on GitHub's machine has no WebGL**, so hand tracking cannot start there (MediaPipe reads every image through WebGL, even on the CPU). A CI step (`scripts/ci/firefox-webgl.mjs`) checks and prints it; without WebGL, the Firefox tests tagged `@tracker` are left out and the others run (landing page, page load, the no-WebGL message, replays that need no tracker). **Not checked automatically in Firefox there:** live hand tracking on the fake camera (worker and main thread, 2 and 6 hands, far-hands zoom, One Euro sliders, confidence), and everything after the tracker is ready: strings and pinning, plucking render time, pinch rings, pointing, the instrument picker and string tags, finger-pair mode, live-vs-replay parity, guided play, the Pinch and Angles tests, calibration, the "Come closer" and side-on hints, several people, and the phone layouts. Chromium checks all of these on CI; Firefox runs them locally (`npx playwright test --project=firefox`) and wherever it has WebGL. Check Firefox by hand before a release.
 
-**Browser support** (`src/tracking/support.ts` checks at start and says what to do)
+**Browser support** (`src/tracking/support.ts`: hand tracking is checked as the page loads, the camera at Start; each says what to do)
 
 | browser | hand tracking | notes |
 |---|---|---|
 | Chrome / Edge, recent (desktop, Android) | GPU in a worker | the reference; CI |
-| Firefox, recent (desktop) | GPU in a worker | CI with fake camera; worker `close()` wrapped (MediaPipe issue 6433) |
+| Firefox, recent (desktop) | GPU in a worker | CI without hand tracking (no WebGL there, see above); worker `close()` wrapped (MediaPipe issue 6433) |
 | Safari 16.4+ (macOS, iOS, iPadOS) | GPU or CPU | WebKit replay tests in CI; camera needs a human check |
 | Safari before 16.4, or no WebAssembly SIMD (Chrome < 91, Firefox < 89) | no | "This browser is too old for hand tracking. Please update it" |
 | Firefox for Android | untested | expected like desktop Firefox |
+| WebGL off or unavailable (hardware acceleration off, blocked graphics driver) | no | "Hand tracking needs WebGL … turn on hardware acceleration … or try another browser", on the start card at once |
 | plain http (not localhost) | no | "Please open Taut with https://" (the camera needs a secure page) |
 | no camera API | no | "This browser does not let pages use the camera"; touch mode later |
 

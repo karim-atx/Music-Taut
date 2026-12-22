@@ -14,7 +14,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -28,6 +28,8 @@ jobs:
         run: npm test
       - name: Install Chromium and Firefox for Playwright
         run: npx playwright install --with-deps chromium firefox
+      - name: Does Firefox have WebGL here? (without it, its hand-tracking tests are left out)
+        run: node scripts/ci/firefox-webgl.mjs
       - name: End-to-end tests in Chromium and Firefox (builds the site first)
         run: npm run test:e2e -- --project=chromium --project=firefox
       - name: Upload Playwright report on failure
