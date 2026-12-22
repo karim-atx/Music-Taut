@@ -15,6 +15,17 @@ export interface TagStyle {
 }
 
 /** Draws a tag centred at (x, y) and returns its box. */
+/** A tag's size in canvas pixels, as drawTag draws it (for laying tags out first). */
+export function measureTag(ctx: CanvasRenderingContext2D, label: string, style: Pick<TagStyle, 'size' | 'mono'>, dpr: number): { w: number; h: number } {
+  const size = (style.size ?? 12) * dpr;
+  ctx.save();
+  ctx.font = style.mono ? `500 ${size}px "JetBrains Mono", ui-monospace, monospace` : `700 ${size}px "Space Grotesk", system-ui, sans-serif`;
+  const w = ctx.measureText(label).width + size * 1.2;
+  ctx.restore();
+  // + the 3 px offset shadow
+  return { w: w + 3 * dpr, h: size * 1.8 + 3 * dpr };
+}
+
 export function drawTag(
   ctx: CanvasRenderingContext2D,
   label: string,

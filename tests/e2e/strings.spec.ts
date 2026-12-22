@@ -107,7 +107,7 @@ for (const [w, h, name] of [
     // bypassCSP: lets the test add a style that forces normally-hidden pieces into view.
     test.use({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, bypassCSP: true });
 
-    test('UI pieces never overlap (logo, readout, hints, message, Looking…, controls, dev tools)', { tag: '@tracker' }, async ({ page }) => {
+    test('UI pieces never overlap (logo, readout, hints, slow-tracking message, Looking…, controls, palette, dev tools)', { tag: '@tracker' }, async ({ page }) => {
       await page.goto('./?dev=1');
       await page.getByRole('button', { name: 'Start camera' }).click();
       await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
@@ -115,7 +115,7 @@ for (const [w, h, name] of [
       await expect(page.locator('#looking')).toBeVisible();
       await page.evaluate(() => (window as unknown as { __taut: { toast(t: string): void } }).__taut.toast('Six strings is the limit — the oldest one faded away'));
       // Show the distance hint and the Switch player button too (the app hides them each frame when not needed).
-      await page.addStyleTag({ content: '#distance-hint[hidden], #toast[hidden], #camera-fps-hint[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
+      await page.addStyleTag({ content: '#distance-hint[hidden], #toast[hidden], #camera-fps-hint[hidden], #slow-hint[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
       await expect(page.locator('#distance-hint')).toBeVisible();
       await expect(page.locator('#switch-button')).toBeVisible();
       await expect(page.locator('#hud')).toBeVisible();
@@ -124,7 +124,9 @@ for (const [w, h, name] of [
       // The instrument palette is shown by default (picker mode).
       await expect(page.locator('#palette')).toBeVisible();
       // All three hints at once (the slow-camera one too): the worst case for the middle of a phone screen.
-      const ids = ['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette'];
+      // The slow-tracking message is the longest; the app never shows it with the slow-camera one, but both at once is
+      // the worst case.
+      const ids = ['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'slow-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette'];
       const boxes: { id: string; x: number; y: number; width: number; height: number }[] = [];
       for (const id of ids) {
         const el = page.locator(`#${id}, .${id}`).first();
@@ -132,7 +134,7 @@ for (const [w, h, name] of [
         const b = await el.boundingBox();
         if (b) boxes.push({ id, ...b });
       }
-      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette']));
+      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'slow-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette']));
       const overlaps: string[] = [];
       for (let i = 0; i < boxes.length; i++)
         for (let j = i + 1; j < boxes.length; j++) {

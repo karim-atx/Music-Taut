@@ -9,3 +9,4 @@ export * from './pinchRings';
 export * from './pinchBars';
 export * from './pickDots';
 export * from './bands';
+export * from './tagLayout';

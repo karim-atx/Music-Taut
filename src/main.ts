@@ -49,6 +49,9 @@ import {
   PULSE_MS,
   VideoLayer,
   bandHeights,
+  measureTag,
+  noteLabelBox,
+  placeTags,
   drawBands,
   drawHandOverlay,
   drawPickDots,
@@ -527,6 +530,7 @@ function draw(now: number): void {
   videoLayer.draw(ctx, state.mode === 'live' ? video : null, view, theme);
   drawBands(ctx, view, theme, dprNow());
   setBandVars(view);
+  placeHintsBetweenSides(now);
 
   // Strings.
   // Hands as drawn now: tracked hands predicted between detections (renderPredict.ts).
@@ -844,15 +848,18 @@ let tagDwell: { id: number; progress: number } | null = null;
 
 function drawStringTags(view: ViewTransform, dpr: number): void {
   stringTagBoxes = [];
-  for (const s of engine.board.strings) {
-    if (s.state !== 'pinned') continue;
-    const seg = screenSegment(s, view);
-    if (!seg) continue;
-    const mid = { x: (seg[0].x + seg[1].x) / 2, y: (seg[0].y + seg[1].y) / 2 };
+  const onScreen = engine.board.strings.map((s) => ({ s, seg: screenSegment(s, view) }));
+  // Every string's note name, so no tag covers one (tagLayout.ts).
+  const notes = onScreen.filter((x) => x.seg).map((x) => noteLabelBox(x.seg![0], x.seg![1], noteName(x.s.note), dpr));
+  const pinned = onScreen.filter((x): x is { s: TautString; seg: [Pt, Pt] } => x.s.state === 'pinned' && x.seg !== null);
+  const tags = pinned.map(({ s, seg }) => ({ a: seg[0], b: seg[1], ...measureTag(ctx, instrument(s.instrument).name, { size: 11 }, dpr) }));
+  const m = 6 * dpr;
+  const at = placeTags(tags, notes, { x0: m, y0: m, x1: canvas.width - m, y1: canvas.height - m }, dpr);
+  pinned.forEach(({ s }, i) => {
     const dwell = tagDwell?.id === s.id ? tagDwell.progress : 0;
-    const box = drawTag(ctx, instrument(s.instrument).name, mid.x, mid.y + 24 * dpr, { fill: theme.instrument[s.instrument], text: theme.memphisInk, shadow: dwell > 0 ? theme.memphisInk : theme.memphisPaper, size: 11 }, theme, dpr, 0.65 + 0.35 * Math.max(dwell, 0.0));
+    const box = drawTag(ctx, instrument(s.instrument).name, at[i]!.x, at[i]!.y, { fill: theme.instrument[s.instrument], text: theme.memphisInk, shadow: dwell > 0 ? theme.memphisInk : theme.memphisPaper, size: 11 }, theme, dpr, 0.65 + 0.35 * Math.max(dwell, 0.0));
     stringTagBoxes.push({ id: s.id, box });
-  }
+  });
 }
 
 /** The next instrument in the legend order (tapping or pointing at a string's tag cycles through them). */
@@ -973,6 +980,34 @@ function toCanvasPt(p: { x: number; y: number }, view: ViewTransform): Pt {
   return { x: view.offsetX + nx * view.drawWidth, y: view.offsetY + p.y * view.drawHeight };
 }
 
+let lastSidesPlaced = 0;
+let lastSides = '';
+/**
+ * Phones: the messages stay between the palette (left edge) and the controls (a column at the right edge, sideways),
+ * so a long one (the slow-tracking message) wraps instead of running under them. Sets --side-left and --side-right
+ * in CSS px, 4 times a second (app.css, .hints on small screens).
+ */
+function placeHintsBetweenSides(now: number): void {
+  if (now - lastSidesPlaced < 250) return;
+  lastSidesPlaced = now;
+  const vw = window.innerWidth;
+  // (offsetParent is always null for these fixed elements: a box with a size means shown.)
+  const shownBox = (e: HTMLElement) => {
+    const r = e.getBoundingClientRect();
+    return !e.hidden && r.width > 0 ? r : null;
+  };
+  const pal = shownBox(paletteEl);
+  const ctl = shownBox(hud);
+  const left = pal && pal.right < vw / 2 ? Math.ceil(pal.right) : 0;
+  // The controls count only when they are a column on the right (phones sideways), not a row at the bottom.
+  const right = ctl && ctl.left > vw / 2 && ctl.height > ctl.width ? Math.ceil(vw - ctl.left) : 0;
+  const key = `${left},${right}`;
+  if (key === lastSides) return;
+  lastSides = key;
+  document.documentElement.style.setProperty('--side-left', `${left}px`);
+  document.documentElement.style.setProperty('--side-right', `${right}px`);
+}
+
 let lastDebugUpdate = 0;
 /**
  * Keeps the hints below the debug readout, however many lines it wraps to (fonts differ between browsers): its
@@ -1004,8 +1039,9 @@ function placeLookingBelowHints(now: number): void {
   // The lowest the message may reach: above the controls and the palette, where they are beside it.
   const me = lookingEl.getBoundingClientRect();
   const below = [hud, paletteEl]
-    .filter((e) => !e.hidden && e.offsetParent !== null)
+    .filter((e) => !e.hidden)
     .map((e) => e.getBoundingClientRect())
+    .filter((r) => r.width > 0)
     .filter((r) => r.right > me.left && r.left < me.right && r.top > guideBottom);
   const floor = Math.min(...below.map((r) => r.top), window.innerHeight) - 8;
   let centre = guideBottom + 12 + half;

@@ -735,7 +735,10 @@ button[aria-pressed='true'] {
   .palette [data-instrument='oud'] { --chip: #6B47DC; }
   .palette [data-instrument='bass'] { --chip: #00A36A; }
   .palette [data-instrument='sitar'] { --chip: #E0561A; }
-  .palette button[aria-pressed='true'] { color: #FFFFFF; }
+  /* Selected chip text: at least 4.5:1 on each light string colour (indigo 4.76–6.54, white 4.58–5.90). */
+  .palette button[aria-pressed='true'] { color: var(--memphis-indigo); }
+  .palette [data-instrument='violin'][aria-pressed='true'],
+  .palette [data-instrument='oud'][aria-pressed='true'] { color: #FFFFFF; }
 }
 
 /* "Advanced: choose instrument by finger": a two-line toggle, so the controls stay one row on phones. */
@@ -1014,4 +1017,18 @@ button[aria-pressed='true'] {
   opacity: 0;
   pointer-events: none;
   overflow: hidden;
+}
+
+/*
+ * Phones: the messages stay between the palette on the left and the controls when they are a column on the right
+ * (--side-left, --side-right: set by main.ts), so a long message wraps instead of running under them.
+ */
+@media (max-width: 640px), (max-height: 500px) {
+  .hints {
+    left: calc(var(--side-left, 0px) + 12px);
+    right: calc(var(--side-right, 0px) + 12px);
+    transform: none;
+    width: auto;
+    max-width: none;
+  }
 }
