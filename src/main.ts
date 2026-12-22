@@ -384,7 +384,11 @@ function handleOutput(out: Pick<EngineOutput, 'strings' | 'plucks' | 'player'>, 
       audio?.stop(120);
       for (const v of vibrations.values()) v.stop();
       showToast('New player — strings cleared');
-    } else if (e.type === 'released') showToast('Player left — the next person to pinch plays');
+    } else if (e.type === 'released') {
+      // Nobody is left to stop a drone.
+      audio?.stop(600);
+      showToast('Player left — the next person to pinch plays');
+    }
   }
   // The question was settled without an answer (the app switched by itself, or the person left): close it.
   if (!confirmEl.hidden && !engine.player.confirming) hideConfirm();
@@ -393,6 +397,8 @@ function handleOutput(out: Pick<EngineOutput, 'strings' | 'plucks' | 'player'>, 
 
 function handleStringEvents(events: readonly StringEvent[], nowMs: number): void {
   for (const e of events) {
+    // Changed under a drone: the old sound ends; the next flick plays the new one.
+    if (e.type === 'style' || e.type === 'instrument') audio?.stop(150, e.string.id);
     if (e.type === 'note') {
       // A soft tick at each new note, like frets.
       audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TICK.strength, position: 0.5, direction: 1, pan: 0, kind: 'tick' });
@@ -431,6 +437,8 @@ function vibrationFor(s: TautString): Vibration {
 }
 
 function resetHands(): void {
+  // The strings go without an event each: nothing they were sounding (a drone) may stay.
+  audio?.stop(150);
   state.hands = [];
   state.play = null;
   pipeline.reset();

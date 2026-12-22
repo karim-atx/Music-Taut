@@ -5,6 +5,7 @@
  */
 import { INSTRUMENTS, type InstrumentId } from '../model/instruments';
 import { midiToHz, noteWindow } from '../model/pitch';
+import { STYLES, type StyleId } from '../model/styles';
 import { centsOff, measureFrequency, peak } from './analysis';
 import { createStringNode } from './engine';
 import type { NoteMessage } from './protocol';
@@ -26,7 +27,7 @@ export interface PitchResult {
   cents: number;
 }
 
-export async function audioSelfTest(): Promise<{ pitches: PitchResult[]; polyphony: { voices: number; peak: number; peakDb: number } }> {
+export async function audioSelfTest(): Promise<{ pitches: PitchResult[]; polyphony: { voices: number; peak: number; peakDb: number }; styles: { style: StyleId; peak: number; endPeak: number }[] }> {
   const pitches: PitchResult[] = [];
   for (const inst of INSTRUMENTS) {
     const w = noteWindow(inst.id);
@@ -47,5 +48,12 @@ export async function audioSelfTest(): Promise<{ pitches: PitchResult[]; polypho
   }
   const buf = await render(many, 1.5);
   const p = peak(buf.getChannelData(0), buf.getChannelData(1));
-  return { pitches, polyphony: { voices: many.length, peak: p, peakDb: 20 * Math.log10(p) } };
+  // Every playing style through the worklet: it sounds, and only the drone is still loud after 3.5 s.
+  const styles = [];
+  for (const { id } of STYLES) {
+    const b = await render([{ type: 'pluck', instrument: 'violin', freq: midiToHz(69), midi: 69, strength: 0.7, position: 0.3, direction: 1, pan: 0, stringId: 1, style: id }], 4);
+    const [l, r] = [b.getChannelData(0), b.getChannelData(1)];
+    styles.push({ style: id, peak: peak(l, r), endPeak: peak(l.subarray(SR * 3.5), r.subarray(SR * 3.5)) });
+  }
+  return { pitches, styles, polyphony: { voices: many.length, peak: p, peakDb: 20 * Math.log10(p) } };
 }

@@ -74,12 +74,18 @@ test('replay: both hands pinch → a string appears, the skeleton takes its colo
 test('sound: every instrument is in tune (within 5 cents) and 40 notes at once stay under −1 dBFS (OfflineAudioContext)', async ({ page }) => {
   await page.goto('./?dev');
   const r = await page.evaluate(() =>
-    (window as unknown as { __taut: { audioSelfTest(): Promise<{ pitches: { instrument: string; midi: number; cents: number }[]; polyphony: { peakDb: number; peak: number } }> } }).__taut.audioSelfTest(),
+    (window as unknown as { __taut: { audioSelfTest(): Promise<{ pitches: { instrument: string; midi: number; cents: number }[]; polyphony: { peakDb: number; peak: number }; styles: { style: string; peak: number; endPeak: number }[] }> } }).__taut.audioSelfTest(),
   );
   expect(r.pitches).toHaveLength(12);
   for (const p of r.pitches) expect(Math.abs(p.cents), `${p.instrument} ${p.midi}: ${p.cents} cents`).toBeLessThan(5);
   expect(r.polyphony.peakDb).toBeLessThanOrEqual(-1 + 1e-3);
   expect(r.polyphony.peak).toBeGreaterThan(0.3);
+  expect(r.styles).toHaveLength(7);
+  for (const s of r.styles) {
+    expect(s.peak, s.style).toBeGreaterThan(0.02);
+    if (s.style === 'drone') expect(s.endPeak, s.style).toBeGreaterThan(0.01);
+    else expect(s.endPeak, s.style).toBeLessThan(0.01);
+  }
   console.log('audio self-test', JSON.stringify(r));
 });
 
