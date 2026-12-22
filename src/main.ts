@@ -375,7 +375,7 @@ function handleOutput(out: Pick<EngineOutput, 'strings' | 'plucks' | 'player'>, 
   handleStringEvents(out.strings, nowMs);
   for (const p of out.plucks) {
     const s = p.string;
-    audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan: p.pan, stringId: s.id });
+    audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan: p.pan, stringId: s.id, style: s.style, midi: s.note });
     vibrationFor(s).excite(nowMs, p.strength, p.position);
   }
   for (const e of out.player) {

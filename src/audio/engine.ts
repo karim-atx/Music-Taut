@@ -59,6 +59,18 @@ export class AudioEngine {
     return this.ctx.state === 'running' && this.node !== null;
   }
 
+  private tapNode: MediaStreamAudioDestinationNode | null = null;
+
+  /** Everything the player hears as a stream, for recording. Null until the sound is ready. */
+  recordingStream(): MediaStream | null {
+    if (!this.node) return null;
+    if (!this.tapNode) {
+      this.tapNode = this.ctx.createMediaStreamDestination();
+      this.node.connect(this.tapNode);
+    }
+    return this.tapNode.stream;
+  }
+
   play(note: Omit<NoteMessage, 'type'>): void {
     this.send({ type: 'pluck', ...note });
   }

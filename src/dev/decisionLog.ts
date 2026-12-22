@@ -21,6 +21,7 @@
  * (the same code the app runs live) and `compareDecisions` checks that every
  * decision matches. Any mismatch is a bug: live and replay must agree.
  */
+import type { StyleId } from '../model/styles';
 import { FINGERS, type Finger, type InstrumentId } from '../model/instruments';
 import type { EngineOutput } from '../gestures/engine';
 import { PlayPipeline, type PlayAction } from '../gestures/pipeline';
@@ -55,6 +56,7 @@ export type StringDecision =
   | { type: 'cancelled'; id: number }
   | { type: 'removed'; id: number; reason: string }
   | { type: 'instrument'; id: number; instrument: InstrumentId; from: InstrumentId }
+  | { type: 'style'; id: number; style: StyleId; from: StyleId }
   | { type: 'no-instrument'; fingers: [Finger, Finger] };
 
 export interface FrameDecision {
@@ -141,6 +143,8 @@ export function stringDecisions(events: EngineOutput['strings']): StringDecision
         return { type: 'removed', id: e.id, reason: e.reason };
       case 'instrument':
         return { type: 'instrument', id: e.string.id, instrument: e.string.instrument, from: e.from };
+      case 'style':
+        return { type: 'style', id: e.string.id, style: e.string.style, from: e.from };
       case 'no-instrument':
         return { type: 'no-instrument', fingers: [...e.fingers] };
     }

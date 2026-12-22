@@ -37,6 +37,7 @@
 import { GESTURES } from '../gestures/config';
 import { instrumentForPair, type Finger, type InstrumentId } from './instruments';
 import { PitchTracker } from './pitch';
+import { DEFAULT_STYLE, type StyleId } from './styles';
 import { dist, type Pt } from '../tracking/space';
 
 export interface StringHand {
@@ -70,6 +71,8 @@ export type StringState = 'live' | 'pinned' | 'removing';
 export interface TautString {
   id: number;
   instrument: InstrumentId;
+  /** Playing style (styles.ts): the one chosen on screen when it was made, or changed since. */
+  style: StyleId;
   /** The fingers that made it (hand A's, hand B's), as read when it was made. */
   fingers: [Finger, Finger];
   /** How the instrument was chosen: by the finger pair, the palette, or changed afterwards by the player. */
@@ -108,6 +111,7 @@ export type StringEvent =
   | { type: 'end'; string: TautString; end: 'a' | 'b'; what: 'pinned' }
   | { type: 'removed'; id: number; reason: 'limit' | 'clear' }
   | { type: 'instrument'; string: TautString; from: InstrumentId }
+  | { type: 'style'; string: TautString; from: StyleId }
   | { type: 'no-instrument'; fingers: [Finger, Finger] };
 
 export class StringBoard {
@@ -131,6 +135,26 @@ export class StringBoard {
 
   get picker(): InstrumentId | null {
     return this.picked;
+  }
+
+  /** The style chosen on screen: every new string gets it. */
+  private styleNow: StyleId = DEFAULT_STYLE;
+
+  setStyle(style: StyleId): void {
+    this.styleNow = style;
+  }
+
+  get style(): StyleId {
+    return this.styleNow;
+  }
+
+  /** Changes a string's style. Returns the event, or null if nothing changed. */
+  setStringStyle(id: number, style: StyleId): StringEvent | null {
+    const s = this.list.find((x) => x.id === id && x.state !== 'removing');
+    if (!s || s.style === style) return null;
+    const from = s.style;
+    s.style = style;
+    return { type: 'style', string: s, from };
   }
 
   /** Changes a string's instrument (fixing a misread). Returns the event, or null if there is no such string. */
@@ -197,6 +221,7 @@ export class StringBoard {
     const s: TautString = {
       id: this.nextId++,
       instrument: id,
+      style: this.styleNow,
       fingers: [ha.finger!, hb.finger!],
       chosenBy: this.picked ? 'picker' : 'fingers',
       a: { ...ha.point },
