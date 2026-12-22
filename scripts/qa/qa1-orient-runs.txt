@@ -1,0 +1,38 @@
+## pinch-test/laptop (1005 single-hand palm/back frames, 48 steps)
+  ok: 1005 (100.0%), size median 38%, handedness score median 0.974
+  silhouette: 0 (0.0%), size median NaN%, handedness score median NaN
+  mirrored: 0 (0.0%), size median NaN%, handedness score median NaN
+  other: 0 (0.0%), size median NaN%, handedness score median NaN
+  mirrored runs: 0, frames per run median NaN, max NaN; steps with a mirrored frame 0/48
+## pinch-test/laptop-2 (1191 single-hand palm/back frames, 64 steps)
+  ok: 638 (53.6%), size median 21%, handedness score median 0.955
+  silhouette: 287 (24.1%), size median 21%, handedness score median 0.782
+  mirrored: 243 (20.4%), size median 22%, handedness score median 0.980
+  other: 23 (1.9%), size median 21%, handedness score median 0.745
+  mirrored runs: 19, frames per run median 12, max 26; steps with a mirrored frame 17/64
+## angles/laptop (374 single-hand palm/back frames, 14 steps)
+  ok: 173 (46.3%), size median 21%, handedness score median 0.847
+  silhouette: 118 (31.6%), size median 21%, handedness score median 0.751
+  mirrored: 65 (17.4%), size median 22%, handedness score median 0.839
+  other: 18 (4.8%), size median 21%, handedness score median 0.568
+  mirrored runs: 18, frames per run median 2, max 12; steps with a mirrored frame 6/14
+## pinch-test/phone (516 single-hand palm/back frames, 27 steps)
+  ok: 516 (100.0%), size median 22%, handedness score median 0.978
+  silhouette: 0 (0.0%), size median NaN%, handedness score median NaN
+  mirrored: 0 (0.0%), size median NaN%, handedness score median NaN
+  other: 0 (0.0%), size median NaN%, handedness score median NaN
+  mirrored runs: 0, frames per run median NaN, max NaN; steps with a mirrored frame 0/27
+## pinch-test/phone-2 (504 single-hand palm/back frames, 30 steps)
+  ok: 489 (97.0%), size median 32%, handedness score median 0.979
+  silhouette: 0 (0.0%), size median NaN%, handedness score median NaN
+  mirrored: 12 (2.4%), size median 30%, handedness score median 0.992
+  other: 3 (0.6%), size median 30%, handedness score median 0.895
+  mirrored runs: 5, frames per run median 2, max 4; steps with a mirrored frame 2/30
+## angles/phone (326 single-hand palm/back frames, 14 steps)
+  ok: 153 (46.9%), size median 22%, handedness score median 0.921
+  silhouette: 10 (3.1%), size median 19%, handedness score median 0.724
+  mirrored: 163 (50.0%), size median 29%, handedness score median 0.934
+  other: 0 (0.0%), size median NaN%, handedness score median NaN
+  mirrored runs: 8, frames per run median 14, max 56; steps with a mirrored frame 8/14
+
+ok: label and geometry match the asked hand and face. silhouette: wrong left/right label, geometry is the other face of the labelled hand (same outline: handPose's smoothed label usually fixes it). mirrored: right label, but the skeleton shows the other face (thumb on the wrong side): handPose reads palm as back. other: anything else.

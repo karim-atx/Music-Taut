@@ -30,6 +30,8 @@ export interface OverlayHand {
   pinch?: string | null;
   /** Fingertips (landmark indices) taking part in a pinch: their rings are filled. */
   pinchTips?: readonly number[];
+  /** Debug view: text appended to the label, e.g. "refind · age 4". */
+  note?: string;
 }
 
 /** Hands sorted left to right on screen, so "Hand A" is the one on the left. */
@@ -139,7 +141,7 @@ export function drawHandOverlay(
 
     // Label, e.g. "HAND A · INDEX PINCH · 98%". Other people's hands get no letter.
     const name = item.other ? 'HAND' : `HAND ${String.fromCharCode(65 + letter++)}`;
-    const label = [name, item.pinch, `${Math.round(item.hand.handedness.score * 100)}%`].filter(Boolean).join(' · ');
+    const label = [name, item.pinch, `${Math.round(item.hand.handedness.score * 100)}%`, item.note].filter(Boolean).join(' · ');
     ctx.font = `500 ${11 * dpr}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
     ctx.textBaseline = 'bottom';
     ctx.textAlign = 'left';

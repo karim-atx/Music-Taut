@@ -12,7 +12,7 @@ import { recording, stringScenario } from '../helpers/synthetic';
 type Api = { __taut: { state(): Record<string, unknown> & { pinchFeedback: { ringsSeen: number; pulsesSeen: number }; pinches: { finger: string | null; orientation: string }[]; trackerReady: boolean; mode: string; pinchTestRunning: boolean }; pinchTestSpeed(s: number): void } };
 const state = (page: Page) => page.evaluate(() => (window as unknown as Api).__taut.state());
 
-test('during play: a ring fills as a pinch builds, then a pulse when it triggers', async ({ page }) => {
+test('during play: a ring fills as a pinch builds, then a pulse when it triggers', { tag: '@tracker' }, async ({ page }) => {
   await page.goto('./?dev');
   await expect.poll(async () => (await state(page)).trackerReady, { timeout: 30_000 }).toBe(true);
   await page.locator('#load-input').setInputFiles({ name: 'string.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(recording(stringScenario()))) });
@@ -25,11 +25,11 @@ test('during play: a ring fills as a pinch builds, then a pulse when it triggers
   await expect(page.locator('#pinch-bars')).toBeVisible();
 });
 
-test('pinch test: guided steps with a countdown, then a labelled recording that replays', async ({ page }) => {
+test('pinch test: guided steps with a countdown, then a labelled recording that replays', { tag: '@tracker' }, async ({ page }) => {
   await page.goto('./?dev=1');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
-  const button = page.getByRole('button', { name: 'Pinch test' });
+  const button = page.getByRole('button', { name: 'Pinch test', exact: true });
   await expect(button).toBeEnabled();
 
   // Run it 10× faster than real time (about 18 s).
@@ -39,7 +39,7 @@ test('pinch test: guided steps with a countdown, then a labelled recording that 
   const card = page.getByRole('region', { name: 'Pinch test' });
   await expect(card).toBeVisible();
   // At 10× each card lasts a fraction of a second: check the card's parts, not one particular step.
-  await expect(card).toContainText(new RegExp(`Step \\d+ of ${PINCH_TEST_STEPS.length}`));
+  await expect(card).toContainText(new RegExp(`[Ss]tep \\d+ of ${PINCH_TEST_STEPS.length}`));
   await expect(card.getByRole('heading')).toHaveText(/Pinch test|Pinch \w+ now and hold|Open hand|Release|hand|Move your hands/);
   await expect(card.locator('#pt-seconds')).toHaveText(/^\d+$/);
   // The dev panel and controls step aside while it runs.
@@ -67,11 +67,11 @@ test('pinch test: guided steps with a countdown, then a labelled recording that 
   expect((await state(page)).mode).toBe('replay');
 });
 
-test('pinch test: Stop ends it without saving', async ({ page }) => {
+test('pinch test: Stop ends it without saving', { tag: '@tracker' }, async ({ page }) => {
   await page.goto('./?dev=1');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
-  await page.getByRole('button', { name: 'Pinch test' }).click();
+  await page.getByRole('button', { name: 'Pinch test', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Pinch test' })).toBeVisible();
   await page.getByRole('button', { name: 'Stop test' }).click();
   await expect(page.getByRole('region', { name: 'Pinch test' })).toBeHidden();
@@ -85,13 +85,13 @@ for (const [w, h, name] of [
 ] as const) {
   test.describe(`pinch test card on a phone, ${name}`, () => {
     test.use({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-    test('fits on screen and does not cover the readout', async ({ page }) => {
+    test('fits on screen and does not cover the readout', { tag: '@tracker' }, async ({ page }) => {
       await page.goto('./?dev=1');
       await page.getByRole('button', { name: 'Start camera' }).click();
       await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
       // Open the folded dev panel and start the test.
       await page.locator('#dev-details > summary').click();
-      await page.getByRole('button', { name: 'Pinch test' }).click();
+      await page.getByRole('button', { name: 'Pinch test', exact: true }).click();
       const card = page.getByRole('region', { name: 'Pinch test' });
       await expect(card).toBeVisible();
       await page.waitForTimeout(300);

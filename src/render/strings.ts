@@ -3,6 +3,11 @@
  * layers following the same moving curve — bloom, glow, colour and a
  * white-hot core (no core in light mode). The bloom brightens with the
  * string's swing, so a pluck flares and fades with the sound.
+ *
+ * Round 3: an end whose hand let go (or was lost) while the string is live
+ * slips for the re-grab grace: its anchor blinks softly with a ring that
+ * empties until the end pins, so the player can pinch there again to keep
+ * stretching (with reduced motion the ring does not blink).
  */
 import type { Vibration } from '../model/vibration';
 import type { Pt } from '../tracking/space';
@@ -20,6 +25,9 @@ export interface DrawableString {
   vibration: Vibration | null;
   /** Being stretched: drawn a little lighter, no vibration. */
   live: boolean;
+  /** An end slipping (its hand let go): the share of the re-grab time left, 1 → 0. */
+  slipA?: number | null;
+  slipB?: number | null;
 }
 
 const SEGMENTS = 28;
@@ -43,6 +51,8 @@ export function drawStrings(
   dpr: number,
   now: number,
   reducedMotion: boolean,
+  /** Bloom and glow layers (off on the low capability tier: shadow blur is costly on phones). */
+  glow = true,
 ): void {
   const dark = theme.mode === 'dark';
   ctx.save();
@@ -65,21 +75,29 @@ export function drawStrings(
     const amp = s.vibration && !s.live ? s.vibration.amplitude(now) : 0;
     const base = s.alpha * (s.live ? 0.8 : 1);
 
-    // Bloom: wide haze; brighter while the string swings.
     ctx.strokeStyle = s.colour;
-    ctx.shadowColor = s.colour;
-    ctx.globalAlpha = base * (dark ? 0.16 + 0.45 * amp : 0.08 + 0.25 * amp);
-    ctx.lineWidth = 16 * dpr;
-    ctx.shadowBlur = (dark ? 11 : 7) * dpr;
-    path(ctx, pts);
-    ctx.stroke();
-    // Glow: tight halo.
-    ctx.globalAlpha = base * (dark ? 0.55 : 0.35);
-    ctx.lineWidth = 5 * dpr;
-    ctx.shadowBlur = (dark ? 2.6 : 1.6) * dpr;
-    path(ctx, pts);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+    if (glow) {
+      // Bloom: wide haze; brighter while the string swings.
+      ctx.shadowColor = s.colour;
+      ctx.globalAlpha = base * (dark ? 0.16 + 0.45 * amp : 0.08 + 0.25 * amp);
+      ctx.lineWidth = 16 * dpr;
+      ctx.shadowBlur = (dark ? 11 : 7) * dpr;
+      path(ctx, pts);
+      ctx.stroke();
+      // Glow: tight halo.
+      ctx.globalAlpha = base * (dark ? 0.55 : 0.35);
+      ctx.lineWidth = 5 * dpr;
+      ctx.shadowBlur = (dark ? 2.6 : 1.6) * dpr;
+      path(ctx, pts);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    } else {
+      // Low tier: one soft halo, no shadow blur.
+      ctx.globalAlpha = base * (dark ? 0.3 + 0.4 * amp : 0.2 + 0.2 * amp);
+      ctx.lineWidth = 7 * dpr;
+      path(ctx, pts);
+      ctx.stroke();
+    }
     // Colour.
     ctx.globalAlpha = base;
     ctx.lineWidth = 2.2 * dpr;
@@ -91,6 +109,22 @@ export function drawStrings(
       ctx.lineWidth = 0.9 * dpr;
       path(ctx, pts);
       ctx.stroke();
+    }
+    // Slipping ends: a soft blink and a ring that empties until the end pins.
+    for (const [p, left] of [[s.a, s.slipA], [s.b, s.slipB]] as const) {
+      if (left === null || left === undefined) continue;
+      const blink = reducedMotion ? 1 : 0.55 + 0.45 * Math.cos((now / 1000) * Math.PI * 2 * 2.5);
+      ctx.globalAlpha = base * blink;
+      ctx.strokeStyle = s.colour;
+      ctx.lineWidth = 3 * dpr;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 12 * dpr, -Math.PI / 2, -Math.PI / 2 + Math.max(0.02, left) * Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = base * 0.5 * blink;
+      ctx.fillStyle = s.colour;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 8 * dpr, 0, Math.PI * 2);
+      ctx.fill();
     }
     // Anchors: a glowing dot with a white centre.
     for (const p of [s.a, s.b]) {

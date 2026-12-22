@@ -28,6 +28,27 @@ export async function createPoseLandmarker(useModule: boolean): Promise<PoseLand
   }
 }
 
+/**
+ * One hand's area from the pose: the centre of its visible wrist, pinky,
+ * index and thumb points, pushed a little past the wrist towards the fingers
+ * (the pose's hand points sit at the knuckles), and a size from their spread
+ * or, when they bunch up, half the shoulder width. Height units for the size,
+ * as image coordinates for the centre. Null without a visible wrist.
+ */
+export function poseHand(lms: readonly { x: number; y: number; visibility?: number }[], ids: readonly number[], shoulders?: number): { x: number; y: number; size: number } | null {
+  const pts = ids.map((i) => lms[i]).filter((p): p is { x: number; y: number; visibility?: number } => !!p && (p.visibility ?? 1) >= VISIBLE);
+  const wrist = lms[ids[0]!];
+  if (!wrist || (wrist.visibility ?? 1) < VISIBLE || pts.length < 2) return null;
+  const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+  const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+  // Past the knuckles towards the fingertips: the hand's middle is beyond the pose's hand points.
+  const x = cx + (cx - wrist.x) * 0.6;
+  const y = cy + (cy - wrist.y) * 0.6;
+  const spread = Math.max(...pts.map((p) => Math.hypot(p.x - wrist.x, p.y - wrist.y)));
+  const size = Math.max(spread * 2.2, (shoulders ?? 0) * 0.5, 0.06);
+  return { x, y, size };
+}
+
 export function toPoseFrames(result: PoseLandmarkerResult): PoseFrame[] {
   return result.landmarks.map((lms) => {
     const vis = (i: number) => {
@@ -50,6 +71,7 @@ export function toPoseFrames(result: PoseLandmarkerResult): PoseFrame[] {
       },
     };
     if (ls && rs) frame.shoulderWidth = Math.abs(ls.x - rs.x);
+    frame.hands = [poseHand(lms, [15, 17, 19, 21], frame.shoulderWidth), poseHand(lms, [16, 18, 20, 22], frame.shoulderWidth)];
     return frame;
   });
 }

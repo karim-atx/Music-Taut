@@ -1,0 +1,12 @@
+## pinch-test/laptop: two-hand frames with the same left/right label on both hands: 89 of 1161 (7.7%)
+  palm/back steps read right (side readings excluded): handPose now 100.0% of 644; + no-flip-without-side guard 100.0% of 644; chirality lock 100.0% of 644
+## pinch-test/laptop-2: two-hand frames with the same left/right label on both hands: 209 of 372 (56.2%)
+  palm/back steps read right (side readings excluded): handPose now 56.9% of 745; + no-flip-without-side guard 57.0% of 745; chirality lock 60.1% of 745
+## angles/laptop: two-hand frames with the same left/right label on both hands: 23 of 51 (45.1%)
+  palm/back steps read right (side readings excluded): handPose now 59.7% of 211; + no-flip-without-side guard 65.9% of 211; chirality lock 81.5% of 211
+## pinch-test/phone: two-hand frames with the same left/right label on both hands: 21 of 2255 (0.9%)
+  palm/back steps read right (side readings excluded): handPose now 100.0% of 329; + no-flip-without-side guard 100.0% of 329; chirality lock 100.0% of 329
+## pinch-test/phone-2: two-hand frames with the same left/right label on both hands: 29 of 1922 (1.5%)
+  palm/back steps read right (side readings excluded): handPose now 99.1% of 324; + no-flip-without-side guard 99.1% of 324; chirality lock 99.1% of 324
+## angles/phone: two-hand frames with the same left/right label on both hands: 2 of 2 (100.0%)
+  palm/back steps read right (side readings excluded): handPose now 61.6% of 185; + no-flip-without-side guard 61.6% of 185; chirality lock 61.6% of 185

@@ -1,12 +1,11 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseRecording } from '../../src/dev/recordingFormat';
 import { HandPersistence } from '../../src/tracking/coasting';
-import { DistanceHint, edgeLandmarkCount, handAreaShare, isTooClose } from '../../src/tracking/distanceHint';
+import { DistanceHint, edgeLandmarkCount, handAreaShare, isTooClose, sideShare } from '../../src/tracking/distanceHint';
 import type { HandFrame } from '../../src/tracking/types';
+import { loadFixture } from '../helpers/fixtures';
 
 const load = (name: string) =>
-  parseRecording(JSON.parse(readFileSync(new URL(`../fixtures/recordings/${name}.json`, import.meta.url), 'utf8')));
+  loadFixture(`recordings/${name}`);
 
 const realHand: HandFrame = load('stretch').frames.find((f) => f.hands.length === 2)!.hands[0]!;
 
@@ -20,10 +19,10 @@ function closer(factor: number): HandFrame {
   };
 }
 
-/** The real hand moved so its fingertips stick out past the top edge. */
-function cutOffAtTop(): HandFrame {
-  const minY = Math.min(...realHand.landmarks.map((p) => p.y));
-  return { ...realHand, landmarks: realHand.landmarks.map((p) => ({ ...p, y: p.y - minY - 0.05 })) };
+/** A hand moved so its fingertips stick out past the top edge (`by`: how far past). */
+function cutOffAtTop(h: HandFrame = realHand, by = 0.05): HandFrame {
+  const minY = Math.min(...h.landmarks.map((p) => p.y));
+  return { ...h, landmarks: h.landmarks.map((p) => ({ ...p, y: p.y - minY - by })) };
 }
 
 describe('close-to-camera check', () => {
@@ -40,10 +39,27 @@ describe('close-to-camera check', () => {
     expect(isTooClose(big)).toBe(true);
   });
 
-  it('flags a hand cut off at the frame edge', () => {
-    const cut = cutOffAtTop();
-    expect(edgeLandmarkCount(cut)).toBeGreaterThanOrEqual(4);
-    expect(isTooClose(cut)).toBe(true);
+  it('flags a big hand cut off at the frame edge, but not a normal-size one (leaving the frame or resting at the edge)', () => {
+    const small = cutOffAtTop();
+    expect(edgeLandmarkCount(small)).toBeGreaterThanOrEqual(4);
+    expect(sideShare(small, 16 / 9)).toBeLessThan(0.35);
+    expect(isTooClose(small)).toBe(false);
+    const big = cutOffAtTop(closer(2.5));
+    expect(sideShare(big, 16 / 9)).toBeGreaterThan(0.35);
+    expect(isTooClose(big)).toBe(true);
+  });
+
+  it('QA round 2: a normal-size hand resting at the bottom of a phone image does not show "move back" (pinch-test/phone-2 under 2% of the time)', () => {
+    const rec = loadFixture('pinch-test/phone-2');
+    const aspect = rec.source.width / rec.source.height;
+    const hint = new DistanceHint();
+    let shownMs = 0;
+    for (let i = 0; i < rec.frames.length; i++) {
+      const f = rec.frames[i]!;
+      const dt = Math.min(200, (rec.frames[i + 1]?.t ?? f.t) - f.t);
+      if (hint.update(f.hands, f.t, [], aspect)) shownMs += dt;
+    }
+    expect(shownMs / rec.frames.at(-1)!.t).toBeLessThan(0.02);
   });
 
   it('shows the hint while the hand leaves the frame in hand-leaves.json, and never in the pinch recordings', () => {
@@ -113,14 +129,14 @@ describe('hint when a hand is lost while close', () => {
     expect(hint.update([], 1200)).toBe(false);
   });
 
-  it('shows the hint at once when a hand touching the edge is lost', () => {
-    const hint = new DistanceHint();
-    const minY = Math.min(...realHand.landmarks.map((p) => p.y));
+  it('shows the hint at once when a big hand touching the edge is lost; a normal-size one leaving at the edge does not', () => {
     // Just the tips of two fingers at the top edge: not enough for the existing rule.
-    const touching: HandFrame = { ...realHand, landmarks: realHand.landmarks.map((p) => ({ ...p, y: p.y - minY + 0.001 })) };
-    const atEdge = edgeLandmarkCount(touching);
-    expect(atEdge).toBeGreaterThanOrEqual(2);
-    expect(hint.update([], 0, [touching])).toBe(true);
+    const touching = (h: HandFrame) => cutOffAtTop(h, -0.001);
+    expect(edgeLandmarkCount(touching(realHand))).toBeGreaterThanOrEqual(2);
+    expect(new DistanceHint().update([], 0, [touching(realHand)])).toBe(false);
+    const big = touching(closer(2.5));
+    expect(edgeLandmarkCount(big)).toBeGreaterThanOrEqual(2);
+    expect(new DistanceHint().update([], 0, [big])).toBe(true);
   });
 
   it('does not show it when a small hand away from the edges is lost', () => {
@@ -128,8 +144,10 @@ describe('hint when a hand is lost while close', () => {
     expect(hint.update([], 0, [realHand])).toBe(false);
   });
 
-  it('shows it while a hand is both large and at the edge', () => {
-    const big = large();
+  it('shows it while a hand is both large (over 40% of the short side) and at the edge', () => {
+    // 45% of the image's short side: not too close on its own (the limit is 50%), too close at the edge.
+    const big = large(0.45 / sideShare(realHand, 16 / 9));
+    expect(sideShare(big, 16 / 9)).toBeCloseTo(0.45, 2);
     const minY = Math.min(...big.landmarks.map((p) => p.y));
     const atTop: HandFrame = { ...big, landmarks: big.landmarks.map((p) => ({ ...p, y: p.y - minY + 0.001 })) };
     expect(isTooClose(atTop)).toBe(true);
@@ -137,10 +155,11 @@ describe('hint when a hand is lost while close', () => {
   });
 
   it('triggers in close-up.json as the hand reaches the camera, and in hand-leaves.json', () => {
-    // close-up: the hand grows to 45% of the frame and touches the edge from frame 76.
+    // close-up: the hand's longer side passes 50% of the image's short side at frame 48 (Round 3, QA-1 F5; with the
+    // area rule it showed only from frame 76, when the hand touched the edge at 87%).
     const first = firstHintFrame('close-up');
-    expect(first).toBeGreaterThanOrEqual(76);
-    expect(first).toBeLessThan(90);
+    expect(first).toBeGreaterThanOrEqual(46);
+    expect(first).toBeLessThan(60);
     expect(firstHintFrame('hand-leaves')).toBeGreaterThan(0);
   });
 

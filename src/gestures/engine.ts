@@ -12,14 +12,14 @@
  * 4. Skeleton colours (model/handColour.ts).
  */
 import { HandColours, colourTargets, type ColourKey, type ColourMix, type ColourTarget } from '../model/handColour';
-import { FINGERS, type Finger } from '../model/instruments';
+import { FINGERS, type Finger, type InstrumentId } from '../model/instruments';
 import { MainPlayer, People, type HandObs, type Person, type PlayerEvent, type PoseObs } from '../model/players';
 import { StringBoard, type StringEvent, type StringHand, type TautString } from '../model/strings';
 import type { TrackedHand } from '../tracking/coasting';
 import { dist, toSpace, type Pt } from '../tracking/space';
 import { FINGERTIPS, LM, type HandFrame } from '../tracking/types';
 import type { PoseFrame } from '../tracking/workerProtocol';
-import { PinchTracker, TIP, isFist, pinchPoint, type PinchState } from './pinch';
+import { PinchTracker, TIP, isFist, pinchPoint, type PinchOptions, type PinchState } from './pinch';
 import type { PinchCalibration } from './calibration';
 import { PluckDetector, type Pluck, type PluckHand } from './pluck';
 
@@ -87,7 +87,27 @@ export class PlayEngine {
   readonly board = new StringBoard();
   readonly people = new People();
   readonly player = new MainPlayer();
-  private readonly pinches = new PinchTracker();
+  private readonly pinches: PinchTracker;
+
+  /** `pinch`: another classifier or settings (offline comparisons); default: the app's. */
+  constructor(pinch: PinchOptions = {}) {
+    this.pinches = new PinchTracker(pinch);
+  }
+
+  /**
+   * Instrument picker mode: every new string is this instrument, and the index
+   * starts by the distance rule (GESTURES.pinch.distance); null goes back to
+   * finger pairs, read by the classifier.
+   */
+  setPicker(instrument: InstrumentId | null): void {
+    this.board.setPicker(instrument);
+    this.pinches.setPicker(instrument !== null);
+  }
+
+  /** The picker-mode distance start's self-calibration (dev view, decision log). */
+  get selfCalibration() {
+    return this.pinches.selfCal.state;
+  }
 
   /** A personal pinch calibration (calibration.ts), or null for the trained levels. */
   setCalibration(c: PinchCalibration | null): void {
@@ -102,6 +122,11 @@ export class PlayEngine {
   /** Per-finger signals of one hand's pinch detector (dev view). */
   pinchSignals(handId: number) {
     return this.pinches.get(handId)?.signals ?? {};
+  }
+
+  /** The classifier's input features of one hand on its last tracked frame (decision log), or null. */
+  pinchFeatures(handId: number): Float64Array | null {
+    return this.pinches.get(handId)?.lastFeatures ?? null;
   }
 
   /** People on camera right now. */
@@ -135,9 +160,10 @@ export class PlayEngine {
 
     // 1. Pinches for every hand in view.
     const pinch = this.pinches.update(
-      input.hands.map((h) => ({ id: h.id, hand: h.hand, status: h.status })),
+      input.hands.map((h) => ({ id: h.id, hand: h.hand, contact: h.contact, status: h.status })),
       t,
       size.width / size.height,
+      !this.people.multiBody(t),
     );
 
     // 2. People and the main player.
@@ -175,6 +201,8 @@ export class PlayEngine {
     const mainId = this.player.confirming ? null : this.player.id;
     const isMain = (id: number) => mainId !== null && this.people.personOf(id) === mainId;
     const mainHands = input.hands.filter((h) => isMain(h.id));
+    // Only the main player's hands teach the self-calibration (from the next frame; QA round 2, gestures F9).
+    this.pinches.learnFrom = mainId === null ? null : new Set(mainHands.map((h) => h.id));
 
     // 3. Strings and plucks: the main player only.
     const stringHands: StringHand[] = mainHands.map((h) => {
@@ -186,6 +214,8 @@ export class PlayEngine {
         pinchSerial: p.serial,
         point: p.finger ? toSpace(pinchPoint(h.hand, p.finger), size) : toSpace(h.hand.landmarks[LM.WRIST]!, size),
         palm: palmLength(h.hand, size),
+        // A coasting hand's point is predicted, not seen: never a place to pin (QA round 2, gestures F14).
+        closed: p.closed && h.status === 'tracked',
       };
     });
     out.strings.push(...this.board.update(stringHands, t));
@@ -221,6 +251,7 @@ export class PlayEngine {
       // Before anyone is the main player, everyone's hands preview colours (anyone may pinch first).
       input.hands.map((h) => ({ id: h.id, finger: pinch.get(h.id)!.finger, main: mainId === null || isMain(h.id) })),
       live ? { instrument: live.instrument, handIds: [live.aHand, live.bHand].filter((x): x is number => x !== null) } : null,
+      this.board.picker,
     );
     this.colours.update(targets, t);
 
@@ -258,14 +289,14 @@ export class PlayEngine {
     return { player, strings };
   }
 
-  /** Clear all strings (the Clear all button). */
-  clear(t: number): StringEvent[] {
-    return this.board.clear(t);
+  /** Clear all strings (the Clear all button); `keepLive` leaves a string still being stretched. */
+  clear(t: number, keepLive = false): StringEvent[] {
+    return this.board.clear(t, keepLive);
   }
 
   /** Everything back to the start (new camera session or replay). */
   reset(): void {
-    this.board.clear(0);
+    this.board.reset();
     this.people.reset();
     this.player.reset();
     this.pinches.reset();
@@ -278,6 +309,9 @@ export class PlayEngine {
   private resetAll(t: number): StringEvent[] {
     const events = this.board.clear(t);
     this.pinches.reset();
+    // A new player: their own touching distance is learnt afresh.
+    this.pinches.selfCal.reset();
+    this.pinches.learnFrom = null;
     this.plucker.reset();
     this.board.resetHands();
     this.lastSerial.clear();

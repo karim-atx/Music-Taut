@@ -1,574 +1,329 @@
-# Taut — air string instrument: project plan
+# Taut: project plan
 
-Dec 17, 2026 · @Karim-atx
+How the app works now, what is still to be built, and the decisions behind both. History, round-by-round measurements and QA reviews are in [docs/history/](history/README.md). Values match the code (`src/gestures/config.ts` `GESTURES`, `src/tracking/config.ts` `TRACKING`, `src/tracking/profiles.ts`); if they disagree, the code is what runs and this file needs fixing.
 
 ## Concept and brand
 
-Taut is a browser app for laptops, desktops and phones. It uses your webcam to let you pull glowing strings out of thin air by pinching with both hands, then pluck them like a real instrument. Everything runs on your own device, and no video ever leaves the browser.
+Taut is a browser app for laptops, desktops and phones. The webcam tracks both hands: pinch with both hands to pull a glowing string out of thin air, then flick it to play it like a string instrument. Everything runs on your device; no video leaves the browser.
 
-**Core loop:** pinch with both hands → stretch a string between them → release to pin it → flick it to play. Which fingers you pinch with decide the instrument, and how many fingers decide the playing style. The string’s length decides the pitch, and how hard you flick decides the volume and tone.
+**Core loop:** pinch with both hands → stretch → let go to pin → flick to play. The instrument comes from the palette (default) or the fingers you pinch; the style from how many fingers (Phase 1b); the pitch from the length; volume and tone from the flick.
 
-**Name: Taut.** It is the physical word for a string under tension, and tension is what makes a string sing. It is short, easy to remember, and works as a verb-like call to action (“Pull it taut”).
+- **Name:** Taut, a string under tension. **Tagline:** *Pull music out of thin air.*
+- **Logo:** a beamed note (♫) on a cream tile with a thick ink border; two corporate-Memphis hands (lilac, peach) each pinch a note head, pulling the beam, a glowing gold string, taut. Confetti in the corners (not on the favicon). Wordmark: lowercase monoline "taut", one glowing string forming both t crossbars and resting on the a and u like a string over a bridge. Files in `public/`: `logo.svg`, `favicon.svg`, `icon.svg`, `wordmark.svg` (dark backgrounds), `wordmark-light.svg` (light).
+- **Look:** a calm, dimmed and desaturated camera view framed by playful Memphis controls, so the neon strings and fingertips carry the colour.
 
-- Tagline: *Pull music out of thin air.*
-- Repository: [github.com/karim-atx/Music-Taut](https://github.com/karim-atx/Music-Taut), published at karim-atx.github.io/Music-Taut.
+**Art direction: Memphis and corporate Memphis** (everything except strings and the tracking overlay):
+- **Colour:** Cobalt #3D5AFE, Coral #FF6B5B, Sun #FFC93C, Mint #22C3A6, Lilac #9B7BFF, Pink #FF8FB8 on Paper #FFF4E2 (light) or deep indigo #15132B (dark), Ink #1D1B3A outlines.
+- **Shapes:** 2–3 px ink outlines, rounded corners, a hard offset shadow in an accent colour; a selected instrument chip fills with its colour.
+- **Confetti** (squiggles, zigzags, triangles, rings, half circles, dot grids, plus signs) only at the edges of the camera view.
+- **People:** flat figures, small heads, long limbs, non-realistic skin (lilac, peach, brown), usually stretching a glowing string.
+- **Type:** Space Grotesk Bold (headings, buttons), Inter (body), JetBrains Mono (note readouts); all free.
+- **Illustrations** (`public/illustrations/`, WebP, under 100 KB each): `welcome-hero`; `step-pinch`, `step-stretch`, `step-flick` (step cards, help); `problem-camera-blocked`, `problem-too-dark`, `problem-show-hands`; `people-lineup` (help, about); `readme-banner` (README, social preview).
 
-**Logo:** the mark is a beamed note (♫) on a cream tile with a thick ink border. Two illustrated corporate-Memphis hands (traced to vector from the commissioned hand illustration; one lilac, one recoloured peach) each pinch a note head from the outside, pulling the beam, drawn as a glowing gold string, taut. Memphis confetti fills the corners; the small version (favicon) drops it. The wordmark is “taut” in lowercase monoline letters, where one glowing string forms the crossbars of both t’s and rests on top of the a and u, like a string over a bridge.
+**Camera-view and string tokens.** Dark: background deep indigo #15132B (behind the camera image), Surface #111119, Line #24242F, Ink #F4F2EC, Muted #9C99AA, Core #FFF8E7 (white-hot string centre), Record #FF3B30. Light: background Paper #FFF4E2, Surface #FFFFFF, Line #DEDCD5, Ink #16161D, Muted #5F5C70, Record #E5281E; deeper strings, softer glow, no white core. Panels and buttons use the Memphis palette. The app follows the device's light/dark setting, with a sun/moon switch (Phase 3). The six instrument colours (instrument table) share one lightness and glow recipe, so none looks louder.
 
-**Look:** a calm camera view framed by playful Memphis controls. The camera feed is dimmed and desaturated, so the neon strings and your fingertips carry all the colour.
+## Site and hosting
 
-**Art direction: Memphis and corporate Memphis.** Everything except the strings and the hand-tracking overlay follows this style:
-
-- **Colour:** flat bold accents (Cobalt #3D5AFE, Coral #FF6B5B, Sun #FFC93C, Mint #22C3A6, Lilac #9B7BFF, Pink #FF8FB8) on Paper #FFF4E2 (light mode) or deep indigo #15132B (dark mode), with Ink #1D1B3A outlines.
-- **Shapes:** buttons and panels have 2–3 px ink outlines, rounded corners and a hard offset shadow in an accent colour; the selected instrument chip fills with its colour.
-- **Confetti:** squiggles, zigzags, triangles, rings, half circles, dot grids and plus signs, kept to the edges of the camera view so they never cover the playing area.
-- **People:** flat corporate-Memphis figures with small heads, long limbs and non-realistic skin colours (lilac, peach, brown) appear on the welcome screen, the help screens and the README, usually stretching a glowing string.
-- **Type:** Space Grotesk Bold for headings and buttons, Inter for body text, JetBrains Mono for note readouts.
-- **Welcome screen:** a large illustration of a person stretching a string, the three steps (Pinch, Stretch, Flick) as outlined cards, and a coral “Start playing” button.
-
-**Illustrations** (in `public/illustrations/`, WebP, each under 100 KB):
-
-| File | Used on |
-| --- | --- |
-| welcome-hero.webp | Welcome screen, left side |
-| step-pinch.webp, step-stretch.webp, step-flick.webp | The three step cards on the welcome screen and in help |
-| problem-camera-blocked.webp, problem-too-dark.webp, problem-show-hands.webp | Problem screens (camera blocked, too dark, hands not both visible) |
-| people-lineup.webp | Help and about screens |
-| readme-banner.webp | Top of the README and the GitHub social preview |
-
-| Token | Value | Use |
-| --- | --- | --- |
-| Night | #07070B | App background |
-| Surface | #111119 | Panels, buttons |
-| Line | #24242F | Borders |
-| Ink | #F4F2EC | Text, icons |
-| Muted | #9C99AA | Secondary text, hints |
-| Core | #FFF8E7 | White-hot centre of every string |
-| Record | #FF3B30 | Record button, live indicator |
-| Type | Space Grotesk (headings), Inter (UI), JetBrains Mono (note readouts) | All free fonts |
-
-Each instrument has its own string colour, listed with the instruments below. All six share the same lightness and glow recipe, so no instrument looks louder than another.
-
-**Light and dark mode.** The app has both, following the device setting by default, with a sun/moon switch in the top bar. The table above holds the camera-view and string colours for dark mode; buttons and panels use the Memphis palette. Light mode uses a pale camera wash and deeper string colours with a softer glow and no white core, so strings stay crisp on a bright background.
-
-| Light-mode token | Value |
-| --- | --- |
-| Background | #F6F5F1 |
-| Surface | #FFFFFF |
-| Line | #DEDCD5 |
-| Ink | #16161D |
-| Muted | #5F5C70 |
-| Record | #E5281E |
-| Strings | Guitar #D98A00, Violin #E0245E, Harp #0094C6, Oud #6B47DC, Bass #00A36A, Sitar #E0561A |
+- **Landing page at `/`** (`landing/index.html`, `src/landing/`): a string held by two cartoon hands to flick and stretch, all six instruments in the app's own sound and colours, "Meet the strings" characters that sing when swept, the three moves, a privacy section, and links (app, source, Atraxia, Buy Me a Coffee); light and dark, reduced motion, keyboard control. **The app is at `/play/`**; old links with options (`/?dev=1`) redirect to `/play/?dev=1`.
+- **Source:** the app keeps the root `index.html` (so `npm run dev` opens the app at the root, the landing page at `/landing/`); the build moves each page to its address (`vite.config.ts`, `landingAtRoot`).
+- **Hosting:** GitHub Pages at `https://karim-atx.github.io/Music-Taut/`, deployed from `main` (`.github/workflows/deploy.yml`), so `vite.config.ts` sets `base: '/Music-Taut/'` (without it nothing loads). Cloudflare Pages builds every pushed branch at `https://<branch>.taut-dki.pages.dev/` (site root, its own build settings) for testing by hand.
+- **No third-party requests:** a Content-Security-Policy (`vite.config.ts`) allows only this site. It matters: MediaPipe 1.4.0's built-in logger posts to Google every 60 s, and `connect-src 'self'` blocks it.
 
 ## Tech stack and architecture
 
-Taut is one static web app (Vite + TypeScript) hosted on GitHub Pages. The same code runs on laptops, desktops and phones, with no server. GitHub Pages also gives HTTPS, which browsers require before they allow camera access.
-
-| Layer | Choice | Notes |
+| Layer | Choice | Why |
 | --- | --- | --- |
-| Hand tracking | [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/web_js) (`@mediapipe/tasks-vision`), `numHands: 6` (so other people's hands are seen and kept out of play; `?hands=N` changes it), VIDEO mode, GPU delegate with CPU fallback. [Pose Landmarker lite](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) runs at about 5 fps only while more than 2 hands are in view, to tell whose hands are whose | 21 points per hand on the image, plus the same points in real-world metres centred on the hand |
-| Frame timing | `video.requestVideoFrameCallback()` runs detection once per new camera frame; `requestAnimationFrame` draws | rVFC works in Chrome 83+, Safari 15.4+ and Firefox 132+ ([web.dev](https://web.dev/articles/requestvideoframecallback-rvfc)) |
-| Threading | Start on the main thread; move detection into a Web Worker if it takes more than \~12 ms per frame | MediaPipe’s guide warns that detection blocks the UI thread and suggests workers |
-| Person outline | MediaPipe Image Segmenter with the selfie model; optional, off by default on phones | Dims the room around you |
-| Rendering | Canvas 2D; switch to PixiJS (WebGL) only if glow effects get slow |  |
-| Audio | Web Audio API, one AudioWorklet running Extended Karplus–Strong string synthesis | Details in Sound design |
-| Recording | A fixed-size recording canvas + the audio mix → `MediaRecorder` | Details in Recording |
-| UI | Plain TypeScript DOM for the HUD; Preact only if settings grow large | Keeps the download small for phones |
-| Model files | Bundled in the repo (`public/models`, `public/wasm`), not loaded from a CDN | No third-party requests, so “nothing leaves your device” is fully true; allows an offline version later |
+| Hand tracking | MediaPipe Hand Landmarker (`@mediapipe/tasks-vision`), VIDEO mode, GPU with CPU fallback | 21 points per hand in the image and in metres |
+| People | Pose Landmarker lite, only to tell people apart | finds bodies whichever way palms face |
+| Frame timing | `requestVideoFrameCallback` per camera frame; `requestAnimationFrame` draws | Chrome 83+, Safari 15.4+, Firefox 132+ |
+| Threading | hands in a Web Worker, pose in a second worker; main-thread fallback | detection blocks the UI thread; pose with hands delayed hand results |
+| Rendering | Canvas 2D (PixiJS only if glow gets slow) | |
+| Audio | Web Audio, one AudioWorklet, Extended Karplus–Strong | Sound design |
+| UI | plain TypeScript DOM (Preact only if settings grow large) | small download for phones |
+| Model and wasm | bundled in `public/models`, `public/wasm` (SIMD build only), fetched at build by `scripts/fetch-mediapipe.mjs` | no CDN, so "nothing leaves your device" is true |
+| Person outline (planned) | MediaPipe selfie segmenter, optional, off on phones | wrong GPU results on iOS Safari (MediaPipe issue 6142) |
 
-**Code layout.** Each folder has one job. The gesture and model folders are pure logic: they take landmark frames and return events such as `StringCreated` or `Pluck`, and never touch the camera, DOM or audio. That lets Claude Code test the core of the app without a webcam.
-
-| Folder | Job | Testable without a camera |
-| --- | --- | --- |
-| `src/camera` | Camera list, permission, `getUserMedia`, frame loop | No |
-| `src/tracking` | MediaPipe adapter, One Euro smoothing, keeping each hand’s identity between frames | Partly |
-| `src/gestures` | Pinch classifier, gesture state machine, pluck and bow detection | Yes |
-| `src/model` | Strings, instruments, playing styles, pitch mapping, scales | Yes |
-| `src/audio` | AudioContext, string-synthesis worklet, voice pool, limiter | Yes, with `OfflineAudioContext` |
-| `src/render` | Video layer, strings, effects, note labels | No |
-| `src/record` | Recording canvas, `MediaRecorder`, format choice, preview | No |
-| `src/ui` | HUD, legend, settings, onboarding, error screens | No |
-| `src/dev` | Landmark recorder and replayer, debug overlay, latency readout, touch mode | Tooling |
+**Code layout.** `src/gestures` and `src/model` are pure logic (landmark frames in, events such as `StringCreated` and `Pluck` out; no DOM, camera, canvas or audio), so they are tested without hardware; `tests/unit/pureLogic.test.ts` enforces it. Others: `src/camera`, `src/tracking` (MediaPipe adapter, smoothing, identity, tiers), `src/audio` (tested with `OfflineAudioContext`), `src/render`, `src/ui`, `src/dev` (recorder, replayer, decision log, overlay, guided tests), `src/landing`; later `src/record`.
 
 **Frame pipeline**
+1. Camera frame → Hand Landmarker in the worker, one frame at a time (frames arriving while busy are skipped, never queued). Pose runs in its own worker on its own schedule.
+2. Identity: detections are matched to the previous hands by position (Which hand is which).
+3. Two One Euro filters: **contact** landmarks (2.5 Hz, beta 20) for the pinch classifier, so contact isn't delayed; **display** landmarks (1.5 Hz, beta 20; beta 30 in the low tier) for the skeleton, pick and plucking.
+4. Gesture engine → events. Steps 2–4 are one object, `PlayPipeline` (`src/gestures/pipeline.ts`), shared by live play, replays, the decision log and offline tests, so they can't drift apart. Drawing reads hands via `HandPersistence.view()`, which never changes tracking state.
+5. Strings update, audio plays, the renderer draws every animation frame.
 
-1. New camera frame → Hand Landmarker → landmarks for up to 2 hands.
-2. Hand identity: each hand is matched to the previous frame’s hand by wrist position, because detection order can swap.
-3. One Euro filter smooths fingertip positions.
-4. Gesture engine turns the frame into events.
-5. String model updates; the audio engine plays notes; the renderer draws on the next animation frame.
-6. When recording, the recording canvas and the audio mix are captured.
+## Hand tracking
+
+**Tracking configuration.** Every mechanism sits behind a switch; profiles set them together (`src/tracking/profiles.ts`). The default, **`new`**, is MediaPipe's own settings (detection, presence and tracking 0.5; VIDEO mode; 2 hands for one person), short coasting (3 frames or 200 ms, whichever is longer, at most 400 ms), the display filter, no drawing ahead of detections, plus five additions that cost no smoothness: duplicate dropping, the left/right tie-break, motion-aware coasting, plausibility and the pinch edge cut-off.
+- Live A/B: `?config=baseline` (MediaPipe as it comes, filter 2.5 Hz / beta 20), `current` (Round 1.5), `tuned` (Round 2); `?mech=+name,-name` for single mechanisms (names in `profiles.ts`, e.g. `refindCrops`, `poseSeeds`, `zoomCrop`, `rejection`, `confirmFrames`, `loweredThresholds`, `longCoast`, `hiddenHold`, `predict`). The readout shows a non-default config.
+- **Off, and why** (measured; see history): re-find crops, pose seeds and the zoom crop made most phantom hands and took a fifth of the phone's time; bad-frame rejection dropped real hands; longer coasting for every hand raised the phone's wrong-finger rate; the hidden-finger hold gained nothing; drawing ahead of detections made still hands jitter; lowered thresholds can only be judged live; confirmation delays new hands.
+
+**Phantom hands** (rules, when on). *Duplicates:* a detection mostly inside or on top of another hand (average landmark distance under 0.25 hand sizes, or its box mostly inside a larger one) is dropped before matching, keeping the larger; no new hand starts within half a hand size of a matched wrist. *Plausibility* (new hands until confirmed): at least 7% of the image height, at least 40% of another confirmed hand's size, and, when a pose result is under 400 ms old, near one of that person's hands or wrists (1 hand size, growing with the result's age, at least 15% of the image). *Confirmation* (off): shown after 3 detections in a row, or at once if found within 1.5 s and 1.5 hand sizes of where a confirmed hand was lost.
+
+**Coasting and fast moves.** A briefly lost hand coasts (kept, drawn fading) for the short window. A hand lost while fast (palm speed at least 1 hand size/s as a peak decaying over 250 ms; seen in 4+ frames) coasts up to 650 ms along a path decaying with a 100 ms time constant, and that path keeps plucking. A hand found within 1.5 hand sizes of its prediction (plus half the distance it could travel; at most 3 hand sizes and 45% of the image) keeps its id, pinch, pointing and person. Coasting hands never start pinches and keep the one they hold.
+
+**Which hand is which.** By position, frame to frame, one-to-one: a tracked hand gets its own detection first, and a lost hand never takes a detection a tracked hand is nearer to. MediaPipe's left/right label assumes a mirrored image, so it never decides alone; it only breaks ties: when a detection is about as near to two hands (within 0.5 of the matching cost), a hand with a confident smoothed vote (|vote| ≥ 2.5) is less likely to take a detection confidently (score ≥ 0.85) labelled the other way.
+
+*One agreed exception:* palm vs back. A right hand palm-on has the outline of a left hand back-on, so pinch detection combines the label with the direction the palm triangle turns in the image (both flip with mirroring, so the result doesn't depend on it). Never used for instruments, mappings or people. **Orientation guards** (`GESTURES.pinch.orientation`, `handPose.ts`):
+- **Label lock:** after 5 confident labels (≥ 0.9), changed only after 1 s of confident contrary labels; reset after coasting.
+- **Same label on one player's two hands** (one person, similar sizes): the hand further right in the image is "Left" (mirrored); nothing changes under 0.15 of the image apart.
+- **Palm↔back jump guard: off.** It helped palm/back on the Angles test but cost pinch recall (finger-pair laptop palm-on 86 → 78%, picker 93 → 87%). On (tests), a pending jump reads side-on.
+- Flipped skeletons are still drawn as returned; the fix is a pose-based palm/back check (to build).
+
+**Several people: the main player.** Only the main player's hands make, pin and pluck strings; others are drawn faded grey and do nothing.
+- **One person unless a second body is confirmed** (more than one body in a pose result within 2.5 s); otherwise every hand, even a third, belongs to one person with one id all session. With one person the tracker looks for 2 hands (MediaPipe then skips its palm detector); with a second body, and 5 s after, up to 6.
+- **Pose timing:** searching (fewer than 2 hands) and the second-person check run at the slower of the profile's schedule (2 s in `new`) and the tier's; 5 per second while more than 2 hands are in view; never alongside a hand detection.
+- **Whose hands:** nearest pose wrist within 2.5 palm lengths; a pose result belongs to whoever owns the hands at its wrists; hands keep their person between results; a new hand pairs by position, closest first, within 9 palm lengths. Recordings save pose results, so replays group people the same way.
+- **Main player:** the first person to pinch; a "Main player" tag shows when someone else is in view. **Switch** by tapping another person or **Switch player** (2+ people; cycles left to right): strings clear, sound fades, pinches reset; with strings on screen it asks "Switch to this player? Your strings will be cleared." **Leaving:** out of view 3 s → no longer main, strings stay; the next to pinch takes over (asked if strings are on screen, auto after 8 s; "Keep strings" keeps them). The same person returning is never asked.
+
+**Hints** (each Memphis-styled, under the top bar)
+- **"Move your hand back a little":** a hand's larger side over 50% of the image's short side or 60% of its area, or a big hand (over 35%) lost and not found; at the image edge (4+ landmarks within 2%) only if over 35%. Shows after 250 ms, hides after 1 s.
+- **"Come a bit closer":** a body but no hand for 2 s, or every hand tiny (under 15% of the frame on laptops, 10% on phones) for 1.5 s; hides 0.8 s after.
+- **"Looking for your hands…"** with dashed hand outlines until the first hand; kept below the other hints.
+- **"Your camera is slowing down — try more light":** under 15 camera fps for 3 s; hides after 2 s at 15+.
+- **Side-on hint** (`sideHint.ts`), "Turn your palm a little towards the camera" for 4 s: after 2 side-on near misses in a row (a score reaching 0.3 without a pinch, then under 60% of its peak or up 2.5 s); at most once every 3 minutes; never with the distance hints.
+- **Far hands** (1.5–2 m, hands 10–15% of the frame) are found but their pinches are too coarse to see; the zoom crop (`?zoom=1`) can't fix that, more pixels can (Phase 5). **Close range** (hands over about half the frame) is messaged, not fixed.
+
+**Camera.** Front camera, 1280×720 in every tier, falling back to 640×480; 60 fps asked on laptops and desktops, 30 on phones (power and heat) (MediaPipe shrinks every frame to 192–224 px, so less resolution saves nothing). The `<video>` is hidden visually, not `display:none` (Safari may stop presenting frames). Phones and tablets, where offered: continuous focus and at least 24 fps against motion blur, undone if the picture goes dark (median of 5 samples under 0.3 and down 25%, rechecked after 2 s); laptop cameras are only read. On rotation the running camera gets the matching aspect (`applyConstraints`), no restart. Capabilities and settings are saved in recordings.
+
+**Capability tiers** (`src/tracking/tiers.ts`, `deviceInfo.ts`)
+
+| tier | chosen when | worker time per frame (first measurement) | pose search / census | display filter | drawing | glow |
+|---|---|---|---|---|---|---|
+| high | desktop or laptop, not weak | under 40 ms | 250 ms / 1 s | 1.5 Hz / beta 20 | 60 fps | yes |
+| medium | phone or tablet; weak desktop | under 80 ms | 2 s / 4 s | 1.5 Hz / beta 20 | 60 fps | yes |
+| low | CPU delegate or software GPU; weak phone | slower | 4 s / 8 s | 1.5 Hz / beta 30 | 30 fps | single halo, no blur |
+
+- **Weak:** 3 GB of memory or less; on desktops also 2 cores or fewer. Android tablets (touch, no fine pointer) count as phones.
+- **At run time** (`TierController`): set from the median worker time of the first 20 results with a hand in view, which is also the ceiling. Then the last 5 s median is compared with a reference **per hand count** (0/1/2; each from its first 60 results or 30 s), so a second hand isn't read as slowing down: 1.5× → one tier down; all under 1.2× for 60 s → one up; 10 s minimum between changes. **Heat:** Compute Pressure (Chromium) "serious" → one down, "critical" → low.
+- **Slow device message:** under 6 hand results per second for 15 s: tracking is slow here; close other apps and tabs; Chrome or Edge are usually fastest (touch mode will be offered, Phase 1b).
+- Dev: `?tier=` fixes the tier (fix it when comparing profiles, e.g. `?config=new&tier=medium` vs `baseline`); `?detectfps=N` caps detections per second for a heat A/B (not default until checked live).
 
 ## Gesture system
 
-A new string is made only when **both hands pinch at the same time**. One-hand gestures are tools that act on strings already on screen. This one rule keeps drawing and editing from being confused.
+A new string is made only when **both hands pinch at the same time**; one-hand gestures are tools for strings already on screen. This keeps drawing and editing apart. **Grammar: pinch = choose, point = play.**
 
-**Gesture grammar: pinch = choose, point = play.**
+**Pointing** (`point.ts`, world landmarks, any angle): index straight (most bent joint under 50°, knuckle under 45°; MediaPipe reads straight as 30–45°); middle, ring and pinky curled (total bend averaging 140°+, each 110°+, on average 80° more than the index; a middle pinch with a straight index bends them only 65–107°); thumb 0.3+ hand sizes from the index's middle-joint-to-tip, in 3D or in the image; thumb 0.06+ from the other tips (closer is a touch, and the pinch wins). Start after 60 ms of the strict limits; stop after 150 ms failing looser ones (60°, 55°, 125°, 95°, 65°, 0.22, 0.05). A held pinch never becomes a point; no pinch starts while pointing or nearly pointing. A sun-yellow pick dot marks the pointing fingertip.
 
-- **Pinch** (the thumb touching a finger) chooses the instrument and makes a string.
-- **Point** (index straight; middle, ring and pinky curled; the thumb away from every fingertip) is your pick for plucking. While a hand points, its index pinch score is forced to zero and no new pinch can start. Pinches are also held off while the hand is close to the point shape, so a hand closing into a point never passes through a pinch on the way.
-- **A pinch wins over a point when the thumb clearly touches a fingertip.** A middle-finger pinch with the index straight (the natural way to pinch the middle finger, for Violin) is a pinch, not a point. A glowing sun-yellow pick dot sits on the pointing fingertip, and that fingertip has the most sensitive pluck detection (see Playing).
-- **How pointing is detected** (`src/gestures/point.ts`), from world landmarks, so it works at any hand angle:
-  - **Index straight:** the most bent of its two finger joints under 50°, and the knuckle under 45°. MediaPipe reads a straight finger as 30–45° at its most bent joint, so the limit is not 0.
-  - **Other fingers curled:** middle, ring and pinky together average at least 140° of total bend (knuckle plus two joints), each at least 110°, and on average 80° more than the index. On the Round 2 recordings a real point curls them 175–205° in total, and a middle-finger pinch bends them 65–72° (at most about 107°). Half-bent fingers are not enough, so a middle pinch with a straight index is never read as a point.
-  - **Thumb away from the index:** the thumb tip is at least 0.3 hand sizes from the index between its middle joint and tip, in 3D or in the image. Side-on, the thumb overlaps the index in the image without touching it, so either measure is enough.
-  - **Thumb away from every other fingertip:** at least 0.06 hand sizes from the middle, ring and pinky tips. In a natural point the thumb rests on the curled fingers, 0.09–0.2 hand sizes from the nearest tip; closer than that, it touches the tip, and the pinch wins.
-  - **Hysteresis:** to keep pointing, looser limits (60°, 55°, 125°, 95°, 65°, 0.22, 0.05) must fail for 150 ms; the strict limits must hold for 60 ms to start.
-  - **A held pinch never turns into a point.**
-  - Measured: the pinch-test "point" and "point and flick" steps read as pointing 85% (laptop) and 89% (phone) of the time, with no pinch at all. The missed time is mostly frames where the other fingers were not curled yet. The older flick recordings make no pinch either. No pinch, fist or open-hand recording reads as pointing.
+**Pinch detection** (`pinch.ts`, `pinchFeatures.ts`, `pinchModel.ts`). A pinch is the thumb tip touching a fingertip of the same hand. Fixed distances fail when hands turn, so a learned classifier reads each frame and temporal rules decide start and end.
+- **Features** (18 per finger), in a hand-local frame (origin wrist, y to the middle knuckle, x across the knuckles, z the palm normal turned the same way for both hands; divided by the rigid palm size): 3D thumb distance to tip, pad and middle joint; image distance to tip and pad (learned depth is noisy); logs of three distances; the three joint bends; tip position from the thumb; gap closing over 300 ms; where the thumb sits along the finger in the image and whether it is hidden; the gap relative to neighbouring fingers. Per hand: facing (+1 palm, −1 back).
+- **Classifier:** five classes (none, index, middle, ring, pinky); shared-weight logistic regression (same weights for every finger, plus facing terms and a bias per finger; per-finger weights memorised), softmax with temperature 1.85; pure TypeScript, under 0.2 ms per hand; `pinchModel.json`. The PR #7 model (`scripts/pinchModel.pr7.json`) loads for comparison; the hand-tuned score (`detector: 'score'`) stays as a fallback.
+- **3D check:** never a pinch on image overlap alone; the thumb must be near the finger's last bone in 3D, over the 3D palm length: index / middle / ring / pinky 0.45 / 0.6 / 0.6 / 0.55 palm- or back-on, 0.75 / 1.0 / 0.9 / 0.6 side-on; side-on ring and pinky need +0.05 score. Stops false side-on Oud pinches, at the cost of some real side-on ones.
+- **Index by distance (picker mode):** the index also starts at an image thumb–index tip distance of **0.225** hand sizes or less (off at 0.45), gated by the classifier (four finger scores summing to 0.4+). Not for hands under half the largest hand's size. Why: distance beat the classifier on palm-on index pinches on both devices. Other fingers and finger-pair mode use the classifier only.
+- **Self-calibration** (`selfCalibration.ts`): from the main player's touching distance (closed frames of pinches held 300 ms+) and open distance (still palm- or back-on open frames), moves the distance start between them, within 0.85–1.15× of 0.225 and never above half the open distance; not before 5 pinches and 60 open frames; reset on a player switch. It settles 15% stricter on most recordings, at no measured cost.
+- **Start:** the best finger at **0.4** or more, **0.1** above the next, for **2 processed frames and 100 ms** (not sluggish at 30 fps, not jumpy at 8). Levels tuned on training folds only.
+- **Release:** only after the fingers have **clearly opened for 150 ms**. Classifier pinch: the held finger's score low *and* its image gap opened 0.25 hand sizes above its smallest while held (or "no pinch" at 0.5+). Distance pinch: at the off distance while the classifier sees no index pinch, or there for 1 s regardless. A fist ends a pinch after 150 ms unless the thumb and finger still touch in 3D. Safety: 4 s of "no pinch" (distance pinch: "no pinch" 0.8+, or a low index score with the fingers not closed). Never released while the 3D distance stays closed (hidden contact), while coasting, or by turning.
+- **Hold through rotation:** a pinch started palm- or back-on stays held side-on, releasing there only when the end-bone gap opens 0.35 hand sizes in image and 3D, 0.175 with "no pinch" 0.95+, or after 4 s.
+- **Finger handover** (finger-pair mode): another finger above its start level for 200 ms while the held one is low takes over.
+- **Fast motion:** no new pinch above **2.5 hand sizes per second** (blur fakes pinches; real ones are under 1.1); held pinches stay.
+- **Edge cut-off:** a hand with 2+ fingertips or 10+ landmarks outside the image is not read; a held pinch or point is kept up to 1 s.
+- **Tool shapes:** a **fist** (all tips folded to the palm, none on the thumb) never starts a pinch; an **open palm** has all fingers straight.
+- **Simple mode** (default for first-time users): single-finger pinches only; two fingers touching about equally start nothing. Phase 1b reverses the rule: fingers above the level and within the margin of the best form the multi-finger set.
+- **Side-on is the known limit:** the landmarks often never show the contact. Turning the palm towards the camera helps most (the side-on hint).
+- **Calibration** (optional, about 10 s; dev panel now, settings in Phase 3; never offered automatically): open hand, then each finger's pinch for 2 s, read from 0.7 s after each prompt; per finger, `on` moves easier if the pinch scores below it, harder if the finger scores near it unpinched (harder wins), at most 0.15 easier / 0.1 harder, `off` follows. Stored in localStorage (every access wrapped); "Reset calibration" removes it.
+- **Retraining** (a different person helps most): gzip a Pinch test recording (`gzip -9 -n`) into `tests/fixtures/pinch-test/`, add it to `GROUPS` in `scripts/train-pinch.script.ts`, run `npm run train:pinch` (writes `scripts/train-pinch.last.txt`; saves the model only with `PINCH_TRAIN_SAVE=1` and only if it beats the shipped one on cross-device validation and the Angles test), then `npm run eval:pinch`, and update `tests/unit/pinchRegression.test.ts` and `recognition.test.ts`. Labels: hold from contact (gap 75% of the way to its smallest) to 200 ms before the step ends; release from half-way open plus 200 ms; open, moving, pointing and swiping steps minus their first and last 200 ms; only the hand doing the step.
 
-**Pinch detection** (`src/gestures/pinch.ts`, `pinchFeatures.ts`, `pinchModel.ts`, `calibration.ts`; tuned in Round 2 on the pinch-test recordings)
+**Instrument picker** (default): a palette of the six instruments at the screen edge (right on laptops, left on phones); point at a chip for 0.4 s or tap it; Guitar at start. Every string is that instrument, made by any single-finger pinch on both hands (the cards ask for index fingers, the most reliable). **Finger pairs** are under "Advanced: choose instrument by finger" (localStorage `taut.fingerMode`) and become the default again only at **90% correct instruments** in finger-pair Guided play. A decision log replays in its logged mode, a plain recording in the current one; live play returns to the player's choice.
 
-- A pinch is the thumb tip (landmark 4) touching a fingertip of the same hand: index (8), middle (12), ring (16), pinky (20). Fixed distance thresholds (the first version: 2.0 cm on, 3.2 cm off) fail when the hand is turned side-on or back-on, because hands differ and the decision then rests on learned depth. So each frame is read by a small learned classifier on hand-local features, and temporal rules on top decide when a pinch starts and ends.
-- **Hand-local features** (`pinchFeatures.ts`). The world landmarks (metres, centred on the hand) are expressed in the hand's own frame: origin at the wrist; y from the wrist to the middle knuckle; x from the index knuckle to the pinky knuckle; z the palm normal, turned the same way for left and right hands. Everything is divided by the hand size (four rigid palm bones, so it does not change when the hand turns). Turning or moving the hand then leaves these features unchanged, and only the fingers' shape changes them. Per finger:
-  - thumb tip to the fingertip, to the finger's pad (its end bone) and to its middle joint, in 3D;
-  - thumb tip to the fingertip and to the pad in the camera image, converted to hand sizes with the image scale (kept because learned depth is noisy, mostly side-on and back-on);
-  - the log of three of those distances;
-  - the bend of the finger's knuckle, middle and end joints;
-  - where the fingertip is from the thumb tip, in the hand frame;
-  - how much the thumb–finger gap closed in the last 300 ms.
-  For the hand: how much it faces the camera (+1 palm, 0 side-on, −1 back).
-- **The classifier** (`pinchModel.ts`, weights in `pinchModel.json`, bundled). Five classes: no pinch, or the thumb on the index, middle, ring or pinky. It is a "shared-weight" logistic regression: every finger is scored with the same weights on its own features, plus terms that let the weights change with how much the hand faces the camera, plus one bias per finger. The scores go through a softmax, so each finger gets a probability and they compete. Sharing the weights means every finger's pinches teach the same 45 weights, so it generalises from little data. A full model with separate weights per finger and class did better on the data it was trained on but worse on held-out data (it memorised). Pure TypeScript, under 300 multiply-adds, measured well under 0.2 ms per hand per frame; no runtime dependency.
-- **The hand-tuned score is kept as a fallback** (`GESTURES.pinch.detector = 'score'`, `pinchScore.ts`): distance, image, pad, curl and closing-speed signals, weighted by orientation. On held-out data the classifier is equal or better in every finger and orientation except one, and has the same or fewer false pinches.
-- **Temporal rules** (`pinch.ts`, the same for both):
-  - **Start:** the best finger's probability reaches **0.6** and beats the next finger by the margin **0.2** (no index/middle flicker), for at least **2 processed frames and 100 ms**, whichever is longer. So it is not sluggish at 30 fps (100 ms) or jumpy at 8 fps (2 frames, 125 ms).
-  - **Release:** the probability stays below **0.3** for 80 ms. The gap between on and off (hysteresis) stops flicker at the edge.
-  - **Fast motion:** no new pinch starts while the hand moves faster than **2.5 hand sizes per second** in the image (a swipe or flick blurs the fingers into fake pinches). On the recordings, pinches happened below 1.1 and swipes reached 3–7. A pinch already held stays held.
-  - **Pointing:** see above. While a hand points, no pinch starts. When the thumb clearly touches a fingertip, the hand is not pointing, and the pinch wins.
-  - **Fist:** all fingertips folded to the palm never starts a pinch and ends a held one.
-  - **Coasting:** a hand that is briefly lost (see Hand tracking) never starts a new pinch, and a pinch it already holds is kept until the hand is really gone. So a string being stretched survives a dropped frame.
-  - **A pinching hand never plucks,** even if its index points.
-- **Simple mode** (Phase 1a, and the default for first-time users): only single-finger pinches start a pinch. A two-finger touch counts as one finger only when that finger clearly dominates (the margin). If two fingers touch about equally, no pinch starts and no string is made. A finger already pinching stays pinched while another finger brushes the thumb. Phase 1b uses the same rule the other way round: fingers above the threshold and within the margin of the best one form the multi-finger set (for example index + middle), so the two modes never disagree about what was touched.
-- **Personal calibration** (optional, about 10 s; `calibration.ts`, `ui/calibrationUi.ts`). "Calibrate pinch" and "Reset calibration" in the dev panel (Phase 3 adds them to settings); it is never offered automatically. It asks for an open hand, then a pinch of each finger, 2 s each, and collects the main hand's probabilities after a 0.7 s reaction time. For each finger, `on` moves only as much as this person needs:
-  - **easier** if their pinch of that finger scores below `on` (it comes down to just under it);
-  - **harder** if that finger scores close to `on` while they do not pinch it (this wins).
-  `off` moves with it. The shift is limited to 0.15 easier and 0.1 harder, so a bad calibration can never make pinching impossible or constant. It is stored on the device (localStorage, every access wrapped, so blocked storage just means no calibration), and "Reset calibration" removes it. The app works the same without it. **Measured gain:** a model trained on the other device was calibrated on the first palm-on steps of each recording and tested on the rest. Phone: no change (nothing needed). Laptop: side-on index 6% → 13%, everything else unchanged. Calibration mostly protects people whose pinches score low; on these two recordings the model already separates palm-on pinches well.
-- **Side-on hint** (`src/gestures/sideHint.ts`): side-on, the fingers often hide the thumb's contact from the tracker. A near miss is a pinch attempt that never became a pinch: a finger's score rises to 0.3 or more without a pinch starting, then falls below 60% of its peak (a resting side-on hand can hover around 0.2) or stays up 2.5 s. After **2 near misses in a row while the hand is side-on**, a gentle Memphis hint shows for 4 s: "Turn your palm a little towards the camera". It shows **at most once every 3 minutes**, never together with the distance hints. A pinch that works, or a near miss palm-on or back-on, starts the count over.
-- **Two more hand shapes** are recognised for tools: **fist** (all fingertips folded to the palm, no fingertip on the thumb) and **open palm** (all fingers straight).
-- **Results** (pinch-test recordings, Round 2; laptop 640×480 at 11.7 fps, phone 1280×720 at 14.1 fps). Recall is the share of "pinch and hold" time, from contact plus 150 ms, where the right finger is held. "Held-out" means each half of a recording was tested with a model trained on the other device and the other half.
-
-  | Held-out recall | Index | Middle | Ring | Pinky |
-  | --- | --- | --- | --- | --- |
-  | Palm-on, laptop / phone | 100 / 100 | 100 / 100 | 100 / 100 | 100 / 100 |
-  | Side-on, laptop / phone | 13 / 100 | 35 / 0 | 60 / 45 | 100 / 45 |
-  | Back-on, laptop / phone | 100 / 100 | 100 / 100 | 100 / 100 | 100 / 97 |
-
-  - False pinches: 0.7 per minute on each device (one in an "open hand" step), none while pointing, flicking or swiping.
-  - Wrong finger under 5% except side-on.
-  - Delay from contact to detection: median 0–134 ms.
-  - **Side-on is the known limit.** There the tracked landmarks often do not show the contact at all: on the phone, side-on ring and pinky pinches never bring the tracked thumb within 0.7 hand sizes of the fingertip. A side-on middle pinch is tracked as touching the index, because the fingers hide each other. No classifier can recover what the landmarks do not show. More side-on recordings would help a little; turning the palm a little towards the camera helps most.
-  - At 1.5–2 m (hand about 10–15% of the frame tall) hands are found, but no pinch is seen: the tracked thumb stays 0.7 hand sizes from the fingertip.
-- **How to add more training data and retrain** (optional; a recording from another person helps most, since both current recordings are of one person):
-  1. Record the pinch test (`?dev=1`, "Pinch test", about 4 minutes) on another device or with another person. It downloads `taut-pinch-test-<date-time>.json`.
-  2. Save the file in `tests/fixtures/pinch-test/` and add its name to `DEVICES` in `scripts/train-pinch.script.ts`.
-  3. Run `npm run train:pinch`. It prints cross-device, within-device (halves) and held-out validation for both model kinds, plus the calibration gain, saves them to `scripts/train-pinch.last.txt`, and writes `src/gestures/pinchModel.json` trained on all recordings.
-  4. Run `npm run eval:pinch` for the full tables (old cm detector, score, classifier, tracking).
-  5. Update the numbers in `tests/unit/pinchRegression.test.ts` to the new results.
-
-  Labels come from the test's steps:
-  - "pinch and hold" from contact (the thumb–finger gap 75% of the way to its smallest value) to 200 ms before the step ends;
-  - "release" once the gap has opened half way back, plus 200 ms;
-  - open hand, moving, pointing and swiping steps, without their first and last 200 ms.
-  Only the hand doing the step (the highest one) is used.
-
-**Which hand is which.** Taut never uses MediaPipe’s left/right label. That label assumes a mirrored image and flips when the input is mirrored ([API reference](https://developers.google.com/edge/api/mediapipe/python/mp/tasks/vision/HandLandmarkerResult)). Every mapping in Taut works the same whichever hand does what. So the app only needs to keep the two hands apart from frame to frame, which it does by position.
-
-*One agreed exception:* pinch detection needs to know whether a hand shows its palm or its back to the camera. In the image, a right hand palm-on has the same outline as a left hand back-on, so only the label can tell them apart. The pinch detector combines the label with the direction the palm triangle turns in the image. Both flip together when the image is mirrored, so the result does not depend on mirroring. The label is smoothed per tracked hand, so one wrong frame cannot flip it. It is never used for instruments, mappings or telling people apart. (Measured on the recorded fixtures: palm-on hands labelled "Right" have the palm normal at −z, "Left" at +z.)
+**Instrument preview and fixing:** before a string is made, the pinch ring and hand tag show the instrument, and a dot in the finger's colour marks the fingertip read as pinching. Tapping a pinned string's tag, or pointing at it for 0.5 s (then every 0.8 s), moves it to the next instrument, keeping note and length.
 
 **String lifecycle**
-
-1. **Arm:** both hands hold a pinch within 300 ms of each other. Two anchors appear, with a preview label such as “Oud · Tremolo”.
-2. **Stretch:** the string follows your hands. The note name updates and a soft tick sounds at each new note, like frets. You can change finger shapes while stretching; the preview label follows.
-3. **Pin:** each anchor freezes where its hand lets go. When both hands have let go, the string locks its instrument and style and snaps into place with a small twang. If a hand leaves the camera view for over 0.5 s while stretching, the string is cancelled.
-4. **Play:** see Playing, below.
-5. **Limit:** up to 6 strings. A 7th removes the oldest with a fade, so play is never blocked. Every string counts as one, whatever its style.
+1. **Arm:** both hands pinch within **1.5 s** of each other ("Now pinch with your other hand" meanwhile); two anchors and a preview label ("Oud · Tremolo") appear. **Phantom guard:** the hands at least half each other's size, the pinch points 0.15+ palm lengths apart.
+2. **Stretch:** the string follows the hands; the note name updates live with a soft tick per note, like frets.
+3. **Pin:** an end whose hand lets go or is lost **slips**: the anchor blinks softly with an emptying ring (no blink with reduced motion), and the pinch ring empties as the fingers open. The same hand pinching within 1.5 palm lengths, or another of the player's hands within 1, **re-grabs** it (not a hand under half the end's palm size; own hand first, then nearest). It slips **up to 3 s while the other end is held** (so a one-hand slip never pins an unwanted length); once no end is held, both pin **200 ms** after the last hand opened (quick twang; a new pinch makes a new string) or **400 ms** after it was lost; with **both hands out of view**, no pin, cancelled after 0.5 s. An end pins **where the fingers were last closed** (the last frame in 1.2 s of history within 0.08 hand sizes of the smallest gap, never a coasting frame; else 250 ms before release). Pinned, the string locks instrument and style and snaps in with a twang.
+4. **Limit:** 6 strings; a 7th removes the oldest with a 450 ms fade.
 
 **Playing**
+- **Pluck:** each frame, the swept paths of **all five fingertips and the palm centre** are tested against every string, with interpolated crossing times, so fast moves never skip a string. **Strength** is the crossing speed in palm lengths per second; **direction** and **position along the string** (0–1) shape the sound.
+- **Strum, not burst:** one hand's crossings of a string within 50 ms of each other are one pluck at the fastest strength; a string ignores plucks for 50 ms after one, and for 250 ms after it pins.
+- Under 1 palm length per second is silent (pass slowly, rest a palm to mute); the **pick** needs only 0.5.
+- A coasting hand plucks along its predicted path; a crossing straight back within 300 ms once tracking returns is silent. Pinching and fist hands never pluck; a hand about to pinch can.
+- **Bow** (violin and Drone; Phase 2): sliding a fingertip along a string bows it, louder when faster.
 
-- **Pluck:** every frame, the swept path (previous to current position) of **all five fingertips and the palm centre** is tested against every string. A whole-hand swipe plucks as well as a fingertip. The test covers the whole path, and the crossing time is interpolated within the frame, so fast moves at a low frame rate never jump over a string.
-- **Strength** = speed across the string, measured in palm lengths per second, so it does not depend on distance to the camera.
-- **Direction** (down or up across the string) and **position along the string** (0 to 1) are kept; they shape the sound.
-- **Strum, not burst:** points of one hand crossing the same string one after another, each within 50 ms of the one before, count as one pluck. Its strength is that of the fastest point. Each string also ignores any new pluck for 50 ms after one, so a single flick never sounds twice.
-- Crossings slower than about 1 palm length per second make no sound, so hands can move slowly past strings and an open palm can settle on a string to mute it. The **pointing fingertip** (the pick) needs only 0.5 palm lengths per second: the most sensitive.
-- **Coasting:** when tracking is lost for a few frames during a fast move, the hand's predicted path (its last velocity) still plucks. If tracking comes back and the path crosses straight back over that string within 300 ms, the prediction overshot, and that crossing is silent.
-- A hand that is pinching or making a fist never plucks. So drawing a new string through old ones does not set them off. A hand that is only about to pinch (thumb near a finger, not yet a pinch) can pluck. That matters for a relaxed open hand, whose thumb often rests near the index.
-- **Bow** (violin, and any string in Drone style): a fingertip that stays on a string and slides along it bows it. The note lasts while the finger moves and gets louder when it moves faster.
-
-**Several people: the main player**
-
-Only one person plays at a time: the **main player**. Only the main player's hands make, pin and pluck strings. Everyone else's hands are drawn faded and grey, and their pinches and flicks do nothing.
-
-- **One person unless a second body is confirmed.** Hands are only split between people while MediaPipe Pose Landmarker (lite, bundled like the hand model, run in the same worker) actually sees more than one body, in a pose result within the last 2.5 s. Otherwise every hand belongs to the one person on camera, however far apart the hands are, even 3 hands (a ghost detection). That person keeps the same id for the whole session, even when their hands leave the frame and come back.
-- **Seeing everyone:** with one person, the hand tracker looks for 2 hands. MediaPipe then follows both from frame to frame and skips its whole-frame palm detector, which it otherwise runs on every frame while it follows fewer hands than it looks for. While a second body is seen (and for 5 s after), it looks for up to 6 hands.
-- **Pose timing:** pose runs about once a second to notice a second person, every 0.5 s while fewer than 2 hands are found (someone may be too far away; see Latency and performance: far hands), and 5 times a second while more than 2 hands are in view.
-- **Whose hands are whose** (second body confirmed): each hand goes to the person whose pose wrist is nearest (within 2.5 palm lengths). People keep their identity between pose results by body position, and a hand keeps its person between pose results, so two people standing close do not swap. A new hand between pose results pairs up by position, closest first, within arm's reach (9 palm lengths). Recordings save the pose results, so replays group people the same way. Like the rest of Taut, this never uses MediaPipe's left/right label.
-- **Who is main:** at first nobody is. The first person to pinch becomes the main player. A small “Main player” tag then shows under their hands whenever someone else is in view.
-- **Switching:** tap or click on another person, or press **Switch player** (shown when 2 or more people are in view; it cycles through them left to right). Switching resets everything: strings are cleared, ringing sounds fade out quickly, and pinch states start over. If there are strings, the app asks first: “Switch to this player? Your strings will be cleared.” with Switch and Cancel.
-- **Leaving:** if the main player is out of view for more than 3 s, their strings stay but they stop being the main player. The next person to pinch takes over, which counts as a switch. With strings on screen the app asks first. If nobody answers within 8 s (for example, no one is at the screen), it just switches and resets. Choosing “Keep strings” lets the new person play the strings that are there. **The same person coming back is never asked:** if the one who pinches is the player who left, they simply carry on.
-
-**One-hand tools**
-
-| Gesture | Effect |
-| --- | --- |
-| Open palm on a ringing string | Mute: the string fades quickly, like palm muting a guitar |
-| Fist on a string, then move | Grab: the whole string moves with your hand; open the hand to drop it |
-| Grab, then throw off screen | Delete, with a fraying effect |
-| Single pinch on one end of a string, then drag | Re-tune: the pitch bends live as the length changes |
-
-A single pinch near a string end waits 300 ms before it becomes Re-tune. If the other hand pinches within that time, it is the start of a new string instead.
+**One-hand tools** (Phase 1b): open palm on a ringing string mutes; fist on a string then move grabs (open to drop); grab and throw off screen deletes (fraying); a single pinch on an end then drag re-tunes, after waiting 300 ms in case the other hand starts a new string.
 
 ## Instruments and playing styles
 
-**Which fingers** you pinch with choose the instrument; **how many fingers** you pinch with choose the playing style. Six instruments and seven styles are all in the first release.
+**Instruments** (a single-finger pinch on each hand, either hand either side; in picker mode the palette chooses):
 
-**Instruments** (single-finger pinch on each hand; either hand can do either side):
-
-| Hand A | Hand B | Instrument | String colour | Full range |
-| --- | --- | --- | --- | --- |
-| Index | Index | Acoustic guitar | Solar #FFC24B | E2–E5 |
-| Middle | Middle | Violin (pluck or bow) | Rose #FF4F7B | G3–E6 |
-| Ring | Ring | Harp | Glacier #5CE1FF | C2–C7 |
-| Pinky | Pinky | Oud | Amethyst #A98BFF | D2–D5 |
-| Index | Middle | Bass guitar | Jade #3DF0A0 | E1–G3 |
-| Index | Pinky | Sitar | Ember #FF7A3D | C3–C6 |
-
-Other single-finger pairs (for example ring + pinky) show a small “no instrument” hint.
-
-**Playing styles** (finger count on each hand):
-
-| Hand A | Hand B | Style | Instrument comes from | What you hear | What you see |
+| Hand A | Hand B | Instrument | Colour (dark) | Light | Full range |
 | --- | --- | --- | --- | --- | --- |
-| 1 finger | 1 finger | Single | The finger pair (table above) | One note | One line |
-| 1 finger | 2 fingers | Harmonic | The single finger: index = guitar, middle = violin, ring = harp, pinky = oud | A bell-like overtone, an octave above the string’s note | One line with a still point at its middle |
-| 1 finger | 3 fingers | Arpeggio | The single finger, as above | The chord’s notes one after another; flick direction sets up or down | Three lines that light up in turn |
-| 1 finger | 4 fingers | Tremolo | The single finger, as above | Fast repeated picking for about 1.5 s, like oud or mandolin tremolo | One line that shivers rapidly |
-| 2 fingers | 2 fingers | Double course | The selected instrument | Two strings an octave apart, slightly detuned for a chorus effect, like a 12-string guitar | Two close parallel lines |
-| 3 fingers | 3 fingers | Chord | The selected instrument | A three-note chord from the current scale, strummed with 10–25 ms between notes | Three fanned lines |
-| 4 fingers | 4 fingers | Drone | The selected instrument | A soft note that keeps sounding until you mute it, like a tanpura | One thick line with a slow, breathing glow |
+| Index | Index | Acoustic guitar | Solar #FFC24B | #D98A00 | E2–E5 |
+| Middle | Middle | Violin (pluck or bow) | Rose #FF4F7B | #E0245E | G3–E6 |
+| Ring | Ring | Harp | Glacier #5CE1FF | #0094C6 | C2–C7 |
+| Pinky | Pinky | Oud | Amethyst #A98BFF | #6B47DC | D2–D5 |
+| Index | Middle | Bass guitar | Jade #3DF0A0 | #00A36A | E1–G3 |
+| Index | Pinky | Sitar | Ember #FF7A3D | #E0561A | C3–C6 |
 
-If both hands use several fingers but different counts (for example 2 and 3), the smaller count wins.
+Other pairs show a small "no instrument" hint.
 
-**Selected instrument.** The last instrument drawn with single-finger pinches stays selected and is highlighted in the legend. Tapping or clicking a legend chip also selects one. Guitar is selected when the app starts. Double course, Chord and Drone strings use the selected instrument, because a multi-finger pinch cannot name one. Bass and sitar have no single-finger key, so in the first release they can be Single, Double course, Chord or Drone, but not Harmonic, Arpeggio or Tremolo.
+**Playing styles** (Phase 1b; fingers on each hand):
 
-**Why the finger count and not the exact fingers.** Research on camera hand tracking shows ring and pinky are the weak points:
+| A | B | Style | Instrument from | Sound | Look |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 1 | Single | the finger pair | one note | one line |
+| 1 | 2 | Harmonic | the single finger (index guitar, middle violin, ring harp, pinky oud) | bell-like overtone an octave up | one line, still midpoint |
+| 1 | 3 | Arpeggio | the single finger | chord notes in turn, flick direction sets up or down | three lines lighting in turn |
+| 1 | 4 | Tremolo | the single finger | fast re-picking for about 1.5 s | one shivering line |
+| 2 | 2 | Double course | selected instrument | two strings an octave apart, slightly detuned | two close lines |
+| 3 | 3 | Chord | selected instrument | three-note chord from the scale, strummed 10–25 ms apart | three fanned lines |
+| 4 | 4 | Drone | selected instrument | soft note sounding until muted | thick line, breathing glow |
 
-- In one study, MediaPipe-based fingertip detection scored F1 98.1% for the thumb and 98.0% for the index, but only 94.0% for ring and pinky ([ShadowTouch, UIST 2023](https://www.mingmingfan.com/papers/UIST23-ShadowTouch.pdf)).
-- Another study found a 20% error rate for thumb–ring contact, partly from MediaPipe mistakes on hidden fingers ([GestureGPT](https://arxiv.org/html/2310.12821v4)).
+Unequal multi-finger counts: the smaller wins. The **selected instrument** is the last drawn with single-finger pinches (Guitar at start) or a tapped legend chip. Bass and sitar have no single-finger key, so they skip Harmonic, Arpeggio and Tremolo in the first release.
 
-Natural multi-finger pinches close from the index first: {index, middle}, then {index, middle, ring}, then all four. Reading only how many fingers touch the thumb works for these natural shapes, and tolerates a misread ring or pinky. An awkward shape like {ring, pinky} still counts as 2.
-
-**Safeguards against misreads**
-
-- The preview label shows instrument and style before the string is pinned, so a wrong reading can be fixed by adjusting the fingers.
-- **Calibration** (optional, in settings): hold each pinch for 2 seconds so the thresholds fit your hands and camera.
-- **Simple mode**: single-finger pinches only. It is on for first-time users; the guide unlocks the other playing styles step by step, and it can be turned back on in settings, for example with a low-quality camera.
-
-**Fit with each instrument:** a violin chord plays as a triple stop; harp arpeggios and oud tremolo are traditional techniques; a sitar drone imitates its drone strings.
+**Why count fingers rather than name them:** ring and pinky are tracking's weak points (fingertip F1 98% for thumb and index vs 94% for ring and pinky, [ShadowTouch](https://www.mingmingfan.com/papers/UIST23-ShadowTouch.pdf); 20% error on thumb–ring contact, [GestureGPT](https://arxiv.org/html/2310.12821v4)), and natural multi-finger pinches close from the index first. Safeguards: the preview label, calibration, Simple mode. Fit: a violin chord is a triple stop; harp arpeggios and oud tremolo are traditional; a sitar drone imitates its drone strings.
 
 ## Sound design
 
-A **longer string plays a lower note**, as on a real instrument, and the notes are spaced evenly along the length, like frets. A harder flick plays louder and brighter.
-
-**Why even spacing rather than exact physics.** A real string’s pitch is inversely proportional to its length (Mersenne’s law), so each octave needs double the length. Two octaves would need a 4× length range, and the harp’s five octaves 32×. Most of the screen would cover only the lowest notes, and short strings would jump between notes at the slightest move. Even spacing keeps every note equally easy to hit.
+A **longer string plays a lower note**, notes evenly spaced along the length like frets. (Real pitch is inverse to length: two octaves would need 4× the length, the harp 32×; even spacing keeps every note equally easy to hit.)
 
 ```latex
 \text{note} = \text{top note} - \operatorname{round}\left( \frac{L - L_{min}}{L_{max} - L_{min}} \times (\text{notes in window} - 1) \right)
 ```
 
-- **L** = the distance between the two anchors divided by your average palm length (wrist to middle knuckle) in the image. Moving closer to or further from the camera does not change the note.
-- Starting values to tune: L\_min = 1 palm length, L\_max = 7 palm lengths.
-- **Window:** each instrument plays a 2-octave window of its full range (11 notes in pentatonic, 25 in chromatic). Octave up/down buttons move the window.
-- **Hysteresis:** the note changes only once the length passes a note boundary by 30% of a step, so a still string never flickers between two notes.
-- **Free mode** (no scale): pitch slides smoothly with length, for glides.
-
-**What controls what**
-
-| Your action | Sound effect |
-| --- | --- |
-| String length | Pitch (longer = lower), snapped to the scale |
-| Flick speed | Volume and brightness |
-| Where you flick along the string | Tone: warm near the middle, thin and twangy near an end |
-| Flick direction | Strum order for Chord and Arpeggio; slight change of attack |
-| String position on screen (left/right) | Stereo pan |
-| Very hard flick | Brief pitch rise at the start of the note, as when a real string is hit hard |
-| Open palm on string | Mute |
-| Dragging one end | Pitch bend |
-
-**Scales:** major pentatonic by default (everything sounds good together), plus chromatic, major, natural minor, free, and maqam Hijaz for the oud.
-
-**How the sound is made.** Each note is an [Extended Karplus–Strong](https://ccrma.stanford.edu/~jos/pasp/Extended_Karplus_Strong_Algorithm.html) string model (Jaffe and Smith) running in an AudioWorklet. A short burst of noise circulates in a delay loop as long as one period of the note. Its built-in filters map straight onto the gestures:
-
-| Filter in the model | Driven by |
-| --- | --- |
-| Pick-position comb filter | Where you flick along the string |
-| Pick-direction lowpass | Flick direction |
-| Dynamic-level lowpass | Flick strength (soft flicks are darker) |
-| String damping filter | Instrument (how long it rings) |
-| Tuning allpass | Exact pitch, so high notes stay in tune |
-
-**Instrument voicing:** guitar, bass and oud get different decay times and body filters (the oud is short and woody); the harp rings longest; the sitar adds a light buzz to imitate its curved bridge; the violin is plucked (pizzicato) when flicked and bowed when you slide along it.
-
-**Style recipes:** Harmonic = the note one octave up with a soft attack and pure tone. Arpeggio = three notes 90–120 ms apart. Tremolo = re-plucks at 12–16 per second, fading out. Double course = two voices an octave apart, detuned by about 3 cents. Chord = three voices 10–25 ms apart. Drone = a continuously excited string at low level.
-
-**Sympathetic resonance:** when you pluck, other strings tuned an octave or a fifth away vibrate quietly too, as on a real oud or sitar. At most 2 extra voices per pluck.
-
-**Limits and safety**
-
-- Up to 32 voices at once; when full, the quietest oldest note is dropped first.
-- A limiter on the master output keeps six ringing chord strings from distorting or getting painfully loud. A volume slider sits in settings.
-- Laptop and phone speakers barely play the lowest notes (the bass goes down to 41 Hz). The bass gets a little added upper harmonic content so it is still audible, and the app suggests headphones.
-
-If the synthesised sounds turn out not realistic enough, a later phase can add recorded samples (open-licence libraries) tuned to each string’s note.
+- **L** = anchor distance over the average palm length (wrist to middle knuckle) in the image, so camera distance doesn't change the note; L_min 1, L_max 7.
+- **Window:** a 2-octave window of each instrument's range (11 notes pentatonic, 25 chromatic); octave buttons move it. **Hysteresis:** a note changes once the length passes a boundary by 30% of a step. **Free mode:** pitch slides smoothly.
+- **Mapping:** length → pitch snapped to the scale; flick speed → volume and brightness; flick position → tone (warm mid, twangy near an end); direction → strum order and attack; screen position → pan; very hard flick → brief pitch rise; palm on string → mute; dragging an end → bend.
+- **Scales:** major pentatonic by default (everything sounds good together), chromatic, major, natural minor, free, maqam Hijaz for the oud.
+- **Synthesis:** [Extended Karplus–Strong](https://ccrma.stanford.edu/~jos/pasp/Extended_Karplus_Strong_Algorithm.html) in an AudioWorklet; pick-position comb ← flick position, pick-direction lowpass ← direction, dynamic-level lowpass ← strength (soft is darker), damping ← instrument decay, tuning allpass ← exact pitch.
+- **Voicing:** guitar, bass and oud differ in decay and body (oud short and woody); harp rings longest; sitar adds a light buzz; violin is pizzicato when flicked, bowed when slid along.
+- **Styles:** Harmonic = octave up, soft attack, pure tone; Arpeggio = three notes 90–120 ms apart; Tremolo = 12–16 re-plucks per second, fading; Double course = two voices an octave apart, about 3 cents detuned; Chord = three voices 10–25 ms apart; Drone = a continuously excited string, low level.
+- **Sympathetic resonance:** strings an octave or fifth away ring quietly, at most 2 extra voices per pluck.
+- **Limits:** 32 voices (quietest oldest dropped first); a master limiter keeps six ringing chord strings under −1 dBFS; a volume slider (Phase 3); the bass (down to 41 Hz) gets some upper harmonics for small speakers, and the app suggests headphones.
+- **iPhone silent switch:** `navigator.audioSession.type = "playback"` (Safari 16.4+) keeps Web Audio audible.
+- Recorded samples may come later if synthesis isn't realistic enough.
 
 ## Visuals and vibration
 
-The string’s movement on screen is driven by the same numbers as the sound, so what you see and what you hear always match.
+A string's motion is driven by the same numbers as its sound.
 
-**How a string is drawn:** four stacked layers, all following the same moving curve.
+**How a string is drawn:** four layers on one curve: Bloom 16 px, blur 11 (brightness follows amplitude); Glow 5 px, blur 2.6; Colour 2.2 px; Core 0.9 px #FFF8E7. The low tier draws a single halo without blur. A swinging string shows a faint lens of its swing width; anchors are a glowing dot with a white centre and a slowly pulsing ring; a spark runs along a string until it pins; pinned strings breathe (glow over about 4 s, a pixel of drift).
 
-| Layer | Width | Effect |
-| --- | --- | --- |
-| Bloom | 16 px, blur 11 | Wide coloured haze; its brightness follows the string’s amplitude, so a pluck flares and fades with the sound |
-| Glow | 5 px, blur 2.6 | Tight halo that makes the line read as light |
-| Colour | 2.2 px | The instrument colour |
-| Core | 0.9 px, #FFF8E7 | White-hot centre, like a filament |
-
-- **Vibration blur:** while a string swings, a faint lens shape in its colour shows the full width of the swing, the way a real vibrating string looks blurred to the eye.
-- **Anchors:** a glowing dot with a white centre and a ring that slowly pulses; while pinching, a dashed ring spins around each pinch point.
-- **Stretching:** a small spark of light runs along the string from end to end until it is pinned.
-- **At rest:** pinned strings breathe: the glow swells and fades over about 4 seconds and the line drifts by about a pixel.
-- Each playing style has its own motion, shown live in the design canvas’s Strings board.
-
-**Hand tracking overlay.** Whenever a hand is in view, its tracking skeleton is drawn over it, like hand-recognition software: all 21 joints as small dots, thin lines along each finger and across the palm, rings on the fingertips, and corner brackets around the hand with a small label (for example “HAND A · INDEX PINCH · 98%”). The rings of the fingers taking part in a pinch fill in. A setting can hide the overlay for clean recordings.
-
-**Pinch ring.** While a finger's pinch score is building up but has not triggered yet, a small ring at the pinch point fills in the colour of the instrument that finger would make. When the pinch triggers, one short pulse (no growth with reduce motion). The ring shows for the main player's hands only (anyone's, before there is a main player).
-
-**The skeleton shows the instrument** you are about to make (Phase 1a):
-
-| State | Skeleton colour |
-| --- | --- |
-| Not pinching | Default overlay colour (ink) |
-| One hand pinching | That hand previews the same-finger instrument: index → Guitar, middle → Violin, ring → Harp, pinky → Oud |
-| Both hands pinching | Both hands show the pair's instrument (for example index + middle → Bass, index + pinky → Sitar). A pair with no instrument stays default and is tagged “No instrument” |
-| Stretching a string | The hands holding it keep the string's instrument colour, even if a finger reading wobbles |
-| After letting go | Fades back to the default colour |
-| Another person's hands | Faded grey |
-
-- Every colour change is a cross-fade of about 150 ms, restarted from the current mix, so it never jumps. The colour follows the pinch *state*, which already has hysteresis and the 120 ms stability rule, so it cannot flicker at a threshold.
-- Instrument colours are the dark-mode or light-mode values from the Instruments table.
-- A small Memphis tag with the instrument name sits above the pinch point of each pinching hand, so the colour is never the only cue (for colour-blind players).
-
-**How a plucked string moves:** a real string vibrates as a sum of standing waves (harmonics). Taut draws each string as that sum, with each wave fading over time:
+**How a plucked string moves:** fading standing waves
 
 ```latex
 y(x,t) = \sum_{n=1}^{6} A_n \sin\left(\frac{n \pi x}{L}\right) \cos(2 \pi f_n t) \, e^{-t/\tau}
 ```
 
-- Aₙ (how strong each harmonic is) comes from where you plucked. A pluck near the end gives a sharp, kinked shape; a pluck in the middle gives a smooth arc.
-- Height of the wave = flick strength; τ (fade time) = the instrument’s real decay time.
-- Real string speeds (100+ cycles per second) are too fast to see, so the drawing slows the motion down, keeping the ratio between strings. Higher strings still visibly shiver faster than low ones.
+Aₙ from the pluck position (near an end: a sharp kink; middle: a smooth arc), height from flick strength, τ from the instrument's decay; frequencies slowed to be visible, keeping their ratios.
 
-**Effects by moment**
+**Hand tracking overlay:** for every hand, 21 joint dots, lines along fingers and palm, fingertip rings (filled while pinching), corner brackets and a label ("HAND A · INDEX PINCH · 98%"); a setting can hide it for recordings.
+- **Pinch ring:** as a finger's score builds, a ring at the pinch point fills in the colour of the instrument it would make; one short pulse when it triggers (no growth with reduced motion). Main player's hands only (anyone's before there is one).
+- **The skeleton shows the instrument:** ink when not pinching; one hand pinching previews its same-finger instrument; both show the pair's instrument (or stay default, tagged "No instrument"); hands holding a string keep its colour, fading back after letting go; other people's hands faded grey. Changes cross-fade over about 150 ms from the current mix. A name tag above each pinching hand means colour is never the only cue.
+- **Debug view** (`?dev=1`): "Colour hands by source" (full frame cyan, re-find pink, pose seed orange, zoom violet, coasting grey, drawn 50 ms+ ahead yellow, with age) and "Raw MediaPipe only".
 
-| Moment | Effect |
-| --- | --- |
-| Hand detected | Hand skeleton appears (joints, finger lines, palm, brackets and label); fingertip rings fill as a pinch closes |
-| Pinch locks | Small flash at each anchor in the instrument’s colour |
-| Stretching | String drawn taut with a slight sag; note name floats above the middle |
-| Pin | String “snaps” with one quick wobble and a soft glow burst |
-| Pluck | Wave runs along the string, glow brightens, a few sparks fly from the pluck point |
-| Ringing | Glow fades with the sound; a faint afterimage trails the motion |
-| Mute | String stiffens and dims quickly |
-| Delete | String frays and dissolves into particles |
+**Effects** (Phase 2): hand found → skeleton; pinch locks → a small flash per anchor; stretching → slight sag, note above the middle; pin → one wobble and a soft glow burst; pluck → a wave, brighter glow, a few sparks; ringing → glow fades with the sound, faint afterimage; mute → stiffens and dims; delete → frays into particles.
 
-**Camera treatment:** the video is mirrored (like a mirror, so left is left), darkened to about 35% and slightly desaturated. With segmentation turned on, you keep a faint outline glow and the room goes darker still. Hand landmarks are flipped the same way, so strings line up with your fingers.
+**Camera treatment:** mirrored, darkened to about 35%, slightly desaturated, on a display canvas (tracking gets the original frames). With segmentation: a faint outline glow, darker room.
 
-**Drawn into the video, not the page:** note labels, string effects and the “made with Taut” mark are drawn on the canvas, so they appear in recordings. Buttons and menus are HTML on top and stay out of recordings.
-
-**Comfort and safety:** no full-screen flashes; pluck flashes are small and fade quickly, staying under the three-flashes-per-second limit in accessibility guidelines (WCAG 2.3.1). With the system’s reduce-motion setting on, sparks and afterimages are off and strings vibrate with smaller swings.
-
-## Recording
-
-The record button saves a video of exactly what the canvas shows (you, the strings, the effects) with the instrument sound.
-
-- **Recording canvas:** a separate canvas at a fixed size, 1920×1080 (landscape) or 1080×1920 (vertical, cropped around you). A Retina screen’s canvas can be 2880×1800 or more, which would overload the video encoder.
-- **Audio:** the master output feeds both the speakers and a `MediaStreamDestination`, whose track joins the canvas stream. The canvas stream carries video only.
-- **Microphone:** off by default. On iPhone, using the microphone switches the audio mode and has been reported to lower playback volume ([WebKit bug 236219](https://bugs.webkit.org/show_bug.cgi?id=236219)).
-- **Format:** the app asks the browser what it supports with `MediaRecorder.isTypeSupported()` and prefers MP4.
-
-| Browser | Recorded format |
-| --- | --- |
-| Chrome / Edge 126+ | MP4 (H.264 + AAC) or WebM |
-| Safari on Mac 14+ and iPhone/iPad (iOS 14.3+) | MP4; WebM also from 18.4 |
-| Firefox | WebM only |
-
-Source: [addpipe MediaRecorder support table](https://addpipe.com/tech-demos/media-recorder-api-demo/).
-
-**Known file quirks:** both Chrome and Safari write *fragmented* MP4, which plays fine but which some editing and upload tools handle badly; a later phase can convert it to a standard MP4 in the browser. WebM files from `MediaRecorder` are often missing their duration, which breaks seeking, so the app patches the duration before download.
-
-**Test on Safari early:** canvas recordings in Safari have had blank-video bugs in the past ([WebKit bug 229611](https://bugs.webkit.org/show_bug.cgi?id=229611)).
-
-**Flow:** tap Record → 3-2-1 countdown → red dot and timer while recording → tap again to stop → preview card with Play, Download and Discard. Limit 60 seconds by default, to keep files small. Nothing is uploaded; files go straight to your downloads.
+**Comfort:** no full-screen flashes; pluck flashes small and under three per second (WCAG 2.3.1). Reduced motion: no sparks, afterimages or blinking; smaller swings.
 
 ## UI layout
 
-The camera view fills the whole window; all controls sit on thin floating bars so nothing covers the playing area.
+The camera fills the window; controls float on thin bars, clear of the notch and home bar; buttons 44 px+ on phones, palette chips 40 px+. Controls fade to 30% after 3 s without mouse movement (Phase 3).
 
-- **Top left:** Taut logo and name.
-- **Top right:** camera picker, scale picker, octave up/down, light/dark switch, settings gear, help (?).
-- **Bottom centre:** large round record button with the timer beside it.
-- **Bottom left:** instrument legend — six colour chips with their finger pairs. Each chip is a button: tapping it selects the instrument for multi-finger strings. A chip lights up when its pinch is detected.
-- **Next to the legend:** the current playing style, shown as finger-count dots (for example “●● + ●● Double course”).
-- **Bottom right:** string counter (e.g. 3/6) and a “clear all” button.
-- **First visit:** a short guide drawn over the live camera (pinch → stretch → flick, then one screen on finger counts), skippable and reopenable from help.
-- **Permission screen:** explains that video stays on the device before the browser asks for the camera. A Start button there also switches on sound, which browsers only allow after a tap.
-- **Problem screens** with a clear next step: camera blocked, no camera found, camera used by another app, model failed to load, browser too old, too dark, only one hand visible, a hand cut off at the edge of the frame (“step back a little”).
+**Now (Phase 1a):**
 
-**Phase 1a layout** (the full HUD comes in Phase 3):
+| Screen | Controls (counter n/6, **Clear all**, **Switch player** with 2+ people) | Palette | Dev tools (`?dev=1`) |
+| --- | --- | --- | --- |
+| Laptop, tablet | bottom right | right edge | panel bottom left |
+| Phone, portrait | row at the bottom centre (thumb reach) | low on the left | pill top right |
+| Phone, landscape | column on the right | left edge | readout beside the logo |
 
-- **Laptops and tablets:** string counter (n/6), **Clear all** and **Switch player** (only with 2 or more people in view) at the bottom right. The dev tools panel (dev builds and `?dev`) sits at the bottom left.
-- **Phone, portrait:** the same controls in a row at the bottom centre, within thumb reach. The dev tools fold into a small pill at the top right.
-- **Phone, landscape:** the controls in a column on the right side, so they never cover the middle of the camera view. The debug readout sits beside the logo.
-- **Messages** (“Move your hand back a little”, camera slowing down, gentle notes such as “Six strings is the limit — the oldest one faded away”) stack in one column under the top bar. “Looking for your hands…” sits in the middle (lower in landscape). The switch-player question is a small card in the middle.
-- Everything keeps clear of the notch and home bar (safe-area insets), and the browser tests check at 390×844 and 844×390 that no two of these overlap.
+Messages (distance, camera slowing down, notes like "Six strings is the limit — the oldest one faded away") stack under the top bar, below the debug readout. "Looking for your hands…" sits in the middle (lower in landscape), below the messages; the switch-player question is a small middle card. A two-line toggle **"Advanced: choose instrument by finger"** (`aria-pressed`) sits with the controls. Browser tests check at 390×844 and 844×390, with every hint shown, that nothing overlaps.
 
-Controls fade to 30% opacity after 3 seconds without mouse movement, so they stay out of the way while you play. A UI mockup of this layout is in the design artifact.
+**Full HUD (Phase 3):** logo top left; camera picker, scale, octave, light/dark, settings and help top right; a round record button with timer bottom centre; the instrument legend (chips with finger pairs; tap to select; lit when its pinch is seen) and the style as finger-count dots bottom left; counter and Clear all bottom right. A skippable first-visit guide over the live camera (pinch → stretch → flick, then finger counts). A permission screen that explains video stays on the device before the browser asks; its Start button also enables sound. Problem screens with a next step: camera blocked, none, in use, model failed, browser too old, too dark, one hand visible, hand cut off at the edge.
 
 ## Phones and tablets
 
-**Portrait and landscape** (Phase 1a):
-
-- Orientation is never locked, and the camera image fills the screen in either orientation.
-- On a rotation, the app asks the running camera for an image of the matching shape (`applyConstraints` with the aspect ratio, about 1280×720 or 720×1280). It does not restart the camera, the hand tracker or the sound.
-- Everything goes through one video-to-screen transform, recalculated on every resize and orientation change. That covers the video, hands, strings, tags and taps.
-- **Strings live in camera space:** coordinates centred on the image and measured in units of the image's shorter side. A rotation changes the crop of the camera image but not this space. So pinned strings stay in place relative to the camera image, and their length in palm lengths, and so their pitch, does not change.
-- If part of a pinned string falls outside the screen after a rotation, it is drawn clipped at the screen edge (Liang–Barsky line clipping). A string wholly outside is pulled in to lie along the nearest edge. Strings are never deleted by a rotation, and plucking uses the visible part.
-- **First hand found fast:** the hand model loads, and the GPU runs one warm-up detection, in the background while the start screen shows. Tapping Start then only has to open the camera. Until the first hand is found, a Memphis “Looking for your hands…” pill shows in the middle of the screen.
-
-Phones are in scope for the first release: the same web app runs in Safari on iPhone and iPad and in Chrome on Android, with no separate app.
-
-- **Prop the phone up.** Both hands must be free, so the phone has to stand against something or sit in a stand. The first-visit guide says so.
-- **Touch mode** for holding the phone: two fingers on the screen draw a string, and a swipe across it plucks. Touch mode is also a quick testing tool on any device.
-- **Camera:** the front camera (`facingMode: "user"`), asking for 1280×720 at 30 fps. Landscape gives longer strings; portrait suits vertical videos.
-- **Sound with the silent switch on (iPhone):** by default, Web Audio is muted when the silent switch is on. Setting `navigator.audioSession.type = "playback"` (Safari 16.4 and later) fixes it ([WebKit bug 237322](https://bugs.webkit.org/show_bug.cgi?id=237322)).
-- **Adaptive quality:** if hand tracking drops under 20 fps for 3 seconds, the app lowers the camera to 640×480 and turns off glow blur and background dimming. Long sessions heat phones and slow them down, so this matters.
-- **Screen stays on:** the Screen Wake Lock API where the browser supports it.
-- **Layout:** full height with `100dvh`, respects the notch and home bar (safe-area insets), all buttons at least 44 px.
-- **Background dimming is off by default on phones:** MediaPipe’s segmenter has returned wrong results with the GPU delegate on iOS Safari ([MediaPipe issue 6142](https://github.com/google-ai-edge/mediapipe/issues/6142)).
+Same web app in Safari (iPhone, iPad) and Chrome (Android).
+- **Prop the phone up** (both hands must be free; the guide says so). **Touch mode** (Phase 1b): two fingers on screen draw a string, a swipe plucks; also a testing tool.
+- **Portrait and landscape**, never locked. One video-to-screen transform, recalculated on every resize, covers video, hands, strings, tags and taps. **Strings live in camera space** (centred on the image, in units of its shorter side), so rotation keeps their place and pitch. Strings partly off screen are clipped at the edge (Liang–Barsky); wholly off, pulled in along the nearest edge; never deleted; plucking uses the visible part.
+- The model loads and the GPU warms up during the start screen, so the first hand is found fast. Wake Lock keeps the screen on; full height with `100dvh`.
 
 ## Latency and performance
 
-Target: **under 100 ms from a flick to its sound.** About 100 ms is the usual limit for real-time interaction, and a webcam-to-music research system measured a 60–70 ms full loop on a GPU ([Gesture2Music](https://arxiv.org/pdf/2511.00793)). Listeners start to notice added audio delay at around 49 ms on average when there was none before ([Schmid et al., 2024](https://epub.uni-regensburg.de/59003/1/JND_Audio_Latency.pdf)). A camera instrument cannot match a real guitar, so the plan measures every stage and trims what it can.
+Target: **under 100 ms from flick to sound** (the usual real-time limit; a webcam music system measured 60–70 ms on a GPU, [Gesture2Music](https://arxiv.org/pdf/2511.00793); listeners notice added audio delay from about 49 ms, [Schmid et al.](https://epub.uni-regensburg.de/59003/1/JND_Audio_Latency.pdf)).
 
-| Stage | Rough size (to be measured) | How to reduce it |
+| Stage | Size | Reduce with |
 | --- | --- | --- |
-| Wait for the next camera frame | Up to 33 ms at 30 fps; 17 ms at 60 fps | Ask for 60 fps on laptops and desktops where the camera offers it; phones stay at 30 fps to save power and heat |
-| Camera capture inside the device | Varies by device | Not controllable; measure it to know |
-| Hand detection | Roughly 10–30 ms | GPU delegate, Web Worker; 2 hands for one person, so MediaPipe follows them frame to frame and skips the palm detector |
-| Smoothing filter | A few ms when tuned | Tune the One Euro filter for fast motion |
-| Audio output | Small on built-in speakers; much larger on Bluetooth | `latencyHint: "interactive"`; warn when `outputLatency` shows Bluetooth-sized delay |
+| next camera frame | up to 33 ms at 30 fps, 17 at 60 | 60 fps asked on laptops; phones stay at 30 to save power and heat |
+| hand detection | 15–80 ms by device and hand count | GPU, worker, 2 hands for one person |
+| smoothing | display lag about 20–25 ms | gestures use the light contact filter |
+| audio output | small on speakers, large on Bluetooth | `latencyHint: "interactive"`; warn on Bluetooth-sized `outputLatency` |
 
-- **Debug readout:** a dev overlay shows time per stage, using the frame timestamps from `requestVideoFrameCallback` and the audio context’s latency values.
-- **One Euro filter tuning,** per its authors: set beta to 0 and lower the minimum cutoff until still hands stop jittering; then raise beta until fast moves stop lagging ([1€ filter](https://cristal.univ-lille.fr/~casiez/1euro)).
-- **Predictive plucking** (optional, off by default): trigger a pluck about one frame early by extending the fingertip’s path. Off by default because it can cause false plucks.
-- **Frame budget:** at 30 fps each frame has 33 ms; detection + gestures + drawing should stay under about 20 ms on a mid-range laptop.
+- **Loop readout** (`?dev=1`): drawn fps, detections per second, camera-to-result lag (median, 90%), worker and main-thread time, skipped frames, long tasks, tier, and `e2e decide/drawn` from capture time (Firefox has none: `~`; capture times over 500 ms old are ignored). Saved per frame in recordings.
+- **Budget:** detection + gestures + drawing under about 20 ms per 33 ms frame on a mid-range laptop; the play pipeline takes about 0.2 ms.
+- **One Euro tuning:** beta 0, lower min cutoff until still hands stop jittering, then raise beta until fast moves stop lagging.
+- **Predictive plucking** (Phase 5, off by default): trigger one frame early by extending the fingertip path; risks false plucks.
 
-**Hand tracking reach: far hands and the back of the hand** (`src/tracking/zoom.ts`, `src/tracking/farHint.ts`)
+## Recording (Phase 4)
 
-- **Far hands (zoomed-in crop):** MediaPipe's palm detector sees the whole frame shrunk to 192×192 pixels, so a far hand becomes too small to find.
-  - **When it zooms:** the pose tracker sees a far-away person (shoulders narrower than 17% of the frame width) and the full frame has found no hand at all for 0.6 s. Round 2 recordings: shoulders measure 21–25% of the frame width at normal phone distance and 18–20% at 1.5–2 m, where the full frame still found the hands.
-  - **Crop hands are used only while the full frame finds none,** and the zoom ends as soon as it finds one. (The first version zoomed in whenever fewer than 2 hands were found: on the phone it kept a phantom crop hand at normal distance, and skipping full frames made real hands flicker.) The crop tracker uses stricter confidence (0.6) so a phantom cannot persist.
-  - **How:** the worker crops a pixel-square region around that person's wrists and upper body (3.4 shoulder widths, 20–70% of the frame width). It scales the crop to 320–640 pixels and runs a second hand tracker on it, in VIDEO mode so it follows the hands inside the crop. Found hands are mapped back to the full image.
-  - **Keeping the crop steady:** it stays put while the hands are well inside it, so the tracker's frame-to-frame regions stay valid, and re-centres only when a hand nears its edge.
-  - **Cost:** while zoomed in, both the full frame and the crop run on every frame.
-  - **When it ends:** the full frame finds a hand, or 1.5 s pass without a hand in the crop.
-  - **Measured limit (Round 2):** at 1.5–2 m the full frame still found the hands (99–100% of frames; hands 10–15% of the frame tall), so the zoom was not needed. But at that size the finger landmarks are too coarse to see a pinch. The zoom cannot fix that: MediaPipe already reads the hand from the full-resolution image. What would help is more camera pixels on the hand (1080p instead of 720p/480p while the player is far, at some speed cost), or a larger gesture for far play. 1080p when far is planned for Phase 5.
-  - **Not on the main thread:** the zoom runs only in the worker, and the second tracker loads the first time it is needed. `?zoom=1` (dev) keeps a centre crop on, for testing.
-- **"Come a bit closer":** a friendly Memphis hint. It shows when the pose tracker sees a body but no hand has been found for 2 s, or when every hand found is tiny (under 7% of the frame) for 1.5 s. It hides 0.8 s after that stops.
-- **Readout:** each hand's size as a share of the frame (`size A 14% B 3% zoom`), and the crop's width when zoomed in. Recordings mark hands found in the crop (`source: "zoom"`) and keep the pose results, so the distance range can be measured from the pinch test's "far" steps.
-- **Back of the hand:** the palm detector is weak on the back of the hand, but once a hand is found the landmark model keeps following it from its previous-frame region.
-  - **Presence threshold:** that model's own "is the hand still there" score must stay above `minHandPresenceConfidence`, or the hand is dropped and must be found again by the palm detector. It is 0.3, lowered from the default 0.5, so a hand turning over is not dropped when the score dips.
-  - **What catches bad frames:** broken landmarks that this lets through are caught by the bad-frame check.
-  - **Other thresholds:** detection stays 0.35 (hands close to the camera), and tracking (box overlap with the last frame) stays 0.5.
-  - **Coasting window, tuned in Round 2:** 5 processed frames or 300 ms, whichever is longer, at most 450 ms (was 3 frames or 200 ms, at most 400 ms). At 12–14 fps the old window lost the hand 4–8 times while turning it over (each loss is a new hand, which drops its pinch) and 10–11 times per swipe step. The new window loses it 1–3 and 2–3 times. The confidence thresholds could not be re-tuned from recordings, because a recording holds only what MediaPipe returned; that needs a live check.
+Saves a video of what the canvas shows, with the sound; nothing is uploaded.
+- A fixed 1920×1080 or 1080×1920 canvas (cropped around you): a Retina canvas would overload the encoder.
+- The original camera image without the dark or colour filter, with strings, plucks, effects (optionally the skeleton), note labels and a "made with Taut" mark drawn in; buttons stay out. The glow may need a stronger outline on bright video.
+- Audio from the master output via a `MediaStreamDestination`; microphone off by default (on iPhone it lowers playback, WebKit bug 236219).
+- Format via `MediaRecorder.isTypeSupported()`, MP4 preferred: Chrome/Edge 126+ MP4 or WebM; Safari 14+ / iOS 14.3+ MP4 (WebM from 18.4); Firefox WebM. Chrome and Safari write fragmented MP4; WebM lacks a duration, patched before download. Test Safari early (blank-video bugs, WebKit bug 229611).
+- Record → 3-2-1 → red dot and timer → stop → preview (Play, Download, Discard); 60 s limit by default.
 
 ## Testing and quality checks
 
-Claude Code cannot see a webcam or hear sound, so the plan gives it tools that test the app without either. You record your hands once; after that, every change is checked automatically.
+Claude Code can't see a camera or hear sound; the app is checked through recordings and offline audio.
 
-1. **Landmark recorder:** a dev button saves your hand landmarks with timestamps to a JSON file while you perform. Record one set of fixtures covering every pinch shape on both hands, all seven styles, slow and fast plucks, mute, grab, delete, re-tune, a hand leaving the frame, and a dim room.
-   - **Pinch test** (`?dev=1`): a guided recording of 4 minutes, 98 steps, with the total time and step count on the first card. It covers:
-     - for each hand, each orientation (palm, side-on, back) and each finger: open hand 2 s, pinch and hold 2 s, release 1 s;
-     - 10 s of moving around without pinching in each orientation;
-     - "Point your index finger" and "Point and flick through the air", palm-on and side-on (no pinch should be detected);
-     - "Swipe your whole hand quickly";
-     - "Step back to about 1.5–2 m", then open, pinch the index and release (labelled `far`).
+**Recorded tests** (`?dev=1`; each under 7 minutes, total time and step count on the first card; fixtures are `.json.gz` in `tests/fixtures/`, read by `tests/helpers/fixtures.ts`):
+- **Recorder and replayer:** landmarks, labels, pose results, camera and screen size, loop timings, per-frame times; replays through the same pipeline.
+- **Decision log** ("Log decisions"): per frame the raw landmarks, classifier features and probabilities, the pinch decision, string and pluck events, player actions. `npm run parity` replays `tests/fixtures/decision-log/` and reports any decision that differs from live; any mismatch is a bug. "Wrong instrument?" labels the last string with the one you meant.
+- **Pinch test** (training, about 4 min, 98 steps: each hand, orientation and finger; moving, pointing, flicking, swiping, far) and **Pinch test 2** (training, about 5 min: side-on, turning while holding, back-on, fast moves).
+- **Guided play** (test data only, never for training or tuning; `guidedSession.ts`): 15 tasks that wait for the player, at most 4 min 41 s. Per view (palm, side, back; a get-ready card each): four "Make a <instrument> string" tasks (each instrument twice across two views, never twice in a row, seeded order) and one stretch-and-pin task ("Pin a Harp string at G3", success within 2 semitones). It uses the current mode. A task ends on success ("Got it!", 1.5 s), **Skip**, or **16 s** (Retry doesn't restart the time; it clears strings and counts a try); a new task clears only pinned strings. Saved per task (`guidedPlay` v2): outcome, tries, wrong-instrument and no-string tries, instruments made, target and pinned notes, time.
+- **Angles test** (about 2 min: turns, fingers at the camera, tilts; open and pinching) and **Quality check** (about 1 min, to compare `?res=480|720|1080`, `?delegate=cpu`).
+- **The main measure** is Guided play's **correct instrument on the first try**, per view: `npm run guided` (also replays every file with the current code: first failing stage per miss, confusion matrix, one-sided slips, stretch-and-pin). Other reports: `npm run audit:pinch`, `angles`, `ablation`, `audit:display`, `audit:fast`, `audit:loop`, `scripts/qa/round3-measure.script.ts` (`PINCH_MODE`, `GEST`, `TRACK`) and `round3-orient.script.ts`.
+- **Pinch score bars** (dev panel): each finger's live score with its levels, and the hand's orientation.
 
-     Every frame carries its instruction label and the pose results. It saves `taut-pinch-test-<date-time>.json`, which replays with the normal replayer and is used to measure recall, wrong-finger rate, false pinches, false points and delay.
-   - **Pinch score bars** (`?dev=1`, in the dev panel): each finger's live score with the on and off thresholds, and each hand's orientation, also shown in the readout.
-2. **Unit tests (Vitest)** feed those fixtures to the gesture engine and string model and check the events that come out, e.g. “Chord string on guitar, pinned at G3”.
-3. **Audio tests** render notes offline with `OfflineAudioContext` and check that each is in tune within ±5 cents. Another test checks that six ringing chord strings never peak above −1 dBFS after the limiter.
-4. **End-to-end tests (Playwright + Chromium)** feed a recorded video of your hands to the app as if it were a camera, using Chrome’s `--use-fake-device-for-media-stream` and `--use-file-for-fake-video-capture=hands.y4m` flags ([WebRTC testing docs](https://webrtc.github.io/webrtc-org/testing)). The app exposes its state to the test in dev builds, so the test can check that strings appear.
-5. **Continuous integration:** GitHub Actions runs all tests on every pull request; merging is blocked if any fail.
-6. **Manual check before each release** on real devices:
+**Automated tests**
+1. **Vitest:** fixtures through the gesture engine and string model; every gesture or sound change comes with fixture or `OfflineAudioContext` tests. `tests/unit/pureLogic.test.ts` fails if `src/gestures` or `src/model` uses the DOM, camera, canvas or audio.
+2. **Audio:** offline-rendered notes within ±5 cents; six ringing chord strings never above −1 dBFS.
+3. **Playwright:** Chromium and Firefox with their fake cameras; WebKit (no fake camera) runs replay, page-load and sound tests only. Dev builds expose app state to tests. App tests open `/play/`; `landing.spec.ts` checks the landing page at ten screen sizes.
+4. **CI** on every pull request: unit tests, then Chromium and Firefox (blocks merging; aim under 12 minutes); WebKit in a separate, non-blocking job.
+5. **Firefox on GitHub's machine has no WebGL**, so hand tracking cannot start there (MediaPipe reads every image through WebGL, even on the CPU). A CI step (`scripts/ci/firefox-webgl.mjs`) checks and prints it; without WebGL, the Firefox tests tagged `@tracker` are left out and the others run (landing page, page load, the no-WebGL message, replays that need no tracker). **Not checked automatically in Firefox there:** live hand tracking on the fake camera (worker and main thread, 2 and 6 hands, far-hands zoom, One Euro sliders, confidence), and everything after the tracker is ready: strings and pinning, plucking render time, pinch rings, pointing, the instrument picker and string tags, finger-pair mode, live-vs-replay parity, guided play, the Pinch and Angles tests, calibration, the "Come closer" and side-on hints, several people, and the phone layouts. Chromium checks all of these on CI; Firefox runs them locally (`npx playwright test --project=firefox`) and wherever it has WebGL. Check Firefox by hand before a release.
 
-| Device | Browser | Check |
-| --- | --- | --- |
-| Laptop with built-in camera | Chrome, Safari or Edge, Firefox | All gestures and styles; recording in MP4 and WebM |
-| Laptop + external USB webcam | Chrome | Switching cameras while playing |
-| iPhone, propped up | Safari | Sound with silent switch on; recording; speed after 10 minutes |
-| Android phone, propped up | Chrome | Speed; recording |
+**Browser support** (`src/tracking/support.ts`: hand tracking is checked as the page loads, the camera at Start; each says what to do)
 
-Also check: a dim room, a bright window behind you, long sleeves, and a second person walking into view.
+| browser | hand tracking | notes |
+|---|---|---|
+| Chrome / Edge, recent (desktop, Android) | GPU in a worker | the reference; CI |
+| Firefox, recent (desktop) | GPU in a worker | CI without hand tracking (no WebGL there, see above); worker `close()` wrapped (MediaPipe issue 6433) |
+| Safari 16.4+ (macOS, iOS, iPadOS) | GPU or CPU | WebKit replay tests in CI; camera needs a human check |
+| Safari before 16.4, or no WebAssembly SIMD (Chrome < 91, Firefox < 89) | no | "This browser is too old for hand tracking. Please update it" |
+| Firefox for Android | untested | expected like desktop Firefox |
+| WebGL off or unavailable (hardware acceleration off, blocked graphics driver) | no | "Hand tracking needs WebGL … turn on hardware acceleration … or try another browser", on the start card at once |
+| plain http (not localhost) | no | "Please open Taut with https://" (the camera needs a secure page) |
+| no camera API | no | "This browser does not let pages use the camera"; touch mode later |
 
-## GitHub, open source and the Claude Code workflow
-
-One public repository, [github.com/karim-atx/Music-Taut](https://github.com/karim-atx/Music-Taut), which Claude Code fills. This chat keeps the plan and the design; Claude Code writes and tests the code.
-
-**Set up the repo**
-
-1. The repository already exists. Its working folder on the laptop holds the starter files: `CLAUDE.md`, `docs/PLAN.md` and the logo files in `public/`.
-2. Export this doc as Markdown and save it in the repo as `docs/PLAN.md`.
-3. Add `CLAUDE.md` at the root (contents below).
-4. Scaffold with Vite + TypeScript, and set `base: '/Music-Taut/'` in `vite.config.ts`. GitHub Pages serves the site from `/Music-Taut/`, and without this setting every file fails to load ([Vite docs](https://vite.dev/guide/static-deploy)).
-5. Add two GitHub Actions workflows: tests on every pull request, and deploy to GitHub Pages on every push to `main`.
-6. Download the MediaPipe model and wasm files into `public/` instead of loading them from a CDN.
-
-**What `CLAUDE.md` should say**
-
-- Read `docs/PLAN.md` before starting any task; the plan wins over guesses.
-- TypeScript strict mode. No backend, no analytics, no third-party requests at runtime; video never leaves the device.
-- `src/gestures` and `src/model` stay pure: no DOM, camera or audio calls, so they can be tested without hardware.
-- Every change to gestures or sound comes with tests that use the landmark fixtures or `OfflineAudioContext`.
-- One roadmap phase per pull request, with a short note of what to test by hand.
-- Never commit secrets; nothing in this project needs any.
-
-**Licence:** MIT for the code. MediaPipe’s code is Apache 2.0 and the fonts are under the SIL Open Font License, all compatible with MIT. Check the hand-model card’s licence before bundling the model file, and list all of them in `THIRD_PARTY.md`.
-
-**Open-source basics:** a README with a short demo GIF and a “Try it” link, a privacy note (no uploads), `CONTRIBUTING.md`, and `good first issue` labels (new scales and instrument voicings are good starter tasks).
-
-**Working between this chat and Claude Code:** decisions and design changes are made here and written into this doc, then re-exported to `docs/PLAN.md`. Claude Code builds one phase at a time and opens a pull request for each, so you can try it before merging.
+**By hand before each release:** laptop camera in Chrome, Safari or Edge, and Firefox (all gestures and styles; MP4 and WebM recording); laptop with a USB webcam (switching cameras while playing); iPhone propped up in Safari (silent switch on; recording; speed after 10 minutes); Android propped up in Chrome (speed; recording). Also a dim room, a bright window behind you, long sleeves, a second person walking in.
 
 ## Roadmap and decisions
 
-Seven phases, each ending in a working app on laptops and phones:
+Seven phases, each ending in a working app on laptops and phones; one phase per pull request.
 
-0. **Foundations:** repo, Vite + TypeScript, test setup, CI, GitHub Pages deploy, bundled model files, and the dev tools (landmark recorder and replayer, debug overlay, touch mode). You record the landmark fixtures at the end of this phase.
-1. **Full gesture system with basic sound**, in two pull requests:
-   - **1a:** create, pin and pluck strings with sound (Extended Karplus–Strong worklet, simple per-instrument voicing, 32-voice cap, limiter); all six instruments; single-finger pinches only (Simple mode); length-to-pitch; the hand skeleton coloured by instrument; phone portrait and landscape; the main player when several people are on camera. Phone basics: Start button, iPhone silent-switch fix, adaptive quality.
-   - **1b:** multi-finger pinches and the seven playing styles, mute, grab, delete and re-tune, touch mode, and the camera picker.
-2. **Sound and motion:** full Extended Karplus–Strong voicing per instrument, style recipes, violin bowing, sympathetic resonance, limiter, standing-wave animation and effects.
-3. **Brand and UI:** final HUD and legend in light and dark mode, onboarding, settings (scale, octave, volume, Simple mode, calibration), problem screens, reduced motion.
-4. **Recording:** recording canvas, MP4/WebM, landscape and vertical, preview, duration fix.
-5. **Polish:** latency tuning and optional predictive plucking, more maqam scales, optional sampled sounds, an offline-capable version. **1080p camera when the player is far** (hands under about 15% of the frame), so far pinches can be seen: only on cameras that deliver at least 25 fps at that resolution, otherwise stay at the current resolution.
-6. **Cleanup:** remove everything the app no longer needs: dead code and unused files, old or duplicate recordings and fixtures, unused dependencies and model files, dev-only leftovers, old design screenshots, temporary scripts and build caches. Report the repo size, the deployed site size and the local project folder size before and after, and say what is safe to delete locally (`node_modules`, `dist`, test reports).
+0. **Foundations:** done.
+1. **Gestures with basic sound.** 1a done (strings, pinning, plucking, six instruments, Simple mode, length-to-pitch, coloured skeleton, portrait and landscape, main player, phone basics). The recognition audit (rounds 1–3, two QA rounds; see history) is in review; next, record Guided play on laptop and phone. **1b:** multi-finger pinches and the seven styles, mute, grab, delete, re-tune, touch mode, the camera picker.
+2. **Sound and motion:** full voicing, style recipes, bowing, sympathetic resonance, standing-wave animation and effects.
+3. **Brand and UI:** full HUD and legend in light and dark, onboarding, settings (scale, octave, volume, Simple mode, calibration), problem screens, reduced motion.
+4. **Recording.**
+5. **Polish:** latency tuning, optional predictive plucking, more maqam scales, optional samples, an offline version; **1080p when the player is far** (hands under about 15% of the frame), only on cameras that give 25 fps or more there.
+6. **Cleanup:** remove dead code, unused files, duplicate fixtures, unused dependencies and models, dev leftovers, old screenshots, temporary scripts; report repo, site and local folder sizes before and after.
+
+**Still to build or decide:** a pose-based palm/back check (flipped skeletons); close range beyond the message; a default detection cap on phones (needs the `?detectfps` heat test); whether both hands leaving should pin rather than cancel; an undo button; a live length bar; a frame watchdog only if Safari still shows no frames.
 
 **Decisions**
-
-- Name: Taut. Longer string = lower note.
+- Name: Taut. Longer string = lower note, evenly spaced (every note equally easy to hit).
 - Phones are supported from the first release.
-- Finger-count rule as described in Instruments and playing styles: a single finger on one hand picks the instrument for Harmonic, Arpeggio and Tremolo; multi-finger strings on both hands use the selected instrument.
-- Bass and sitar skip Harmonic, Arpeggio and Tremolo in the first release; they can be added later if wanted.
-- Simple mode (single-finger pinches only) is the default for first-time users; the guide unlocks the other styles.
-- Test devices: a laptop with its built-in camera, a separate webcam, and a phone.
+- Picker mode stays the default until finger pairs reach 90% correct instruments in Guided play.
+- Styles: a single finger on one hand picks the instrument for Harmonic, Arpeggio and Tremolo; multi-finger strings use the selected instrument. Bass and sitar skip those three for now.
+- Simple mode is the default for first-time users; the guide unlocks the other styles.
+- Tracking starts from MediaPipe's own settings and adds a mechanism only when measured to help without costing smoothness (`new`).
+- The left/right label never decides alone (only ties, and palm vs back).
+- Guided play is never used for training or tuning.
+- Test devices: a laptop's built-in camera, a separate webcam, a phone.
+- Licence: MIT; MediaPipe Apache 2.0, fonts SIL OFL; all in `THIRD_PARTY.md`.
+- Workflow: design and decisions are made in Claude chat and written here; Claude Code builds one phase per pull request; the user tests on the Cloudflare branch link and merges.

@@ -181,11 +181,29 @@ export class People {
   }
 
   private applyPoses(hands: readonly HandObs[], poses: readonly PoseObs[], t: number): void {
-    // Keep person ids: match poses to people by body centre.
-    const cost = this.persons.map((p) => poses.map((q) => dist(p.centre, q.centre)));
-    const pairs = this.persons.length ? assign(cost, POSE_MATCH) : [];
+    // Keep person ids. A pose belongs to the person who owns the hands at its wrists (identity follows the hands: an
+    // empty person made by an earlier pose cannot take them over); the other poses are matched by body centre.
     const poseOwner = new Array<Person | null>(poses.length).fill(null);
-    for (const [pi, qi] of pairs) poseOwner[qi] = this.persons[pi]!;
+    const taken = new Set<number>();
+    poses.forEach((q, qi) => {
+      const votes = new Map<number, number>();
+      for (const h of hands) {
+        const owner = this.handPerson.get(h.id);
+        if (owner === undefined || taken.has(owner)) continue;
+        if (q.wrists.some((w) => w && dist(h.wrist, w) / Math.max(h.palm, 1e-6) <= WRIST_MATCH_PALMS)) votes.set(owner, (votes.get(owner) ?? 0) + 1);
+      }
+      const best = [...votes].sort((x, y) => y[1] - x[1])[0];
+      const person = best ? this.persons.find((p) => p.id === best[0]) : undefined;
+      if (person) {
+        poseOwner[qi] = person;
+        taken.add(person.id);
+      }
+    });
+    const freePersons = this.persons.filter((p) => !taken.has(p.id));
+    const freePoses = poses.map((_, qi) => qi).filter((qi) => !poseOwner[qi]);
+    const cost = freePersons.map((p) => freePoses.map((qi) => dist(p.centre, poses[qi]!.centre)));
+    const pairs = freePersons.length && freePoses.length ? assign(cost, POSE_MATCH) : [];
+    for (const [pi, k] of pairs) poseOwner[freePoses[k]!] = freePersons[pi]!;
     poses.forEach((q, qi) => {
       let p = poseOwner[qi];
       if (!p) {

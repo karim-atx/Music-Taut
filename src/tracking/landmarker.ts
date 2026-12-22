@@ -17,27 +17,35 @@ export const HAND_CONFIDENCE = TRACKING.confidence;
  * `useModule`: the worker is an ES module worker, where MediaPipe loads its
  * wasm glue with import(), so it needs the ES-module build of that file.
  */
-async function create(delegate: Delegate, useModule: boolean, maxHands: number, confidence: typeof HAND_CONFIDENCE): Promise<HandLandmarker> {
+async function create(delegate: Delegate, useModule: boolean, maxHands: number, confidence: typeof HAND_CONFIDENCE, runningMode: 'VIDEO' | 'IMAGE'): Promise<HandLandmarker> {
   const fileset = await FilesetResolver.forVisionTasks(`${base}wasm`, useModule);
   return HandLandmarker.createFromOptions(fileset, {
     baseOptions: { modelAssetPath: `${base}models/hand_landmarker.task`, delegate },
-    runningMode: 'VIDEO',
+    runningMode,
     numHands: maxHands,
     ...confidence,
   });
 }
 
-/** Tries the GPU delegate first and falls back to CPU. */
+/**
+ * Tries the GPU delegate first and falls back to CPU (`cpuOnly`: CPU straight
+ * away, for the dev A/B `?delegate=cpu`). `runningMode` 'IMAGE' makes a
+ * landmarker with no frame-to-frame tracking (for re-find crops, which move
+ * every frame).
+ */
 export async function createLandmarker(
   useModule: boolean,
   maxHands = TRACKING.maxHands,
   confidence = HAND_CONFIDENCE,
+  cpuOnly = false,
+  runningMode: 'VIDEO' | 'IMAGE' = 'VIDEO',
 ): Promise<{ landmarker: HandLandmarker; delegate: Delegate }> {
+  if (cpuOnly) return { landmarker: await create('CPU', useModule, maxHands, confidence, runningMode), delegate: 'CPU' };
   try {
-    return { landmarker: await create('GPU', useModule, maxHands, confidence), delegate: 'GPU' };
+    return { landmarker: await create('GPU', useModule, maxHands, confidence, runningMode), delegate: 'GPU' };
   } catch (err) {
     console.warn('GPU hand tracking unavailable, using CPU.', err);
-    return { landmarker: await create('CPU', useModule, maxHands, confidence), delegate: 'CPU' };
+    return { landmarker: await create('CPU', useModule, maxHands, confidence, runningMode), delegate: 'CPU' };
   }
 }
 

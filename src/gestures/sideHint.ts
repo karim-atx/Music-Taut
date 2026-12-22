@@ -54,6 +54,8 @@ export class SideOnHint {
     const seen = new Set<number>();
     for (const { id, pinch } of hands) {
       seen.add(id);
+      // A hand cut off at the image edge, or with fingers not seen clearly, says nothing about side-on pinching: skip the frame.
+      if (pinch.uncertain || pinch.uncertainWhy === 'edge') continue;
       const best = Math.max(...Object.values(pinch.scores));
       let a = this.attempts.get(id) ?? null;
       if (pinch.finger) {

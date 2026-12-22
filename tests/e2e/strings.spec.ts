@@ -28,7 +28,11 @@ interface State {
 
 const state = (page: Page): Promise<State> => page.evaluate(() => (window as unknown as { __taut: { state(): State } }).__taut.state());
 
+/** These scenarios choose instruments by finger pairs: "Advanced: choose instrument by finger" on, as the player would set it. */
+const fingerMode = (page: Page) => page.addInitScript(() => localStorage.setItem('taut.fingerMode', '1'));
+
 async function replay(page: Page, name: string, frames: ReturnType<typeof stringScenario>, url = './?dev'): Promise<void> {
+  await fingerMode(page);
   await page.goto(url);
   // The hand model preloads and warms up at page load; wait for it so its GPU work cannot stall the replay.
   await expect.poll(() => page.evaluate(() => (window as unknown as { __taut: { state(): { trackerReady: boolean } } }).__taut.state().trackerReady), { timeout: 30_000 }).toBe(true);
@@ -36,7 +40,7 @@ async function replay(page: Page, name: string, frames: ReturnType<typeof string
   await expect(page.locator('#dev-status')).toContainText(`Replaying ${name}`);
 }
 
-test('replay: both hands pinch → a string appears, the skeleton takes its colour, and it pins', async ({ page }) => {
+test('replay: both hands pinch → a string appears, the skeleton takes its colour, and it pins', { tag: '@tracker' }, async ({ page }) => {
   await replay(page, 'string.json', stringScenario());
   // While pinching: both hands fade (150 ms) to the Guitar colour and show its name.
   // Sampled every frame: the pinch lasts only 0.6 s.
@@ -79,7 +83,7 @@ test('sound: every instrument is in tune (within 5 cents) and 40 notes at once s
   console.log('audio self-test', JSON.stringify(r));
 });
 
-test('six strings vibrating with two coloured hands: render time', async ({ page }) => {
+test('six strings vibrating with two coloured hands: render time', { tag: '@tracker' }, async ({ page }) => {
   await replay(page, 'six.json', sixStringsScenario(12000));
   await expect.poll(async () => (await state(page)).strings.filter((s) => s.state === 'pinned').length, { timeout: 15000 }).toBe(6);
   await expect.poll(async () => (await state(page)).handColours.filter((h) => h.tag === 'Bass').length, { timeout: 5000 }).toBe(2);
@@ -103,7 +107,7 @@ for (const [w, h, name] of [
     // bypassCSP: lets the test add a style that forces normally-hidden pieces into view.
     test.use({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, bypassCSP: true });
 
-    test('UI pieces never overlap (logo, readout, hints, message, Looking…, controls, dev tools)', async ({ page }) => {
+    test('UI pieces never overlap (logo, readout, hints, message, Looking…, controls, dev tools)', { tag: '@tracker' }, async ({ page }) => {
       await page.goto('./?dev=1');
       await page.getByRole('button', { name: 'Start camera' }).click();
       await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
@@ -111,13 +115,16 @@ for (const [w, h, name] of [
       await expect(page.locator('#looking')).toBeVisible();
       await page.evaluate(() => (window as unknown as { __taut: { toast(t: string): void } }).__taut.toast('Six strings is the limit — the oldest one faded away'));
       // Show the distance hint and the Switch player button too (the app hides them each frame when not needed).
-      await page.addStyleTag({ content: '#distance-hint[hidden], #toast[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
+      await page.addStyleTag({ content: '#distance-hint[hidden], #toast[hidden], #camera-fps-hint[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
       await expect(page.locator('#distance-hint')).toBeVisible();
       await expect(page.locator('#switch-button')).toBeVisible();
       await expect(page.locator('#hud')).toBeVisible();
       await page.waitForTimeout(400);
       await page.screenshot({ path: `test-results/layout-${name}.png` });
-      const ids = ['topbar', 'debug-readout', 'distance-hint', 'toast', 'looking', 'hud', 'dev-panel'];
+      // The instrument palette is shown by default (picker mode).
+      await expect(page.locator('#palette')).toBeVisible();
+      // All three hints at once (the slow-camera one too): the worst case for the middle of a phone screen.
+      const ids = ['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette'];
       const boxes: { id: string; x: number; y: number; width: number; height: number }[] = [];
       for (const id of ids) {
         const el = page.locator(`#${id}, .${id}`).first();
@@ -125,7 +132,7 @@ for (const [w, h, name] of [
         const b = await el.boundingBox();
         if (b) boxes.push({ id, ...b });
       }
-      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['topbar', 'debug-readout', 'distance-hint', 'toast', 'looking', 'hud', 'dev-panel']));
+      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette']));
       const overlaps: string[] = [];
       for (let i = 0; i < boxes.length; i++)
         for (let j = i + 1; j < boxes.length; j++) {
@@ -150,7 +157,7 @@ for (const [w, h, name] of [
 }
 
 test.describe('several people', () => {
-  test('Switch player asks first, then clears the strings and hands over', async ({ page }) => {
+  test('Switch player asks first, then clears the strings and hands over', { tag: '@tracker' }, async ({ page }) => {
     await replay(page, 'two-people.json', twoPeopleScenario(20000));
     await expect.poll(async () => (await state(page)).strings.filter((s) => s.state === 'pinned').length, { timeout: 5000 }).toBe(1);
     const before = await state(page);
@@ -178,7 +185,7 @@ test.describe('several people', () => {
     await expect(page.locator('#toast')).toContainText('strings cleared');
   });
 
-  test('tapping on another person switches to them (no strings: no question)', async ({ page }) => {
+  test('tapping on another person switches to them (no strings: no question)', { tag: '@tracker' }, async ({ page }) => {
     await replay(page, 'two-people.json', twoPeopleScenario(20000));
     await expect.poll(async () => (await state(page)).strings.length, { timeout: 5000 }).toBe(1);
     // Clear the strings first, so the switch needs no confirm.

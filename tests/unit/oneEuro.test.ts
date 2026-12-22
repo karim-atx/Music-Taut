@@ -20,7 +20,8 @@ describe('OneEuroFilter', () => {
     expect(f.filter(0.42, 0)).toBe(0.42);
   });
 
-  it('cuts the wobble of a still point by more than half, at 30 fps and at 8 fps', () => {
+  // Round 2b: the display filter is lighter (1.5/5, less lag): under half at 30 fps, under 60% at 8 fps.
+  it('cuts the wobble of a still point by about half, at 30 fps and at 8 fps', () => {
     for (const fps of [30, 8]) {
       const f = new OneEuroFilter(() => TRACKING.oneEuro.image);
       const rand = noise(7);
@@ -34,7 +35,7 @@ describe('OneEuroFilter', () => {
           out.push(y - 0.5);
         }
       }
-      expect(rms(out), `${fps} fps`).toBeLessThan(rms(raw) * 0.5);
+      expect(rms(out), `${fps} fps`).toBeLessThan(rms(raw) * (fps >= 30 ? 0.5 : 0.6));
     }
   });
 

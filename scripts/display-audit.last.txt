@@ -1,0 +1,17 @@
+config | laptop still · wobble · lag · blinks/min | phone still · wobble · lag · blinks/min
+baseline | 1567 · 47.8 · 0.049 · 3.7 | 3954 · 34.3 · 0.068 · 3.1
+baseline + prediction | 1948 · 54.4 · 0.050 · 3.7 | 5051 · 43.3 · 0.066 · 3.1
+baseline + heavy display filter (0.3/12) | 1310 · 44.2 · 0.053 · 3.7 | 3401 · 32.4 · 0.073 · 3.1
+baseline + confirm 3 | 1511 · 46.2 · 0.046 · 2.1 | 3654 · 35.1 · 0.068 · 3.6
+baseline + plausibility | 1512 · 46.7 · 0.049 · 3.4 | 1165 · 34.7 · 0.063 · 2.7
+baseline + duplicates | 1401 · 47.1 · 0.049 · 3.3 | 3955 · 34.4 · 0.068 · 3.2
+baseline + label tie-break | 1567 · 47.8 · 0.049 · 3.7 | 3954 · 34.3 · 0.068 · 3.1
+tuned | 1380 · 48.3 · 0.048 · 1.2 | 1267 · 39.8 · 0.063 · 1.1
+tuned − prediction | 1127 · 44.1 · 0.050 · 1.2 | 863 · 33.4 · 0.066 · 1.1
+tuned − heavy filter | 1679 · 50.2 · 0.047 · 1.2 | 1698 · 43.0 · 0.058 · 1.2
+tuned − prediction − heavy filter | 1333 · 45.0 · 0.046 · 1.2 | 1168 · 35.9 · 0.059 · 1.2
+current | 1427 · 47.8 · 0.049 · 2.1 | 4163 · 35.6 · 0.062 · 3.7
+new (default) | 1277 · 45.2 · 0.050 · 2.5 | 1155 · 34.3 · 0.066 · 1.6
+new + prediction | 1601 · 49.3 · 0.050 · 2.5 | 1661 · 40.8 · 0.065 · 1.6
+new − motion-aware coasting | 1277 · 45.2 · 0.050 · 2.9 | 1089 · 34.0 · 0.064 · 1.7
+new + confirm 3 + plausibility | 1274 · 44.2 · 0.047 · 1.6 | 1164 · 34.6 · 0.062 · 1.4
