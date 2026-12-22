@@ -6,12 +6,12 @@ import { hz, pluck } from './sound';
 
 /** Low to high, a C major chord from left to right. */
 const SINGERS: { id: InstrumentId; midi: number; y: number; head: string }[] = [
-  { id: 'bass', midi: 36, y: 0.62, head: '<rect x="-44" y="-40" width="88" height="80" rx="24" fill="#FFC93C"/>' },
-  { id: 'oud', midi: 43, y: 0.4, head: '<path d="M0-50C30-44 44-8 40 16 36 44-36 44-40 16-44-8-30-44 0-50Z" fill="#FF6B5B"/>' },
-  { id: 'guitar', midi: 48, y: 0.56, head: '<circle r="43" fill="#FF8FB8"/>' },
-  { id: 'sitar', midi: 55, y: 0.34, head: '<path d="M0-48 13-31 34-34 34-13 48 0 34 13 34 34 13 31 0 48-13 31-34 34-34 13-48 0-34-13-34-34-13-31Z" fill="#FFF4E2"/>' },
-  { id: 'violin', midi: 64, y: 0.52, head: '<path d="M0-50 46 0 0 50-46 0Z" fill="#22C3A6"/>' },
-  { id: 'harp', midi: 72, y: 0.36, head: '<path d="M0-48 48 38H-48Z" fill="#9B7BFF" transform="translate(0 -2)"/>' },
+  { id: 'bass', midi: 36, y: 0.62, head: '<rect x="-44" y="-40" width="88" height="80" rx="24" fill="var(--string)"/>' },
+  { id: 'oud', midi: 43, y: 0.4, head: '<path d="M0-50C30-44 44-8 40 16 36 44-36 44-40 16-44-8-30-44 0-50Z" fill="var(--string)"/>' },
+  { id: 'guitar', midi: 48, y: 0.56, head: '<circle r="43" fill="var(--string)"/>' },
+  { id: 'sitar', midi: 55, y: 0.34, head: '<path d="M0-48 13-31 34-34 34-13 48 0 34 13 34 34 13 31 0 48-13 31-34 34-34 13-48 0-34-13-34-34-13-31Z" fill="var(--string)"/>' },
+  { id: 'violin', midi: 64, y: 0.52, head: '<path d="M0-50 46 0 0 50-46 0Z" fill="var(--string)"/>' },
+  { id: 'harp', midi: 72, y: 0.36, head: '<path d="M0-48 48 38H-48Z" fill="var(--string)" transform="translate(0 -2)"/>' },
 ];
 
 export function startChoir(root: HTMLElement, calm: boolean): void {
@@ -67,7 +67,7 @@ export function startChoir(root: HTMLElement, calm: boolean): void {
 
   new ResizeObserver(() => {
     cell = root.clientWidth / rows.length;
-    h = root.clientHeight;
+    h = rows[0]!.lines[0]!.parentElement!.clientHeight; // the string ends on its name plate
   }).observe(root);
   new IntersectionObserver(([entry]) => {
     visible = entry!.isIntersecting;
