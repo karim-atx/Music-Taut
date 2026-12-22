@@ -26,6 +26,8 @@ const liveTracks = (page: Page) =>
 
 test('hand tracking fails to load: no camera left on, and Try again really retries', { tag: '@tracker' }, async ({ page, context, browserName }) => {
   test.skip(browserName !== 'chromium', 'blocking the model inside the worker is checked in Chromium');
+  // Hand tracking loads three times here; under a full parallel run that takes longer than the default minute.
+  test.setTimeout(150_000);
   await countStreams(page);
   await context.route('**/models/hand_landmarker.task', (r) => r.abort());
   await page.goto('./?dev=1');
