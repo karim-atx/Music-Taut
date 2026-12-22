@@ -55,3 +55,18 @@ for (const [width, height] of SCREENS) {
     expect(m.choir).toBeLessThanOrEqual(height);
   });
 }
+
+for (const path of ['../', './']) {
+  test(`tab, bookmark and home screen icons load at ${path}`, async ({ page, request }) => {
+    await page.goto(path);
+    const links = await page.locator('link[rel=icon], link[rel=apple-touch-icon], link[rel=manifest]').evaluateAll((els) => els.map((e) => (e as HTMLLinkElement).href));
+    expect(links).toHaveLength(4);
+    const manifest = links.find((l) => l.endsWith('.webmanifest'))!;
+    const icons = ((await (await request.get(manifest)).json()) as { icons: { src: string }[] }).icons.map((i) => new URL(i.src, manifest).href);
+    for (const url of [...links, ...icons]) {
+      const res = await request.get(url);
+      expect(res.ok(), url).toBe(true);
+      expect(res.headers()['content-type'], url).not.toContain('text/html');
+    }
+  });
+}
