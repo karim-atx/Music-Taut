@@ -1,3 +1,4 @@
+import { mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -68,6 +69,25 @@ function servePublicWasmModules(): Plugin {
   };
 }
 
+/**
+ * Two pages: the landing page at / and the app at /play/. In the source the
+ * app keeps index.html (so `npm run dev` still opens it at the root) and the
+ * landing page is landing/index.html. The build puts each at its address;
+ * every asset path is absolute, so the files can move.
+ */
+function landingAtRoot(): Plugin {
+  return {
+    name: 'taut-landing-at-root',
+    apply: 'build',
+    closeBundle() {
+      mkdirSync('dist/play', { recursive: true });
+      renameSync('dist/index.html', 'dist/play/index.html');
+      renameSync('dist/landing/index.html', 'dist/index.html');
+      if (readdirSync('dist/landing').length === 0) rmSync('dist/landing', { recursive: true });
+    },
+  };
+}
+
 // GitHub Pages serves the site from https://karim-atx.github.io/Music-Taut/,
 // so every asset path must start with /Music-Taut/.
 //
@@ -79,10 +99,11 @@ export default defineConfig(({ mode }) => {
   const phone = mode === 'phone';
   return {
     base: '/Music-Taut/',
-    plugins: [contentSecurityPolicy(), servePublicWasmModules(), ...(phone ? [basicSsl({ name: 'taut-dev-phone' })] : [])],
+    plugins: [contentSecurityPolicy(), servePublicWasmModules(), landingAtRoot(), ...(phone ? [basicSsl({ name: 'taut-dev-phone' })] : [])],
     ...(phone ? { server: { host: true, port: 5174, strictPort: true } } : {}),
     build: {
       target: 'es2022',
+      rolldownOptions: { input: ['index.html', 'landing/index.html'] },
     },
     // The hand detection worker is an ES module worker (src/tracking/handLandmarker.ts).
     worker: {

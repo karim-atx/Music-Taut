@@ -1,0 +1,120 @@
+/* Landing page: the Memphis style from docs/PLAN.md, as flat colour fields. */
+:root {
+  color-scheme: light dark;
+  --ink: #1d1b3a;
+  --paper: #fff4e2;
+  --ground: light-dark(#fff4e2, #15132b);
+  --text: light-dark(#1d1b3a, #fff4e2);
+  --display: 'Space Grotesk', system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 17px/1.55 Inter, system-ui, sans-serif; overflow-x: clip; }
+h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1; letter-spacing: -0.035em; margin: 0; text-wrap: balance; }
+h2 { font-size: clamp(36px, 5.6vw, 76px); }
+p { margin: 0; text-wrap: pretty; }
+a { color: inherit; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 4px solid var(--ink); outline-offset: 4px; border-radius: 12px; }
+
+[data-instrument='guitar'] { --field: #ffc93c; --pop: #ff6b5b; }
+[data-instrument='violin'] { --field: #ff8fb8; --pop: #ffc93c; }
+[data-instrument='harp'] { --field: #6fdcf5; --pop: #ff8fb8; }
+[data-instrument='oud'] { --field: #a98bff; --pop: #ffc93c; }
+[data-instrument='bass'] { --field: #22c3a6; --pop: #ff8fb8; }
+[data-instrument='sitar'] { --field: #ff7a5c; --pop: #6fdcf5; }
+
+.go { display: inline-block; padding: 16px 28px; border: 3px solid var(--ink); border-radius: 999px; background: var(--paper); color: var(--ink); font: 700 clamp(18px, 1.6vw, 21px)/1.2 var(--display); text-decoration: none; box-shadow: 5px 6px 0 var(--ink); transition: transform 0.12s, box-shadow 0.12s; }
+.go:hover { transform: translate(2px, 2px); box-shadow: 3px 4px 0 var(--ink); }
+.go:active { transform: translate(5px, 6px); box-shadow: 0 0 0 var(--ink); }
+
+/* ---- The playable string ---- */
+.stage { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: max(620px, 100svh); background: var(--field); color: var(--ink); overflow: hidden; transition: background-color 0.35s; -webkit-user-select: none; user-select: none; }
+.stage header { display: flex; justify-content: space-between; align-items: center; padding: 14px clamp(16px, 3vw, 40px) 0; }
+.mark { display: block; width: clamp(92px, 9vw, 124px); height: auto; }
+#sound { min-height: 44px; padding: 0 16px; border: 2.5px solid var(--ink); border-radius: 999px; background: none; font-weight: 600; cursor: pointer; }
+.intro { padding: clamp(4px, 1.5vh, 20px) 20px 0; text-align: center; }
+h1 { max-width: 13ch; margin: 0 auto; font-size: clamp(44px, min(8vw, 12.5vh), 116px); line-height: 0.93; letter-spacing: -0.05em; }
+.intro p { max-width: 44ch; margin: clamp(12px, 2vh, 20px) auto clamp(14px, 2.2vh, 24px); font-size: clamp(16px, 1.4vw, 19px); }
+.play { position: relative; z-index: -1; flex: 1; min-height: 250px; }
+.hand { position: absolute; left: 0; top: 0; max-width: none; pointer-events: none; will-change: transform; }
+.string { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.string path, .singer path.edge, .singer path.core { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.edge { stroke: var(--ink); stroke-width: 13; }
+.glow { stroke: var(--pop); stroke-width: 7.5; transition: stroke 0.35s; }
+.string .core { stroke: #fff8e7; stroke-width: 3; }
+#confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#band { position: absolute; padding: 0; border: 0; background: none; touch-action: none; cursor: pointer; }
+.grip { position: absolute; left: -48px; top: -48px; width: 96px; height: 96px; border-radius: 50%; touch-action: none; cursor: grab; }
+.holding, .holding * { cursor: grabbing !important; }
+.note { position: absolute; left: 0; top: 0; padding: 3px 12px; border: 2.5px solid var(--ink); border-radius: 999px; background: var(--paper); font: 700 17px/1.4 var(--display); pointer-events: none; }
+.bar { position: relative; display: grid; justify-items: center; gap: 12px; padding: 0 16px clamp(16px, 3vh, 30px); text-align: center; }
+#tip { padding: 2px 12px; border-radius: 999px; background: var(--field); font-size: 16px; font-weight: 600; transition: background-color 0.35s; }
+.picker { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.picker button { min-height: 44px; padding: 0 17px; border: 2.5px solid var(--ink); border-radius: 999px; background: var(--field); font-weight: 600; cursor: pointer; transition: transform 0.12s; }
+.picker button:hover { transform: translateY(-3px); }
+.picker [aria-checked='true'] { background: var(--ink); color: var(--paper); }
+
+.shapes { position: absolute; inset: 0; z-index: -2; pointer-events: none; }
+.shapes svg { position: absolute; overflow: visible; fill: none; stroke: var(--ink); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.shapes .sun { left: 50%; bottom: -16%; width: min(74vw, 760px); translate: -50% 0; fill: var(--paper); stroke: none; opacity: 0.42; }
+.shapes .wave { left: 5%; top: 27%; width: 112px; stroke: #3d5afe; }
+.shapes .ring { right: 7%; top: 19%; width: 62px; stroke: var(--paper); stroke-width: 11; }
+.shapes .tri { left: 12%; top: 48%; width: 46px; fill: var(--pop); stroke: none; rotate: -16deg; transition: fill 0.35s; }
+.shapes .dots { right: 14%; top: 44%; width: 82px; stroke-width: 7; }
+.shapes .zig { right: 3%; top: 63%; width: 84px; stroke: var(--paper); rotate: 12deg; }
+.stage[data-hit='a'] .shapes svg:not(.sun) { animation: hop-a 0.45s cubic-bezier(0.3, 1.6, 0.6, 1); }
+.stage[data-hit='b'] .shapes svg:not(.sun) { animation: hop-b 0.45s cubic-bezier(0.3, 1.6, 0.6, 1); }
+@keyframes hop-a { 35% { transform: translateY(-16px) rotate(9deg) scale(1.08); } }
+@keyframes hop-b { 35% { transform: translateY(-16px) rotate(-9deg) scale(1.08); } }
+
+/* ---- Six singing strings ---- */
+.say { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 14px 40px; max-width: 1320px; margin: 0 auto; padding: clamp(60px, 9vw, 120px) clamp(20px, 4vw, 48px) clamp(28px, 4vw, 48px); }
+.say p { max-width: 34ch; font-size: 18px; }
+.singers { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); height: clamp(400px, 72vh, 680px); border-block: 4px solid var(--ink); touch-action: pan-y; }
+.singer { position: relative; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--field); color: var(--ink); cursor: pointer; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.singer:focus-visible { outline-offset: -10px; }
+.singer svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.singer .edge { stroke-width: 11; }
+.singer path.core { stroke: #fff8e7; stroke-width: 5; }
+.shape > * { stroke: var(--ink); stroke-width: 4.5; stroke-linejoin: round; }
+.white { fill: #fff; stroke: var(--ink); stroke-width: 3; }
+.pupils, .mouth { fill: var(--ink); }
+.singer path.smile { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
+.singer span { position: absolute; left: 50%; bottom: 16px; translate: -50% 0; padding: 2px 12px; border-radius: 999px; background: var(--field); font: 700 clamp(14px, 1.7vw, 22px)/1.4 var(--display); }
+
+/* ---- Three moves ---- */
+.moves { max-width: 1320px; margin: 0 auto; padding: clamp(72px, 10vw, 140px) clamp(20px, 4vw, 48px); }
+.moves ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(20px, 3vw, 44px); margin: clamp(32px, 5vw, 60px) 0 0; padding: 0; list-style: none; }
+.moves button { display: block; width: 100%; padding: 0; border: 3px solid #1d1b3a; border-radius: 28px; overflow: hidden; background: #ffc93c; cursor: pointer; aspect-ratio: 1; }
+.moves img { display: block; width: 100%; height: 100%; object-fit: cover; scale: 1.09; transition: scale 0.25s; }
+.moves button:hover img { scale: 1.15; }
+.moves .hit { animation: wobble 0.5s; }
+.moves h3 { margin: 22px 0 8px; font-size: clamp(26px, 3vw, 38px); }
+@keyframes wobble { 20% { rotate: -3deg; } 45% { rotate: 3deg; } 70% { rotate: -1.5deg; } }
+
+/* ---- Privacy ---- */
+.yours { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: clamp(28px, 5vw, 80px); padding: clamp(56px, 7vw, 96px) clamp(20px, 4vw, 64px); background: #fdf0e0; color: var(--ink); border-top: 4px solid var(--ink); }
+.yours p { max-width: 46ch; margin-top: 20px; font-size: 18px; }
+.yours img { display: block; width: 100%; height: auto; }
+
+footer { display: grid; justify-items: center; gap: 34px; padding: clamp(80px, 12vw, 160px) 20px 36px; background: #ff8fb8; color: var(--ink); text-align: center; border-top: 4px solid var(--ink); }
+footer h2 { font-size: clamp(46px, 9vw, 128px); line-height: 0.94; letter-spacing: -0.05em; }
+footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 28px; margin-top: clamp(36px, 6vw, 80px); }
+footer nav a { padding: 10px 0; font-weight: 600; text-underline-offset: 4px; }
+
+@media (max-width: 760px) {
+  .moves ol { grid-template-columns: 1fr; gap: 28px; }
+  .moves li { display: grid; grid-template-columns: 118px minmax(0, 1fr); column-gap: 20px; }
+  .moves button { grid-row: span 2; border-radius: 22px; }
+  .moves h3 { align-self: end; margin: 0 0 4px; }
+  .yours { grid-template-columns: 1fr; }
+  .picker { gap: 6px; }
+  .picker button { padding: 0 13px; }
+
+  .shapes .sun { width: 118vw; bottom: 2%; }
+  .shapes .ring { top: 40%; right: 4%; width: 40px; }
+  .shapes .tri { left: 5%; top: 41%; width: 34px; }
+  .shapes .wave, .shapes .dots, .shapes .zig { display: none; }
+}
+@media (max-height: 560px) and (orientation: landscape) { .stage { min-height: 620px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
