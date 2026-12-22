@@ -642,7 +642,7 @@ function draw(now: number): void {
   calibration.tick(now, null);
   if (state.mode === 'live') {
     cameraFpsHintEl.hidden = !cameraFpsHint.update(now);
-    slowHintEl.hidden = !slowHint.update(stats.fps, now) || !cameraFpsHintEl.hidden;
+    slowHintEl.hidden = !slowHint.update(stats.fps, state.hands.length, now) || !cameraFpsHintEl.hidden;
   }
   updateDebug(now);
   requestAnimationFrame(draw);

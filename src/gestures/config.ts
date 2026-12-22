@@ -264,10 +264,11 @@ export const GESTURES = {
     pinHistoryMs: 1200,
     pinRewindMs: 250,
     /**
-     * A stretching string is cancelled if both its hands are out of view this long (one lost hand: its end slips and
-     * pins after `regrabMs`; both lost: no pin, the cancel decides).
+     * Both hands out of view mid-stretch: the string pins at its last steady length (each end where its fingers were
+     * last closed) after this long, unless a hand comes back first. Before, it was cancelled; on slow devices hands
+     * that left the frame lost the string. (One lost hand: its end slips and pins after `regrabMs`.)
      */
-    cancelAfterMs: 500,
+    bothGoneMs: 500,
     /** Up to this many strings; a 7th removes the oldest with a fade. */
     maxStrings: 6,
     /** Fade-out time of a removed string. */

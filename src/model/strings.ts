@@ -16,8 +16,8 @@
  *    ends pin `finalReleaseMs` after a release by opening, or `regrabMs`
  *    after the last hand was lost.
  * 4. Pin: when both ends have pinned, the string keeps its instrument and
- *    note. If both holding hands are out of view for `cancelAfterMs`, the
- *    string is cancelled.
+ *    note. If both holding hands are out of view for `bothGoneMs`, it pins at
+ *    its last steady length (each end where its fingers were last closed).
  * 5. Limit: up to 6 strings. Pinning a 7th removes the oldest with a fade, so
  *    play is never blocked.
  *
@@ -117,8 +117,6 @@ export class StringBoard {
   private palm: number | null = null;
   /** Pinch serials already used to make a string (a pinch makes at most one). */
   private used = new Set<string>();
-  /** When each holding hand was last seen. */
-  private seen = new Map<number, number>();
   /** The live string's ends. */
   private ends: Record<'a' | 'b', EndTrack | null> = { a: null, b: null };
   /** Since when no end of the live string is held, and how the last one let go (QA round 2: the final release). */
@@ -164,7 +162,6 @@ export class StringBoard {
   /** Feed the main player's hands (only those in view) for one frame. */
   update(hands: readonly StringHand[], t: number): StringEvent[] {
     const events: StringEvent[] = [];
-    for (const h of hands) this.seen.set(h.id, t);
     // Forget faded-out strings.
     this.list = this.list.filter((s) => s.state !== 'removing' || t - (s.removedAt ?? t) < this.cfg.removeFadeMs);
 
@@ -238,16 +235,6 @@ export class StringBoard {
   private stretch(s: TautString, hands: readonly StringHand[], t: number, events: StringEvent[]): void {
     const byId = new Map(hands.map((h) => [h.id, h]));
     const holders = new Set([s.aHand, s.bHand].filter((x): x is number => x !== null));
-    // Both ends' hands (holding or slipping) out of view too long: the string is cancelled.
-    const gone = (e: EndTrack | null) => e !== null && !byId.has(e.hand) && t - (this.seen.get(e.hand) ?? t) > this.cfg.cancelAfterMs;
-    if (gone(this.ends.a) && gone(this.ends.b)) {
-      this.list = this.list.filter((x) => x !== s);
-      this.pitch = null;
-      this.ends = { a: null, b: null };
-      this.noneHeld = null;
-      events.push({ type: 'cancelled', id: s.id });
-      return;
-    }
     // Pass 1: held ends follow their pinch; an end whose pinch ended (or whose hand is lost) starts slipping.
     let lastWhy: 'released' | 'lost' | null = null;
     for (const end of ['a', 'b'] as const) {
@@ -284,14 +271,15 @@ export class StringBoard {
       const slip = end === 'a' ? s.aSlip : s.bSlip;
       if (!e || slip === null) continue;
       const otherHeld = (end === 'a' ? s.bHand : s.aHand) !== null;
-      // Both hands out of view: the string is cancelled after `cancelAfterMs` (PLAN.md), unless one comes back first.
+      // Both hands out of view: the string pins at its last steady length after `bothGoneMs` (PLAN.md), unless a hand
+      // comes back first.
       const bothGone = !!this.ends.a && !!this.ends.b && !byId.has(this.ends.a.hand) && !byId.has(this.ends.b.hand);
       const pinAt = otherHeld
         ? slip + this.cfg.slipHeldMs
         : bothGone
-          ? Infinity
+          ? this.noneHeld!.since + this.cfg.bothGoneMs
           : this.noneHeld!.since + (this.noneHeld!.why === 'released' ? this.cfg.finalReleaseMs : this.cfg.regrabMs);
-      const shown = Number.isFinite(pinAt) ? pinAt : this.noneHeld!.since + this.cfg.cancelAfterMs;
+      const shown = pinAt;
       if (end === 'a') s.aPinAt = shown;
       else s.bPinAt = shown;
       // A pinch by the same hand, or another of the player's hands near the end, picks it up again. The end's own
@@ -415,6 +403,5 @@ export class StringBoard {
   /** Forgets which pinches were used (after a player switch, pinch states start over). */
   resetHands(): void {
     this.used.clear();
-    this.seen.clear();
   }
 }
