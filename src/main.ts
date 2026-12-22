@@ -43,6 +43,7 @@ import { LoopStats, formatLoop, type FrameLoop } from './dev/loopStats';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
 import { loadFingerMode, saveFingerMode } from './ui/choiceStore';
+import { ScreenWakeLock } from './ui/wakeLock';
 import { baseThresholds } from './gestures/pinch';
 import { SideOnHint } from './gestures/sideHint';
 import {
@@ -238,6 +239,19 @@ function onTierChange(ch: TierChange): void {
 let audio: AudioEngine | null = null;
 const vibrations = new Map<number, Vibration>();
 
+const wakeLock = new ScreenWakeLock();
+
+/**
+ * Coming back to the page (another app, the lock screen): the browser may have suspended the sound and let go of
+ * the screen lock; take both back. Any tap resumes the sound too (iOS allows that only inside a tap).
+ */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  audio?.resume();
+  if (state.mode === 'live') void wakeLock.onVisible();
+});
+window.addEventListener('pointerdown', () => audio?.resume(), { capture: true, passive: true });
+
 /** Starts sound. Must run inside a tap or click handler. */
 function ensureAudio(): void {
   if (!audio) audio = new AudioEngine();
@@ -249,18 +263,26 @@ function ensureAudio(): void {
 const pageStart = performance.now();
 // No WebGL (or no wasm SIMD): MediaPipe cannot run, so the model is not loaded and the start card says why at once.
 const trackingSupport = checkTracking();
-const trackerReady: Promise<Tracker> = (trackingSupport.ok ? import('./tracking/handLandmarker').then((m) => m.createTracker()) : Promise.reject(new Error(trackingSupport.message))).then((t) => {
-  state.tracker = t;
-  state.timing.pageToTrackerReady = performance.now() - pageStart;
-  return t;
-});
-trackerReady.catch((err: unknown) => {
-  // Shown at once, not only when Start is pressed, so nobody waits for hand tracking that will never come.
-  state.trackerError = trackingSupport.ok ? `Hand tracking could not load (${err instanceof Error ? err.message : String(err)}). Please reload the page.` : (trackingSupport.message ?? 'This browser cannot run hand tracking.');
-  if (state.mode !== 'idle') return; // Start's own error handling reports it
-  startError.hidden = false;
-  startError.textContent = state.trackerError;
-});
+/** Loads hand tracking; again on "Try again" after a failure (a network hiccup, a GPU that was busy). */
+function loadTracker(): Promise<Tracker> {
+  const p = (trackingSupport.ok ? import('./tracking/handLandmarker').then((m) => m.createTracker()) : Promise.reject(new Error(trackingSupport.message))).then((t) => {
+    state.tracker = t;
+    state.timing.pageToTrackerReady = performance.now() - pageStart;
+    return t;
+  });
+  p.catch((err: unknown) => {
+    // Shown at once, not only when Start is pressed, so nobody waits for hand tracking that will never come.
+    state.trackerError = trackingSupport.ok
+      ? `Hand tracking could not load (${err instanceof Error ? err.message : String(err)}). Press Try again, or reload the page.`
+      : (trackingSupport.message ?? 'This browser cannot run hand tracking.');
+    if (state.mode !== 'idle') return; // Start's own error handling reports it
+    startError.hidden = false;
+    startError.textContent = state.trackerError;
+    startButton.textContent = trackingSupport.ok ? 'Try again' : startButton.textContent;
+  });
+  return p;
+}
+let trackerReady: Promise<Tracker> = loadTracker();
 
 // ---------- each detection result ----------
 
@@ -364,6 +386,8 @@ function handleOutput(out: Pick<EngineOutput, 'strings' | 'plucks' | 'player'>, 
       showToast('New player — strings cleared');
     } else if (e.type === 'released') showToast('Player left — the next person to pinch plays');
   }
+  // The question was settled without an answer (the app switched by itself, or the person left): close it.
+  if (!confirmEl.hidden && !engine.player.confirming) hideConfirm();
   updateHud();
 }
 
@@ -1227,19 +1251,29 @@ async function startLive(): Promise<void> {
     startError.textContent = support.message ?? 'This browser cannot run hand tracking.';
     return;
   }
-  try {
-    const [cam, tracker] = await Promise.all([state.camera ? Promise.resolve(state.camera) : startCamera(video), trackerReady]);
-    state.camera = cam;
-    state.tracker = tracker;
-  } catch (err) {
+  // Hand tracking failed before: "Try again" really loads it again.
+  if (state.trackerError && !state.tracker && trackingSupport.ok) {
+    state.trackerError = null;
+    trackerReady = loadTracker();
+  }
+  const [camResult, trackerResult] = await Promise.allSettled([state.camera ? Promise.resolve(state.camera) : startCamera(video), trackerReady]);
+  if (camResult.status === 'fulfilled' && trackerResult.status === 'fulfilled') {
+    state.camera = camResult.value;
+    state.tracker = trackerResult.value;
+  } else {
+    // Never leave the camera on without hand tracking: each "Try again" would open another stream.
+    if (camResult.status === 'fulfilled') camResult.value.stop();
+    state.camera = null;
     state.mode = 'idle';
     startButton.disabled = false;
     startButton.textContent = 'Try again';
     startError.hidden = false;
+    const err = camResult.status === 'rejected' ? camResult.reason : (trackerResult as PromiseRejectedResult).reason;
     startError.textContent =
       err instanceof CameraError ? err.message : (state.trackerError ?? `Hand tracking could not load (${err instanceof Error ? err.message : String(err)}).`);
     return;
   }
+  watchCameraEnd(state.camera);
   enterLive();
   state.timing.startToLive = performance.now() - state.startedAt;
   // In the background: drop to 640×480 if this camera is too slow at 1280×720,
@@ -1256,6 +1290,40 @@ async function startLive(): Promise<void> {
     .catch((err: unknown) => console.warn('Could not read or set the camera settings.', err));
 }
 
+/**
+ * The camera stopped by itself (unplugged, taken by another app, a long phone lock): back to the start card with a
+ * clear message; Start turns it on again. Strings stay.
+ */
+function watchCameraEnd(cam: CameraSession): void {
+  const track = cam.stream.getVideoTracks()[0];
+  track?.addEventListener('ended', () => {
+    if (state.camera !== cam) return;
+    leaveLive('The camera stopped (it may have been unplugged or taken by another app). Press Start camera to turn it back on.');
+  }, { once: true });
+}
+
+/** From live play back to the start card, camera off, with `message` on the card. */
+function leaveLive(message: string): void {
+  if (recorder.isRecording) recordButton.click();
+  state.stopFrameLoop?.();
+  state.stopFrameLoop = null;
+  state.camera?.stop();
+  state.camera = null;
+  state.mode = 'idle';
+  state.source = null;
+  resetHands();
+  wakeLock.release();
+  hideConfirm();
+  startCard.hidden = false;
+  hud.hidden = true;
+  lookingEl.hidden = true;
+  syncPickerUi();
+  startButton.disabled = false;
+  startButton.textContent = 'Start camera';
+  startError.hidden = false;
+  startError.textContent = message;
+}
+
 function enterLive(): void {
   const cam = state.camera;
   const tracker = state.tracker;
@@ -1263,6 +1331,7 @@ function enterLive(): void {
   state.mode = 'live';
   state.source = cameraSource(cam, tracker);
   resetHands();
+  void wakeLock.request();
   stats.reset();
   loopStats.reset();
   slowHint.reset();
@@ -1606,6 +1675,8 @@ if (devMode) {
         trackerWarmupMs: state.tracker?.warmupMs ?? null,
         trackerReady: state.tracker !== null,
         trackerError: state.trackerError,
+        wakeLock: wakeLock.held,
+        confirmShown: !confirmEl.hidden,
         // The camera image on screen (CSS px), how much of it shows, and the hand outlines (upright view tests).
         view: (() => {
           const v = currentView();
@@ -1672,6 +1743,12 @@ if (devMode) {
     },
     /** Shows a message (for the layout tests). */
     toast: (text: string) => showToast(text),
+    /** Plays an action as the app would (tests: settle the switch question without its buttons). */
+    act: (a: PlayAction) => doAction(a),
+    /** Suspends the sound, as a phone does when the app is left (tests). */
+    suspendAudio: () => audio?.ctx.suspend(),
+    /** Shows the switch question (tests). */
+    showConfirm: (reason: 'switch' | 'takeover') => showConfirm(reason),
     /** Changes how many hands the tracker looks for, as a second person would (for the browser tests). */
     setMaxHands: (n: number) => state.tracker?.setMaxHands(n),
   };

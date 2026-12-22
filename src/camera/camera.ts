@@ -237,11 +237,16 @@ export function onEachVideoFrame(video: HTMLVideoElement, onFrame: (nowMs: numbe
     let handle = 0;
     const tick = (now: number, meta?: { captureTime?: number }) => {
       if (stopped) return;
+      // The next frame is asked for first, so an error in onFrame never stops the loop.
+      handle = video.requestVideoFrameCallback(tick);
       // captureTime: when the camera captured the frame (performance clock; Chrome, for camera streams). Values in
       // the future, or over 500 ms old (another clock), are treated as missing (QA round 2, vision F6).
       const capture = meta?.captureTime;
-      onFrame(now, typeof capture === 'number' && capture > 0 && capture <= now && now - capture < 500 ? capture : undefined);
-      handle = video.requestVideoFrameCallback(tick);
+      try {
+        onFrame(now, typeof capture === 'number' && capture > 0 && capture <= now && now - capture < 500 ? capture : undefined);
+      } catch (err) {
+        console.warn('A camera frame could not be handled.', err);
+      }
     };
     handle = video.requestVideoFrameCallback(tick);
     return () => {
@@ -254,11 +259,15 @@ export function onEachVideoFrame(video: HTMLVideoElement, onFrame: (nowMs: numbe
   const tick = (now: number) => {
     if (stopped) return;
     const v = video as HTMLVideoElement;
+    raf = requestAnimationFrame(tick);
     if (v.currentTime !== lastTime) {
       lastTime = v.currentTime;
-      onFrame(now);
+      try {
+        onFrame(now);
+      } catch (err) {
+        console.warn('A camera frame could not be handled.', err);
+      }
     }
-    raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
   return () => {

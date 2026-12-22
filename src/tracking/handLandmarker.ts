@@ -75,9 +75,14 @@ async function createMainThreadTracker(maxHands: number, fixedHands: boolean, cp
     canPose: false,
     busy: false,
     detect(video, timestampMs) {
-      const t0 = performance.now();
-      const hands = toHandFrames(landmarker.detectForVideo(video, nextTs(timestampMs)));
-      return Promise.resolve({ hands, detectionMs: performance.now() - t0 });
+      // A failed frame is a rejected promise, never a throw: a throw here stopped the frame loop for good.
+      try {
+        const t0 = performance.now();
+        const hands = toHandFrames(landmarker.detectForVideo(video, nextTs(timestampMs)));
+        return Promise.resolve({ hands, detectionMs: performance.now() - t0 });
+      } catch (err) {
+        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+      }
     },
     close() {
       // close() can throw in Firefox (mediapipe issue #6433).
@@ -125,10 +130,13 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
   let poseWorker: Worker | null = null;
   let poseBusy = false;
   let poseFailed = false;
+  let poseFrameWarned = false;
   let poseId = 1;
   let freshPoses: { poses: PoseFrame[]; poseMs: number } | null = null;
   const startPose = (): Worker | null => {
-    if (poseWorker || poseFailed) return poseWorker;
+    // Once the pose model has failed to load, no more frames are sent (before, one went every pose frame).
+    if (poseFailed) return null;
+    if (poseWorker) return poseWorker;
     try {
       poseWorker = new Worker(new URL('./pose.worker.ts', import.meta.url), { type: 'module' });
     } catch (err) {
@@ -145,8 +153,17 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
       poseBusy = false;
       const m = e.data;
       if (m.error) {
-        console.warn('Pose Landmarker unavailable; grouping hands by position.', m.error);
-        poseFailed = true;
+        if (m.loadFailed) {
+          // The model could not load: stop for good and free the worker.
+          console.warn('Pose Landmarker unavailable; grouping hands by position.', m.error);
+          poseFailed = true;
+          poseWorker?.terminate();
+          poseWorker = null;
+        } else if (!poseFrameWarned) {
+          // One frame failed: the next ones may well work.
+          poseFrameWarned = true;
+          console.warn('Pose detection failed for a frame.', m.error);
+        }
         return;
       }
       if (!m.poses) return;

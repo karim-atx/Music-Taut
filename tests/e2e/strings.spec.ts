@@ -187,6 +187,16 @@ test.describe('several people', () => {
     await expect(page.locator('#toast')).toContainText('strings cleared');
   });
 
+  test('the switch question closes when the app settles it by itself', { tag: '@tracker' }, async ({ page }) => {
+    await replay(page, 'two-people.json', twoPeopleScenario(20000));
+    await expect.poll(async () => (await state(page)).strings.filter((x) => x.state === 'pinned').length, { timeout: 5000 }).toBe(1);
+    await page.locator('#switch-button').click();
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    // Settled without its buttons (as when a takeover confirms itself after 8 s): the box must not stay open.
+    await page.evaluate(() => (window as unknown as { __taut: { act(a: unknown): void } }).__taut.act({ type: 'confirm', accept: true }));
+    await expect(page.getByRole('alertdialog')).toBeHidden();
+  });
+
   test('tapping on another person switches to them (no strings: no question)', { tag: '@tracker' }, async ({ page }) => {
     await replay(page, 'two-people.json', twoPeopleScenario(20000));
     await expect.poll(async () => (await state(page)).strings.length, { timeout: 5000 }).toBe(1);
