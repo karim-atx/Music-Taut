@@ -1,5 +1,5 @@
 /**
- * Round 3 measurements (docs/qa/round1-synthesis.md, docs/qa/round1-results.md).
+ * Round 3 measurements (docs/history/qa/round1-synthesis.md, docs/history/qa/round1-results.md).
  * Runs unchanged on the code before Round 3 (bef5a0e) and after, so the
  * before/after numbers come from one method.
  *

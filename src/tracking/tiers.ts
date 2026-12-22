@@ -1,6 +1,6 @@
 /**
  * Capability tiers (Round 3, QA-1 F7 and "Tiers"; reworked after QA round 2,
- * docs/qa/round2-vision-devices.md findings 1–2): how much side work this
+ * docs/history/qa/round2-vision-devices.md findings 1–2): how much side work this
  * device can afford while hand tracking stays smooth. Chosen at start from
  * what the browser says, set by the first measurement with a hand in view,
  * then stepped down when the device slows down (heat) and back up when it

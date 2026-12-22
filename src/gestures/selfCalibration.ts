@@ -1,6 +1,6 @@
 /**
  * Guarded online self-calibration of the picker-mode distance start
- * (GESTURES.pinch.selfCal; docs/qa/round1-synthesis.md, conflict 1). Pure.
+ * (GESTURES.pinch.selfCal; docs/history/qa/round1-synthesis.md, conflict 1). Pure.
  *
  * Learns this player's thumb–index distance (hand sizes) when touching and
  * when open, during play, and moves the start level `on` towards a value

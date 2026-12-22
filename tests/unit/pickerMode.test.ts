@@ -58,7 +58,7 @@ describe('picker mode: the index pinch', () => {
 });
 
 describe('picker mode on the held-out pinch tests (shipped tracking)', () => {
-  // Measured with this code (one file each, so higher than the pooled rates in docs/qa/round1-results.md); limits a
+  // Measured with this code (one file each, so higher than the pooled rates in docs/history/qa/round1-results.md); limits a
   // little past them.
   it.each([
     ['pinch-test/laptop-2', { palm: 0.9, back: 0.85 }, 2.8], // 2.60 false pinches/min

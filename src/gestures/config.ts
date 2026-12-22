@@ -42,7 +42,7 @@ export const GESTURES = {
     /** Legacy release (`release.mode` 'score'): a held pinch is released after its score stays below `off` this long. */
     releaseMs: 80,
     /**
-     * Forgiving release (Round 3, docs/qa/round1-synthesis.md #1). In 'gap'
+     * Forgiving release (Round 3, docs/history/qa/round1-synthesis.md #1). In 'gap'
      * mode a held pinch ends only when the fingers are clearly open in the
      * picture *and* the classifier agrees, for `holdMs`; never from one frame,
      * a neighbouring finger taking the classifier's probability, a turn of the
