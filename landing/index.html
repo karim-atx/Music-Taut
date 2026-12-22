@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Taut: pull music out of thin air</title>
+    <meta name="description" content="A string instrument you play through your webcam. Pinch to pull out a string, flick to play it. Free, in your browser, and your video never leaves your device." />
+    <meta property="og:title" content="Taut: pull music out of thin air" />
+    <meta property="og:description" content="A string instrument you play through your webcam. Pinch to pull out a string, flick to play it." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://taut.atraxia.org/" />
+    <meta property="og:image" content="https://taut.atraxia.org/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Two cartoon hands stretching a yellow string under the words Pull music out of thin air" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#22c3a6" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="Taut" />
+    <link rel="stylesheet" href="/src/landing/landing.css" />
+  </head>
+  <body>
+    <main>
+      <section id="stage" class="stage" data-instrument="guitar">
+        <div class="shapes" aria-hidden="true">
+          <svg class="sun" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" /></svg>
+          <svg class="wave" viewBox="0 0 124 30"><path d="M5 20q9-20 19 0t19 0 19 0 19 0 19 0 19 0" /></svg>
+          <svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="22" /></svg>
+          <svg class="tri" viewBox="0 0 60 60"><path d="M30 6 55 50H5Z" /></svg>
+          <svg class="dots" viewBox="0 0 72 52"><path d="M6 6h.1M26 6h.1M46 6h.1M66 6h.1M6 26h.1M26 26h.1M46 26h.1M66 26h.1M6 46h.1M26 46h.1M46 46h.1M66 46h.1" /></svg>
+          <svg class="zig" viewBox="0 0 92 30"><path d="m5 25 16-20 16 20L53 5l16 20L85 5" /></svg>
+        </div>
+
+        <header>
+          <img class="mark" src="/wordmark-light.svg" alt="Taut" width="130" height="60" />
+          <button id="sound" type="button" aria-pressed="true">Sound on</button>
+        </header>
+
+        <div class="intro">
+          <h1>Pull music out of thin air</h1>
+          <p>Taut turns your webcam into a string instrument. Pinch to pull out a string, flick to play it.</p>
+          <a class="go" data-play href="play/">Play with your camera</a>
+        </div>
+
+        <div id="play" class="play">
+          <img id="hand-left" class="hand" src="/landing/hand-left.svg" alt="" draggable="false" />
+          <img id="hand-right" class="hand" src="/landing/hand-right.svg" alt="" draggable="false" />
+          <svg id="string" class="string" aria-hidden="true"><path class="edge" /><path class="glow" /><path class="core" /></svg>
+          <canvas id="confetti" aria-hidden="true"></canvas>
+          <button id="band" type="button" aria-label="Pluck the string"></button>
+          <div id="grip-left" class="grip" role="slider" tabindex="0" aria-label="Left hand: stretch the string" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5"></div>
+          <div id="grip-right" class="grip" role="slider" tabindex="0" aria-label="Right hand: stretch the string" aria-valuemin="0" aria-valuemax="10" aria-valuenow="5"></div>
+          <output id="note" class="note"></output>
+        </div>
+
+        <div class="bar">
+          <p id="tip">Flick the string or drag a hand</p>
+          <div id="picker" class="picker" role="radiogroup" aria-label="Instrument"></div>
+        </div>
+      </section>
+
+      <section class="choir" aria-labelledby="choir-title">
+        <div class="say">
+          <h2 id="choir-title">Meet the strings</h2>
+          <p>Six instruments, six personalities. Sweep across them and they sing.</p>
+        </div>
+        <div id="choir" class="singers"></div>
+      </section>
+
+      <section class="moves" aria-labelledby="moves-title">
+        <h2 id="moves-title">Three moves and you’re playing</h2>
+        <ol id="moves">
+          <li><button type="button" data-move="pinch"><img src="/illustrations/step-pinch.webp" alt="" width="900" height="900" loading="lazy" /></button><h3>Pinch</h3><p>Touch finger and thumb together on both hands. A string appears between them.</p></li>
+          <li><button type="button" data-move="stretch"><img src="/illustrations/step-stretch.webp" alt="" width="900" height="900" loading="lazy" /></button><h3>Stretch</h3><p>Pull your hands apart. The longer the string, the lower the note.</p></li>
+          <li><button type="button" data-move="flick"><img src="/illustrations/step-flick.webp" alt="" width="900" height="900" loading="lazy" /></button><h3>Flick</h3><p>Open your hands to pin the string, then flick it with a finger.</p></li>
+        </ol>
+      </section>
+
+      <section class="yours" aria-labelledby="yours-title">
+        <div>
+          <h2 id="yours-title">Your video stays with you</h2>
+          <p>Taut follows your hands inside your own browser. The picture is never uploaded, and there’s no account to make and nothing to install.</p>
+          <p>It’s free, open source, and works on laptops and phones. It’s also in beta, so expect the odd wobbly note.</p>
+        </div>
+        <img src="/illustrations/people-lineup.webp" alt="Three cartoon people pinching, stretching and flicking a glowing string" width="1672" height="941" loading="lazy" />
+      </section>
+
+      <footer>
+        <h2>Go on, grab a string</h2>
+        <div class="buttons">
+          <a class="go" data-play href="play/">Play with your camera</a>
+          <a class="go coffee" href="https://buymeacoffee.com/karimkhaldi">Buy me a coffee</a>
+        </div>
+        <nav aria-label="More">
+          <a href="https://github.com/karim-atx/Music-Taut">Source code</a>
+          <a href="https://atraxia.org">Made by Atraxia</a>
+        </nav>
+      </footer>
+    </main>
+    <script type="module" src="/src/landing/main.ts"></script>
+  </body>
+</html>

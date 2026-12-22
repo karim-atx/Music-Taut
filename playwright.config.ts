@@ -9,7 +9,8 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
-    baseURL: `http://localhost:${PORT}/Music-Taut/`,
+    // The app; the landing page is one level up (tests/e2e/landing.spec.ts).
+    baseURL: `http://localhost:${PORT}/Music-Taut/play/`,
     trace: 'retain-on-failure',
   },
   projects: [
