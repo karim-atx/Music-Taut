@@ -54,7 +54,8 @@ export type PlayAction =
   | { type: 'drag'; at: Pt }
   | { type: 'drop'; remove?: boolean }
   | { type: 'delete'; stringId: number }
-  | { type: 'mute'; stringId: number };
+  | { type: 'mute'; stringId: number }
+  | { type: 'undo' };
 
 /** Who holds a string moved by touch or mouse (StringBoard.grab); hands have their own names (tools.ts). */
 export const TOUCH_HOLDER = 'touch';
@@ -128,6 +129,8 @@ export class PlayPipeline {
         return strings(board.remove(a.stringId, t));
       case 'mute':
         return strings(board.mute(a.stringId));
+      case 'undo':
+        return strings(board.undo(t));
     }
   }
 

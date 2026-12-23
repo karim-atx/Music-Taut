@@ -578,6 +578,54 @@ button[aria-pressed='true'] {
   --shadow: var(--memphis-sun);
 }
 
+/* Round-ish icon buttons in the controls (More, Undo). */
+.hud .icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 46px;
+  padding: 0;
+}
+
+.hud button {
+  flex: none;
+  white-space: nowrap;
+}
+
+#undo-button {
+  --shadow: var(--memphis-mint);
+}
+
+/* Rarely needed controls: above the row on laptops and upright phones, beside the column on phones sideways. */
+.more-panel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 14px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 250px;
+  padding: 12px;
+  background: var(--ui-panel);
+  border: var(--ui-outline-width) solid var(--ui-outline);
+  border-radius: 18px;
+  box-shadow: 4px 4px 0 var(--memphis-lilac);
+  z-index: 4;
+}
+
+.more-panel button {
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 14px;
+  border-radius: 14px;
+  font-size: 0.85rem;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+#finger-mode-button {
+  --shadow: var(--memphis-lilac);
+}
+
 /*
  * Phones in portrait: controls in a row at the bottom, within thumb reach;
  * the folded dev tools pill sits top right.
@@ -588,6 +636,23 @@ button[aria-pressed='true'] {
     right: auto;
     transform: translateX(-50%);
     bottom: max(20px, env(safe-area-inset-bottom));
+    /* A second row rather than off the screen, if there are ever too many. */
+    flex-wrap: wrap;
+    justify-content: center;
+    width: max-content;
+    max-width: calc(100vw - 16px);
+    gap: 8px;
+  }
+  .hud button {
+    padding: 0 12px;
+    font-size: 0.85rem;
+  }
+  .hud .icon-button {
+    width: 44px;
+  }
+  .more-panel {
+    right: 50%;
+    transform: translateX(50%);
   }
   .dev-panel {
     left: auto;
@@ -646,6 +711,18 @@ button[aria-pressed='true'] {
     transform: translateY(-50%);
     flex-direction: column;
     align-items: stretch;
+    gap: 8px;
+  }
+  .hud .icon-button {
+    width: 100%;
+  }
+  .hud .count {
+    justify-content: center;
+  }
+  .more-panel {
+    right: calc(100% + 14px);
+    bottom: auto;
+    top: 0;
   }
   .debug-readout {
     top: max(10px, env(safe-area-inset-top));
@@ -753,17 +830,6 @@ button[aria-pressed='true'] {
   .palette button[aria-pressed='true'] { color: var(--memphis-indigo); }
   .palette [data-instrument='violin'][aria-pressed='true'],
   .palette [data-instrument='oud'][aria-pressed='true'] { color: #FFFFFF; }
-}
-
-/* "Advanced: choose instrument by finger": a two-line toggle, so the controls stay one row on phones. */
-#finger-mode-button {
-  --shadow: var(--memphis-lilac);
-  max-width: 158px;
-  min-height: 44px;
-  padding: 4px 14px;
-  border-radius: 16px;
-  font-size: 0.72rem;
-  line-height: 1.15;
 }
 
 #finger-mode-button[aria-pressed='true'] {

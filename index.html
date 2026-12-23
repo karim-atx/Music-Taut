@@ -104,9 +104,18 @@
     <div id="string-menu" class="string-menu" role="group" hidden></div>
 
     <nav id="hud" class="hud" aria-label="Playing controls" hidden>
-      <button id="finger-mode-button" type="button" aria-pressed="false" title="Off: choose the instrument on the palette, then pinch index fingers. On: the fingers you pinch choose it.">Advanced: choose instrument by finger</button>
+      <button id="more-button" class="icon-button" type="button" aria-label="More controls" aria-expanded="false" aria-controls="more-panel">
+        <svg class="line-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>
+      </button>
+      <!-- Controls that are rarely needed, so the row stays short. -->
+      <div id="more-panel" class="more-panel" role="group" aria-label="More controls" hidden>
+        <button id="finger-mode-button" type="button" aria-pressed="false" title="Off: choose the instrument on the palette, then pinch index fingers. On: the fingers you pinch choose it.">Advanced: choose instrument by finger</button>
+      </div>
       <button id="switch-button" type="button" hidden>Switch player</button>
       <output id="string-count" class="count" aria-label="Strings">0/6</output>
+      <button id="undo-button" class="icon-button" type="button" aria-label="Undo" title="Undo" disabled>
+        <svg class="line-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5L4 10L9 15M4 10H14Q20 10 20 15T14 20H10"/></svg>
+      </button>
       <button id="clear-button" type="button" disabled>Clear all</button>
     </nav>
 

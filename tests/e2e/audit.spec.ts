@@ -123,6 +123,7 @@ test('picker mode is the default: index pinches make the chosen instrument; "Adv
   await load(page, 'string.json', JSON.stringify(recording(stringScenario(['index', 'index']))));
   await expect.poll(async () => (await state(page)).mode).toBe('replay');
   const toggle = page.getByRole('button', { name: 'Advanced: choose instrument by finger' });
+  await page.getByRole('button', { name: 'More controls' }).click();
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   expect((await state(page)).picker).toBe('guitar');
@@ -141,6 +142,7 @@ test('picker mode is the default: index pinches make the chosen instrument; "Adv
   expect((await state(page)).picker).toBeNull();
   await load(page, 'string.json', JSON.stringify(recording(stringScenario(['index', 'pinky']))));
   await expect.poll(async () => (await state(page)).strings.find((s) => s.state === 'pinned')?.instrument ?? null, { timeout: 10_000 }).toBe('sitar');
+  await page.getByRole('button', { name: 'More controls' }).click();
   await expect(page.getByRole('button', { name: 'Advanced: choose instrument by finger' })).toHaveAttribute('aria-pressed', 'true');
   // And back.
   await page.getByRole('button', { name: 'Advanced: choose instrument by finger' }).click();

@@ -80,6 +80,23 @@ test('dragging: the middle moves it, an end re-tunes it, off the edge deletes it
   await expect.poll(async () => (await pinned(page)).length).toBe(0);
 });
 
+test('Undo: brings back a cleared string and takes back the changes before it, then switches off', { tag: '@tracker' }, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const s = await oneString(page);
+  const undo = page.getByRole('button', { name: 'Undo' });
+  await expect(undo).toBeEnabled();
+  await drag(page, mid(s), { x: mid(s).x, y: mid(s).y - 80 });
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect.poll(async () => (await pinned(page)).length).toBe(0);
+  await undo.click();
+  expect(mid((await pinned(page))[0]!).y).toBeCloseTo(mid(s).y - 80, 0);
+  await page.keyboard.press('Control+z');
+  expect(mid((await pinned(page))[0]!).y).toBeCloseTo(mid(s).y, 0);
+  await undo.click();
+  expect(await pinned(page)).toHaveLength(0);
+  await expect(undo).toBeDisabled();
+});
+
 for (const [w, h] of [[390, 844], [844, 390]] as const) {
   test(`phone ${w}×${h}: a finger opens the menu, clear of the string and the controls`, { tag: '@tracker' }, async ({ browser, browserName }) => {
     test.skip(browserName !== 'chromium', 'phone emulation (isMobile) is Chromium only');

@@ -150,6 +150,8 @@ A new string is made only when **both hands pinch at the same time**; one-hand g
 - **Drag it off the edge of the picture** and let go to delete it; the message says "Drag off the edge to delete", then "Let go to delete", and the string fades. Until then both its ends stay in the picture. An end never goes past the edge.
 - Every edit is an action in the decision log. A string just put down ignores plucks for 250 ms.
 
+**Undo** (in `StringBoard`): a button with the controls, or Ctrl/Cmd+Z, takes back the last change to the pinned strings: made, deleted, cleared, moved, re-tuned, another instrument or style; up to 50 steps, one per drag. A string the limit removed comes back with the undo of the one that pushed it out. A string being stretched is left alone. A player switch forgets the steps, and the button is off when there are none.
+
 ## Instruments and playing styles
 
 **Instruments** (a single-finger pinch on each hand, either hand either side; in picker mode the palette chooses):
@@ -234,7 +236,7 @@ The camera fills the window; controls float on thin bars, clear of the notch and
 
 **Now (Phase 1a):**
 
-| Screen | Controls (counter n/6, **Clear all**, **Switch player** with 2+ people) | Palette | Dev tools (`?dev=1`) |
+| Screen | Controls (**More** (⋯), **Switch player** with 2+ people, counter n/6, **Undo**, **Clear all**) | Palette | Dev tools (`?dev=1`) |
 | --- | --- | --- | --- |
 | Laptop, tablet | bottom right | right edge | panel bottom left |
 | Phone, portrait | row at the bottom centre (thumb reach), in the room below the image | low on the left, ending at the image's bottom edge | pill top right |
@@ -242,7 +244,7 @@ The camera fills the window; controls float on thin bars, clear of the notch and
 
 **Style button:** on the camera image, because a pointing finger can't reach the room around it: under the palette on laptops, low on the right on upright phones (not at the very bottom, where the pointing hand would be out of view), beside the logo sideways. The list opens over the image and closes again.
 
-Messages (distance, camera slowing down, notes like "Six strings is the limit — the oldest one faded away") stack under the top bar, below the debug readout. "Looking for your hands…" sits just below the two dashed hand outlines (above them where there is no room), below the messages, never over the outlines or the palette (upright phones: beside the palette); the switch-player question is a small middle card, which closes by itself when the app settles the switch without it (a takeover after 8 s). A two-line toggle **"Advanced: choose instrument by finger"** (`aria-pressed`) sits with the controls. On phones the messages stay between the palette and the controls column, wrapping rather than running under them. A selected chip's text is at least 4.5:1 on its colour (light mode: indigo #15132B on Guitar, Harp, Bass and Sitar, white on Violin and Oud). Browser tests check at 390×844 and 844×390, with every hint shown (the slow-tracking one too), that nothing overlaps, and the chip contrast in light and dark.
+Messages (distance, camera slowing down, notes like "Six strings is the limit — the oldest one faded away") stack under the top bar, below the debug readout. "Looking for your hands…" sits just below the two dashed hand outlines (above them where there is no room), below the messages, never over the outlines or the palette (upright phones: beside the palette); the switch-player question is a small middle card, which closes by itself when the app settles the switch without it (a takeover after 8 s). Rarely needed controls are in the **More** panel (`src/ui/morePanel.ts`), so the row stays short: the toggle **"Advanced: choose instrument by finger"** (`aria-pressed`). On phones the messages stay between the palette and the controls column, wrapping rather than running under them. A selected chip's text is at least 4.5:1 on its colour (light mode: indigo #15132B on Guitar, Harp, Bass and Sitar, white on Violin and Oud). Browser tests check at 390×844 and 844×390, with every hint shown (the slow-tracking one too), that nothing overlaps, and the chip contrast in light and dark.
 
 **Full HUD (Phase 3):** logo top left; camera picker, scale, octave, light/dark, settings and help top right; a round record button with timer bottom centre; the instrument legend (chips with finger pairs; tap to select; lit when its pinch is seen) and the style as finger-count dots bottom left; counter and Clear all bottom right. A skippable first-visit guide over the live camera (pinch → stretch → flick, then finger counts). A permission screen that explains video stays on the device before the browser asks; its Start button also enables sound. Problem screens with a next step: camera blocked, none, in use, model failed, browser too old, too dark, one hand visible, hand cut off at the edge.
 
@@ -325,7 +327,7 @@ Seven phases, each ending in a working app on laptops and phones; one phase per 
 5. **Polish:** latency tuning, optional predictive plucking, more maqam scales, optional samples, an offline version; **1080p when the player is far** (hands under about 15% of the frame), only on cameras that give 25 fps or more there.
 6. **Cleanup:** remove dead code, unused files, duplicate fixtures, unused dependencies and models, dev leftovers, old screenshots, temporary scripts; report repo, site and local folder sizes before and after.
 
-**Still to build or decide:** a pose-based palm/back check (flipped skeletons); close range beyond the message; a default detection cap on phones (needs the `?detectfps` heat test); on slow devices, comparing GPU and CPU once and keeping the faster one per device (left out of the phone-view PR: it needs a second model loaded and a live tracker swap, checked on a real slow device); an undo button; a live length bar; a frame watchdog only if Safari still shows no frames.
+**Still to build or decide:** a pose-based palm/back check (flipped skeletons); close range beyond the message; a default detection cap on phones (needs the `?detectfps` heat test); on slow devices, comparing GPU and CPU once and keeping the faster one per device (left out of the phone-view PR: it needs a second model loaded and a live tracker swap, checked on a real slow device); a live length bar; a frame watchdog only if Safari still shows no frames.
 
 **Decisions**
 - Name: Taut. Longer string = lower note, evenly spaced (every note equally easy to hit).

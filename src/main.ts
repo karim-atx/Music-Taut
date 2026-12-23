@@ -45,6 +45,7 @@ import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
 import { loadFingerMode, loadStyle, saveFingerMode, saveStyle } from './ui/choiceStore';
 import { StylePicker } from './ui/stylePicker';
+import { MorePanel } from './ui/morePanel';
 import { StringMenu } from './ui/stringMenu';
 import { listenToStage } from './ui/stageInput';
 import { TouchGestures, type Rect, type TouchIntent, type TouchString } from './gestures/touch';
@@ -141,6 +142,8 @@ const toastEl = $<HTMLElement>('toast');
 const lookingEl = $<HTMLElement>('looking');
 const hud = $<HTMLElement>('hud');
 const switchButton = $<HTMLButtonElement>('switch-button');
+const undoButton = $<HTMLButtonElement>('undo-button');
+new MorePanel($<HTMLButtonElement>('more-button'), $('more-panel'));
 const clearButton = $<HTMLButtonElement>('clear-button');
 const stringCount = $<HTMLOutputElement>('string-count');
 const confirmEl = $<HTMLElement>('confirm');
@@ -407,6 +410,12 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
       if (e.what === 'retune') {
         audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TWANG.strength, position: 0.5, direction: 1, pan: 0, stringId: e.string.id });
         vibrationFor(e.string).excite(nowMs, 0.35, 0.5);
+      }
+    } else if (e.type === 'undone') {
+      // What was ringing was the string as it no longer is.
+      for (const id of e.changed) {
+        audio?.stop(150, id);
+        vibrations.get(id)?.stop();
       }
     } else if (e.type === 'muted') {
       audio?.stop(150, e.string.id);
@@ -1186,6 +1195,7 @@ function updateHud(): void {
   const n = engine.board.pinnedCount;
   stringCount.value = `${n}/6`;
   clearButton.disabled = engine.board.strings.every((s) => s.state === 'removing');
+  undoButton.disabled = !engine.board.canUndo;
   const people = engine.persons.filter((p) => p.handIds.length > 0);
   switchButton.hidden = people.length < 2;
 }
@@ -1225,6 +1235,19 @@ clearButton.addEventListener('click', () => {
   audio?.stop(150);
   for (const v of vibrations.values()) v.stop();
   doAction({ type: 'clear' });
+});
+
+function undo(): void {
+  if (!engine.board.canUndo) return;
+  ensureAudio();
+  doAction({ type: 'undo' });
+}
+undoButton.addEventListener('click', undo);
+// Ctrl+Z, or Cmd+Z on a Mac.
+window.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || hud.hidden) return;
+  e.preventDefault();
+  undo();
 });
 
 function switchTo(personId: number): void {
