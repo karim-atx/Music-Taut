@@ -1,6 +1,7 @@
 @import './tokens.css';
 @import './start.css';
 @import './settings.css';
+@import './coach.css';
 
 /*
  * Interface styles: Memphis art direction (docs/PLAN.md, "Art direction").
@@ -310,8 +311,8 @@ button[aria-pressed='true'] {
 .hints {
   position: fixed;
   left: 50%;
-  /* Below the logo, and below the debug readout when it is shown (--readout-bottom, set by main.ts). */
-  top: max(calc(max(14px, env(safe-area-inset-top)) + 58px), calc(var(--readout-bottom, 0px) + 10px));
+  /* Below the logo, the debug readout (--readout-bottom, main.ts) and the guide's card (--coach-bottom, ui/coach.ts). */
+  top: max(calc(max(14px, env(safe-area-inset-top)) + 58px), calc(var(--readout-bottom, 0px) + 10px), calc(var(--coach-bottom, 0px) + 12px));
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -364,10 +365,6 @@ button[aria-pressed='true'] {
 }
 
 @media (max-width: 640px) {
-  .hints {
-    /* Below the logo and the debug readout (however many lines it takes). */
-    top: max(calc(max(14px, env(safe-area-inset-top)) + 58px), calc(var(--readout-bottom, 0px) + 10px));
-  }
   .hint {
     font-size: 0.95rem;
     border-radius: 22px;
@@ -702,7 +699,7 @@ button[aria-pressed='true'] {
   }
   /* The strip at the top, right of the style button (--side-left), off the strings. */
   .hints {
-    top: max(max(8px, env(safe-area-inset-top)), calc(var(--readout-bottom, 0px) + 10px));
+    top: max(max(8px, env(safe-area-inset-top)), calc(var(--readout-bottom, 0px) + 10px), calc(var(--coach-bottom, 0px) + 12px));
     gap: 6px;
   }
   .hint {
@@ -1069,9 +1066,9 @@ button[aria-pressed='true'] {
   transform: translateX(-50%);
   width: min(560px, calc(100vw - 24px));
   padding: 16px 20px 18px;
-  background: var(--memphis-paper);
-  color: var(--memphis-ink);
-  border: 3px solid var(--memphis-ink);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  border: 3px solid var(--ui-outline);
   border-radius: 22px;
   box-shadow: 7px 7px 0 var(--memphis-cobalt);
   text-align: center;
@@ -1092,6 +1089,11 @@ button[aria-pressed='true'] {
   font-size: 0.9rem;
 }
 
+.pinch-test .pt-detail {
+  margin-bottom: 12px;
+  line-height: 1.4;
+}
+
 .pinch-test .pt-count {
   font-family: var(--font-mono);
   letter-spacing: 0.04em;
@@ -1109,6 +1111,7 @@ button[aria-pressed='true'] {
   border-radius: 50%;
   border: 3px solid var(--memphis-ink);
   background: var(--memphis-sun);
+  color: var(--memphis-ink);
   font-family: var(--font-heading);
   font-weight: 700;
   font-size: 2rem;
@@ -1138,7 +1141,7 @@ button[aria-pressed='true'] {
 .pinch-test button {
   --shadow: var(--memphis-coral);
   font-size: 0.85rem;
-  min-height: 40px;
+  min-height: 44px;
 }
 
 /* Guided play: Retry, Skip and Stop in one row; a line about the last try above them. */
@@ -1216,6 +1219,20 @@ button[aria-pressed='true'] {
   }
   .pinch-test progress {
     margin-bottom: 8px;
+  }
+}
+
+/* ---------- Controls that step back while strings are being played (ui/controlsFade.ts) ---------- */
+
+/* Slowly out; back at once, as the transition is only on the faded ones. */
+.controls-faded :is(.hud, .palette, .style-picker, .video-button) {
+  opacity: 0.3;
+  transition: opacity 500ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls-faded :is(.hud, .palette, .style-picker, .video-button) {
+    transition: none;
   }
 }
 

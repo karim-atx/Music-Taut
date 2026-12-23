@@ -10,7 +10,7 @@
 import './styles/fonts';
 import './styles/app.css';
 import { CameraError, checkFrameRate, onEachVideoFrame, prefersLowFrameRate, screenIsPortrait, startCamera, type CameraSession } from './camera';
-import { applyBlurSettings } from './camera/blur';
+import { applyBlurSettings, measureLuma } from './camera/blur';
 import { AudioEngine } from './audio/engine';
 import type { OtherString } from './audio/sympathy';
 import { TICK, TWANG } from './audio/voicing';
@@ -45,11 +45,14 @@ import { decisionOf } from './dev/decisionLog';
 import { LoopStats, formatLoop, type FrameLoop } from './dev/loopStats';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
-import { cameraChoice, fingerModeChoice, handLinesChoice, handToolsChoice, styleChoice, volumeChoice } from './ui/choiceStore';
+import { cameraChoice, fingerModeChoice, guideSeen, handLinesChoice, handToolsChoice, styleChoice, volumeChoice } from './ui/choiceStore';
 import './ui/theme';
 import { SoundHint } from './ui/soundHint';
 import { StartCard } from './ui/startCard';
-
+import { Coach } from './ui/coach';
+import { Guide } from './ui/guide';
+import { PlayTips } from './ui/playTips';
+import { FadingControls } from './ui/controlsFade';
 import { StylePicker } from './ui/stylePicker';
 import { Settings } from './ui/settings';
 import { CameraPicker } from './ui/cameraPicker';
@@ -82,6 +85,7 @@ import {
   textOn,
   type BarHand,
   type DrawableString,
+  type HandBox,
   type OverlayHand,
   type PickDot,
   type PinchPulse,
@@ -180,7 +184,7 @@ const settings = new Settings({
     syncPickerUi();
     showToast('Your pinch is forgotten');
   },
-  guide: () => {},
+  guide: () => guide.start(),
   useCamera: () => {
     toStartCard();
     void startLive();
@@ -210,6 +214,13 @@ const paletteChips = [...paletteEl.querySelectorAll<HTMLButtonElement>('button[d
 /** Buttons that start a recording; enabled while live (and, for re-logging a replay, while replaying). */
 const testButtons = [pinchTestButton, anglesButton, pinchTest2Button, guidedPlayButton, qualityButton];
 const pinchBars = $<HTMLCanvasElement>('pinch-bars');
+/** The first-visit guide, the tips when Taut cannot see well, and the card that shows them. */
+const guide = new Guide(() => guideSeen.save(true));
+const playTips = new PlayTips();
+const coach = new Coach(() => guide.end());
+if (!guideSeen.load()) guide.start();
+/** Brightness of the camera picture, looked at every 2 s while hands are missing. */
+let luma: { at: number; value: number } | null = null;
 
 /** 'touch': played with fingers or the mouse, no camera. */
 type Mode = 'idle' | 'starting' | 'live' | 'replay' | 'touch';
@@ -453,6 +464,8 @@ let touchPlucks = 0;
 function sound(s: TautString, p: { strength: number; position: number; direction: 1 | -1; pan?: number }): void {
   const pan = p.pan ?? panOf(s.a.x + (s.b.x - s.a.x) * p.position);
   const others = otherStrings(s);
+  guide.played(performance.now());
+  controls.played();
   audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan, stringId: s.id, style: s.style, midi: s.note, others, scale: s.tuning.scale });
   // Moves as it sounds: from now, not from when the camera saw it.
   motion.pluck(s, p, others, performance.now());
@@ -497,6 +510,7 @@ function handleBows(bows: EngineOutput['bows'], nowMs: number): void {
       motion.bowEnd(b.stringId, nowMs);
       continue;
     }
+    controls.played();
     audio?.bow({ stringId: b.stringId, instrument: b.string.instrument, freq: midiToHz(b.string.note), pan: b.pan, speed: b.strength });
     motion.bow(b.string, b.strength, nowMs);
   }
@@ -524,6 +538,7 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
     } else if (e.type === 'muted') {
       audio?.stop(150, e.string.id);
     } else if (e.type === 'pinned') {
+      guide.pinned();
       // Snaps into place with a small twang.
       audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TWANG.strength, position: 0.5, direction: 1, pan: 0, stringId: e.string.id });
       // Guided play's stretch-and-pin tasks wait for this.
@@ -573,6 +588,8 @@ function resetHands(keepStrings = false): void {
   lastMultiBody = -Infinity;
   cameraFpsHint.reset();
   cameraFpsHintEl.hidden = true;
+  playTips.reset();
+  currentTip = null;
   motion.clear();
   hideConfirm();
   updateHud();
@@ -809,7 +826,9 @@ function draw(now: number): void {
   feedback.pickDots = dots.length;
   if (dots.length) feedback.pickDotsSeen++;
   drawPickDots(ctx, dots, theme, dpr);
-  pointAtControls(shown, playHands, view, dpr, now);
+  const tip = pointAtControls(shown, playHands, view, dpr, now);
+  updateCoach(now, drawable, boxes, dpr);
+  controls.update(now, tip && { x: tip.x / dpr, y: tip.y / dpr }, settings.isOpen || stylePicker.isOpen || stringMenu.selected !== null || !confirmEl.hidden || guide.step !== null || videoRecording.busy);
   stats.addDraw(performance.now() - t0);
   if (devMode && devDetails.open) drawDevBars(shown, playHands);
   pinchTest.tick(now);
@@ -833,6 +852,38 @@ function draw(now: number): void {
   requestAnimationFrame(draw);
 }
 requestAnimationFrame(draw);
+
+// ---------- the first-visit guide and tips (ui/guide.ts, ui/playTips.ts, ui/coach.ts); controls that step back ----------
+
+const mouseOnly = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+function updateCoach(now: number, drawn: readonly DrawableString[], hands: readonly HandBox[], dpr: number): void {
+  const playing = state.mode === 'live' || state.mode === 'touch';
+  guide.update(now, { pulling: engine.board.live !== null || touchPlay.preview !== null, strings: engine.board.pinnedCount });
+  // First the hands must be found ("Looking for your hands…"); a guided test or the calibration has its own card.
+  const step = playing && !pinchTest.isRunning && !calibration.isRunning && !(state.mode === 'live' && guiding()) ? guide.step : null;
+  const tip = state.mode === 'live' ? currentTip : null;
+  const way = state.mode !== 'touch' ? 'hands' : mouseOnly.matches ? 'mouse' : 'touch';
+  coach.show(tip ? { tip } : step ? { step, way, style: playingStyle(engine.board.style).name } : null);
+  const css = (p: Pt) => ({ x: p.x / dpr, y: p.y / dpr });
+  coach.behind(
+    now,
+    () => drawn.map((d) => [css(d.a), css(d.b)] as const),
+    () => hands.map((h) => ({ x0: h.x0 / dpr, y0: h.y0 / dpr, x1: h.x1 / dpr, y1: h.y1 / dpr })),
+  );
+}
+
+let currentTip: ReturnType<PlayTips['update']> = null;
+/** Every hand result while playing with the camera. */
+function updateTips(hands: readonly HandFrame[], now: number): void {
+  if (hands.length >= 2) luma = null;
+  else if (!luma || now - luma.at >= 2000) luma = { at: now, value: measureLuma(video) };
+  const hinting = [distanceHintEl, farHintEl, sideHintEl, cameraFpsHintEl, slowHintEl, soundHintEl].some((e) => !e.hidden);
+  const quiet = hinting || settings.isOpen || !confirmEl.hidden || pinchTest.isRunning || calibration.isRunning || videoRecording.busy;
+  currentTip = playTips.update(now, { luma: luma?.value ?? null, hands, strings: engine.board.strings.length, quiet });
+}
+
+const controls = new FadingControls([hud, paletteEl, $('style-picker'), $('video-button')], () => state.mode === 'touch');
 
 // ---------- pinch feedback: a ring that fills as a pinch builds, a pulse when it triggers ----------
 
@@ -1102,10 +1153,10 @@ const tagDweller = new DwellSelector<number>({ dwellMs: DWELL.fixMs, repeatMs: D
 /**
  * Pointing at controls: the main player's pointing fingertip (a hand that
  * points, tracked) selects a palette chip after 0.4 s, and changes a string's
- * instrument after 0.5 s on its tag (then every 0.8 s while it stays).
+ * instrument after 0.5 s on its tag (then every 0.8 s while it stays). Returns the fingertip (canvas pixels).
  */
-function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, PlayHand>, view: ViewTransform, dpr: number, now: number): void {
-  if (state.mode !== 'live' && state.mode !== 'replay') return;
+function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, PlayHand>, view: ViewTransform, dpr: number, now: number): Pt | null {
+  if (state.mode !== 'live' && state.mode !== 'replay') return null;
   let tip: Pt | null = null;
   for (const h of shown) {
     const ph = playHands.get(h.id);
@@ -1135,6 +1186,7 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
   const st = tagDweller.update(now, tip, tagTargets);
   tagDwell = st.hover !== null ? { id: st.hover, progress: st.progress } : null;
   if (st.selected !== null) cycleString(st.selected, now);
+  return tip;
 }
 
 /**
@@ -1569,7 +1621,7 @@ function touchFrame(now: number): void {
   engine.board.expire(pt(now));
   const portrait = canvas.height > canvas.width;
   if (state.source && portrait !== state.source.height > state.source.width) state.source = touchSource();
-  touchHintEl.hidden = engine.board.strings.length > 0 || touchPlay.preview !== null || engine.board.canUndo;
+  touchHintEl.hidden = guide.step !== null || engine.board.strings.length > 0 || touchPlay.preview !== null || engine.board.canUndo;
 }
 
 startCard.touch.addEventListener('click', enterTouch);
@@ -1879,6 +1931,7 @@ function enterLive(): void {
         if (poseMs !== undefined) state.poseMs = poseMs;
         state.zoom = zoom ?? null;
         const out = onHands(hands, now, poses ?? null);
+        updateTips(hands, now);
         const handled = performance.now();
         stats.add(done, detectionMs);
         stats.addLag(done - sent);
@@ -2219,6 +2272,8 @@ if (devMode) {
         touchPlucks,
         preview: touchPlay.preview,
         picker: engine.board.picker,
+        guide: guide.step,
+        tip: currentTip,
         style: engine.board.style,
         tuning: engine.board.tuning,
         volume: choice.volume,

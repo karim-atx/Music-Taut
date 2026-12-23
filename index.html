@@ -60,6 +60,16 @@
       </div>
     </section>
 
+    <!-- The first-visit guide, and tips when Taut cannot see well (src/ui/coach.ts). -->
+    <aside id="coach" class="coach" aria-label="How to play" hidden>
+      <img id="coach-picture" src="data:," alt="" hidden />
+      <div class="coach-words" role="status">
+        <p class="coach-title"><span id="coach-title"></span> <span id="coach-count" class="coach-count"></span></p>
+        <p id="coach-text"></p>
+      </div>
+      <button id="coach-button" type="button">Skip</button>
+    </aside>
+
     <div class="hints">
       <p id="distance-hint" class="hint" role="status" hidden>Move your hand back a little</p>
       <p id="far-hint" class="hint" role="status" hidden>Come a bit closer</p>
@@ -71,7 +81,7 @@
       <p id="toast" class="hint toast" role="status" hidden></p>
     </div>
 
-    <p id="looking" class="looking" role="status" hidden><span class="looking-dot" aria-hidden="true"></span>Looking for your hands… Hold them up inside the outlines, about an arm's length from the camera.</p>
+    <p id="looking" class="looking" role="status" hidden><span class="looking-dot" aria-hidden="true"></span>Looking for your hands… Hold them inside the outlines, an arm’s length away.</p>
 
     <p id="touch-hint" class="looking touch-hint" role="status" hidden><span class="for-touch">Put two fingers on the screen to pull a string. Swipe across it to play.</span><span class="for-mouse">Drag to pull a string. Sweep the mouse across it to play.</span></p>
 
@@ -103,7 +113,7 @@
       <p id="cal-detail" class="pt-detail"></p>
       <progress id="cal-progress" max="1" value="0" aria-label="Time left in this step"></progress>
       <div class="pt-buttons">
-        <button id="cal-start" type="button">Start</button>
+        <button id="cal-start" class="primary" type="button">Start</button>
         <button id="cal-cancel" type="button">Cancel</button>
       </div>
     </section>
