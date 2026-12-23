@@ -597,7 +597,15 @@ button[aria-pressed='true'] {
  * it (--band-top, --band-bottom, set by main.ts) is the Memphis background. The palette's chips end at the image's
  * bottom edge, and the confetti that sat on the image moves to the room below it, above the controls.
  */
-@media (orientation: portrait) {
+@media (orientation: portrait) and (max-width: 640px) {
+  /* The top row sits just above the image, not across its edge. */
+  .upright-fit .confetti .top-row {
+    top: calc(var(--band-top, 0px) - 24px);
+    margin-top: 0;
+  }
+  .upright-fit .confetti .c5 {
+    display: none;
+  }
   .upright-fit .palette {
     top: auto;
     transform: none;
@@ -617,6 +625,14 @@ button[aria-pressed='true'] {
   }
   .upright-fit .confetti .c8 {
     left: 80%;
+  }
+}
+/* Short phones (iPhone SE): the controls fill the room below the image, so no confetti under them. */
+@media (orientation: portrait) and (max-width: 640px) and (max-height: 740px) {
+  .upright-fit .confetti .c6,
+  .upright-fit .confetti .c7,
+  .upright-fit .confetti .c8 {
+    display: none;
   }
 }
 

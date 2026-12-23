@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 4173;
+/** TAUT_PORT: another port, for two checkouts tested at once. */
+const PORT = Number(process.env.TAUT_PORT) || 4173;
 
 export default defineConfig({
   testDir: 'tests/e2e',
