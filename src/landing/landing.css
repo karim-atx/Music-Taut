@@ -142,7 +142,7 @@ footer nav a { padding: 0.625rem 0; font-weight: 600; text-underline-offset: 0.2
 @media (max-width: 340px) { .go { padding-inline: 1.1rem; font-size: 1.05rem; } .singer span { font-size: 0.8rem; } }
 @media (max-width: 480px) and (max-height: 660px) { #tip { display: none; } .intro p { margin-block: 8px 10px; } h1 { font-size: 2.2rem; } }
 /* Wide and short (a phone on its side): words on the left, string on the right. */
-@media (max-height: 540px) and (min-width: 520px) and (min-aspect-ratio: 5/4) {
+@media (min-height: 300px) and (max-height: 540px) and (min-width: 520px) and (min-aspect-ratio: 5/4) {
   .stage { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 41fr) minmax(0, 59fr); }
   .stage header { grid-area: 1 / 1 / 2 / 3; }
   .intro { grid-area: 2 / 1 / 4 / 2; align-self: center; padding: 0 0 14px clamp(16px, 3vw, 40px); text-align: left; }

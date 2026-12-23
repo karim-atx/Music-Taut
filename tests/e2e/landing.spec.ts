@@ -57,6 +57,30 @@ for (const [width, height] of SCREENS) {
   });
 }
 
+// A desktop browser zoomed in to 300-600% leaves a wide but tiny window.
+for (const [width, height] of [[427, 208], [512, 250], [640, 313], [853, 417]] as const) {
+  test(`landing page zoomed in to ${width}x${height}: the words, the hands and the buttons stay clear of each other`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('../');
+    await expect(page.getByRole('radio')).toHaveCount(6);
+    const m = await page.evaluate(() => {
+      const box = (s: string) => {
+        const r = document.querySelector(s)!.getBoundingClientRect();
+        return { l: r.left, r: r.right, t: r.top, b: r.bottom };
+      };
+      const cta = [...document.querySelectorAll('a')].find((e) => e.textContent!.includes('Play with your camera'))!.getBoundingClientRect();
+      return { wide: document.documentElement.scrollWidth, title: box('h1'), band: box('#band'), sound: box('#sound'), picker: box('#picker'), cta: { l: cta.left, r: cta.right, t: cta.top, b: cta.bottom } };
+    });
+    type Box = typeof m.title;
+    const apart = (a: Box, b: Box) => a.r <= b.l + 1 || b.r <= a.l + 1 || a.b <= b.t + 1 || b.b <= a.t + 1;
+    expect(m.wide).toBeLessThanOrEqual(width);
+    expect(apart(m.title, m.band), 'title and string').toBe(true);
+    expect(apart(m.title, m.sound), 'title and sound button').toBe(true);
+    expect(apart(m.cta, m.band), 'play button and string').toBe(true);
+    expect(apart(m.cta, m.picker), 'play button and instruments').toBe(true);
+  });
+}
+
 for (const path of ['../', './']) {
   test(`tab, bookmark and home screen icons load at ${path}`, async ({ page, request }) => {
     await page.goto(path);
