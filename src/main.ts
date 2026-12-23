@@ -36,6 +36,8 @@ import type { PoseFrame } from './tracking/workerProtocol';
 import { FrameStats, formatDebug } from './dev/debugOverlay';
 import { LandmarkRecorder, downloadRecording } from './dev/recorder';
 import { Replayer, loadRecordingFile } from './dev/replayer';
+import { VideoRecording } from './record';
+import { VIDEO_THEME } from './record/compositor';
 import { PinchTestRunner } from './dev/pinchTestUi';
 import { PINCH_TEST, anglesTest, guidedPlay, pinchTest2, qualityCheck, type GuidedTest } from './dev/guidedTests';
 import { decisionOf } from './dev/decisionLog';
@@ -451,6 +453,20 @@ function resetHands(): void {
 }
 
 const recorder = new LandmarkRecorder();
+/** The player's own videos (src/record); `recorder` above is the dev tools' landmark recorder. */
+const videoRecording = new VideoRecording({
+  playing: () => state.mode === 'live',
+  sound: async () => {
+    ensureAudio();
+    await audio!.ready;
+    return audio!.recordingStream();
+  },
+  source: () => state.source,
+  screen: () => ({ width: canvas.width, height: canvas.height }),
+  weak: () => tiers.tier === 'low',
+  quiet: () => audio?.stop(200),
+  message: (text) => showToast(text),
+});
 const videoLayer = new VideoLayer();
 let theme = readTheme();
 onThemeChange((t) => (theme = t));
@@ -560,6 +576,7 @@ function draw(now: number): void {
   // Hands as drawn now: tracked hands predicted between detections (renderPredict.ts).
   const shown = drawnHands(pt(now));
   const drawable: DrawableString[] = [];
+  const drawnStrings: TautString[] = [];
   for (const s0 of engine.board.strings) {
     const s = s0.state === 'live' ? liveStringAsDrawn(s0, shown) : s0;
     const seg = screenSegment(s, view);
@@ -571,6 +588,7 @@ function draw(now: number): void {
     const left = (since: number | null, until: number | null) =>
       since === null || until === null || s.state !== 'live' ? null : Math.max(0, Math.min(1, (until - pt(now)) / Math.max(1, until - since)));
     drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], alpha: fade, label: noteName(s.note), vibration: v, live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
+    drawnStrings.push(s);
   }
   drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches, state.mode !== 'live' || !device?.mobile || TIERS[tiers.tier].glow);
   drawStringTags(view, dpr);
@@ -645,6 +663,14 @@ function draw(now: number): void {
     slowHintEl.hidden = !slowHint.update(stats.fps, state.hands.length, now) || !cameraFpsHintEl.hidden;
   }
   updateDebug(now);
+  videoRecording.frame(now, () => ({
+    video: state.camera ? video : null,
+    source: state.source ?? { width: 1280, height: 720, mirrored: true },
+    strings: drawable.map((d, i) => ({ ...d, colour: VIDEO_THEME.instrument[drawnStrings[i]!.instrument], ends: drawnStrings[i]! })),
+    hands: videoRecording.wantsHands ? shown.map((h) => ({ hand: h.hand, opacity: h.opacity, colour: mixToCss(engine.colourAt(h.id, pt(now)), VIDEO_THEME) })) : [],
+    reducedMotion: reducedMotion.matches,
+    glow: TIERS[tiers.tier].glow,
+  }));
   requestAnimationFrame(draw);
 }
 requestAnimationFrame(draw);
@@ -1364,6 +1390,11 @@ function enterLive(): void {
     cameraFpsHint.frame(now);
     placeLookingBelowHints(now);
     videoLayer.markDirty();
+    // Watching a video just recorded: play waits (no hands), so nothing is plucked or chosen behind the card.
+    if (videoRecording.previewing) {
+      onHands([], now);
+      return;
+    }
     // One frame at a time: while the tracker is busy, newer camera frames are
     // skipped rather than queued, so the hands shown are never stale.
     if (tracker.busy || (detectCap > 0 && now - lastDetectAt < 1000 / detectCap - 4)) {
@@ -1729,6 +1760,17 @@ if (devMode) {
             const c = spaceToCanvas(p.centre, source, view);
             return { id: p.id, hands: p.handIds.length, screen: { x: c.x / dpr, y: c.y / dpr } };
           }),
+      };
+    },
+    /** The video being made (src/record). */
+    video: () => videoRecording.info,
+    /** Live play with these hands instead of the camera's (tests of what needs a live camera and strings). */
+    playHands: (frames: { t: number; hands: HandFrame[] }[]) => {
+      let t0 = -1;
+      if (!state.tracker) return;
+      state.tracker.detect = async (_v, now) => {
+        if (t0 < 0) t0 = now;
+        return { hands: frames[Math.max(0, frames.filter((f) => f.t <= now - t0).length - 1)]!.hands, detectionMs: 1 };
       };
     },
     audioSelfTest: () => import('./audio/selfTest').then((m) => m.audioSelfTest()),

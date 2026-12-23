@@ -103,6 +103,26 @@
       <button id="clear-button" type="button" disabled>Clear all</button>
     </nav>
 
+    <button id="video-button" class="video-button" type="button" aria-label="Record" data-phase="idle" hidden><span class="video-dot" aria-hidden="true"></span><span id="video-button-text">Record</span></button>
+    <p id="video-countdown" class="video-countdown" aria-live="assertive" hidden></p>
+    <p id="video-status" class="visually-hidden" role="status"></p>
+
+    <dialog id="video-card" class="video-card" aria-labelledby="video-title">
+      <video id="video-player" controls playsinline preload="auto"></video>
+      <div class="video-side">
+        <h2 id="video-title">Your video</h2>
+        <p id="video-note" class="video-note" role="status" hidden></p>
+        <p>It is only on this device. Nothing is uploaded.</p>
+        <p id="video-photos-tip" hidden>To keep it in Photos, press Share, then Save Video.</p>
+        <div class="row">
+          <a id="video-save" class="video-save">Save</a>
+          <button id="video-share" type="button" hidden>Share</button>
+          <button id="video-discard" type="button">Discard</button>
+        </div>
+        <label class="video-option"><input id="video-hands" type="checkbox" /> Show hand lines in my next video</label>
+      </div>
+    </dialog>
+
     <div id="debug-readout" class="debug-readout" aria-live="off" hidden></div>
 
     <aside id="dev-panel" class="dev-panel" aria-label="Developer tools" hidden>

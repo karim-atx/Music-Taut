@@ -1,0 +1,266 @@
+/* Recording a video: the Record button, the countdown and the preview card (docs/PLAN.md, Recording). */
+
+.video-canvas {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Bottom centre, above the row of controls (beside it on wide screens, where there is room). */
+.video-button {
+  --shadow: var(--memphis-pink);
+  position: fixed;
+  left: 50%;
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 58px);
+  translate: -50% 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  font-size: 0.75rem;
+  z-index: 2;
+}
+
+.video-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-record);
+  border: 2px solid var(--ui-outline);
+}
+
+.video-button[data-phase='recording'] {
+  flex-direction: row;
+  gap: 8px;
+  width: 116px;
+  height: 52px;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+/* A red dot, and a square: press to stop. */
+.video-button[data-phase='recording']::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: currentcolor;
+}
+
+.video-button[data-phase='recording'] .video-dot {
+  width: 14px;
+  height: 14px;
+  border: 0;
+}
+
+.video-button[data-phase='countdown'] .video-dot,
+.video-button[data-phase='finishing'] .video-dot {
+  display: none;
+}
+
+@media (min-width: 1000px) {
+  .video-button {
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+}
+
+/* Phones upright: the controls row can be two lines high. The plus sign in the room below the image makes way. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .video-button {
+    bottom: calc(max(20px, env(safe-area-inset-bottom)) + 74px);
+  }
+  .upright-fit .confetti .c7 {
+    left: 66%;
+  }
+}
+
+/* Phones sideways: the bottom right corner, under the column of controls. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .video-button {
+    left: auto;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    translate: none;
+  }
+}
+
+.video-countdown {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 132px;
+  margin: 0;
+  border: 3px solid var(--memphis-ink);
+  border-radius: 50%;
+  background: var(--memphis-sun);
+  color: var(--memphis-ink);
+  box-shadow: 6px 6px 0 var(--memphis-coral);
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 5rem;
+  line-height: 1;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.video-counting .looking {
+  visibility: hidden;
+}
+
+.pinch-testing .video-button,
+.calibrating .video-button {
+  display: none !important;
+}
+
+/* ---------- The preview card ---------- */
+
+.video-card {
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  padding: 16px 18px 18px;
+  overflow: auto;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  border: 3px solid var(--ui-outline);
+  border-radius: 20px;
+  box-shadow: 6px 6px 0 var(--memphis-mint);
+  text-align: center;
+}
+
+.video-card[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.video-card::backdrop {
+  background: rgb(21 19 43 / 0.7);
+}
+
+.video-card video {
+  display: block;
+  align-self: center;
+  flex: none;
+  max-width: 100%;
+  max-height: min(52dvh, 560px);
+  border: 2.5px solid var(--ui-outline);
+  border-radius: 14px;
+  background: var(--memphis-indigo);
+}
+
+.video-card h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 1.4rem;
+  line-height: 1.15;
+}
+
+.video-card p {
+  margin: 0 0 8px;
+  color: var(--ui-text-muted);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.video-card .video-note {
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+.video-card .row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin: 14px 0 8px;
+}
+
+/* A link, as only links can save a file under a name; it looks like the main button. */
+.video-save {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 26px;
+  background: var(--memphis-coral);
+  color: var(--memphis-ink);
+  border: var(--ui-outline-width) solid var(--memphis-ink);
+  border-radius: 999px;
+  box-shadow: 4px 4px 0 var(--ui-shadow-strong);
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 1.05rem;
+  text-decoration: none;
+}
+
+.video-save:focus-visible {
+  outline: 3px solid var(--memphis-sun);
+  outline-offset: 3px;
+}
+
+.video-card .row button {
+  min-height: 48px;
+}
+
+#video-share {
+  --shadow: var(--memphis-mint);
+}
+
+#video-discard {
+  --shadow: var(--memphis-sun);
+}
+
+.video-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.video-option input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--memphis-cobalt);
+}
+
+/* Laptops: a sideways video big enough to judge. */
+@media (min-width: 900px) and (min-height: 501px) {
+  .video-card {
+    width: 680px;
+  }
+}
+
+/* Phones sideways: the video on the left, the rest beside it. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .video-card {
+    width: min(720px, calc(100vw - 24px));
+  }
+  .video-card[open] {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+  }
+  .video-card video {
+    max-width: 52%;
+    max-height: calc(100dvh - 72px);
+  }
+}
