@@ -30,7 +30,26 @@ import trained from './pinchModel.json' with { type: 'json' };
 export const CLASSES = ['none', ...FINGERS] as const;
 export type PinchClass = (typeof CLASSES)[number];
 
-export interface PinchModel {
+/**
+ * A small network, the same for every finger: that finger's features, how far each is above the smallest of the other
+ * fingers', the facing and which finger it is, then `hidden` tanh units, then one score. Several nets, trained from
+ * different starts, are averaged.
+ */
+export interface PinchNet {
+  kind: 'net';
+  features: readonly string[];
+  classes: readonly string[];
+  mean: readonly number[];
+  std: readonly number[];
+  hidden: number;
+  /** Per net: input weights (hidden x inputs), hidden biases, output weights, output bias. */
+  nets: readonly { a: readonly number[]; b: readonly number[]; c: readonly number[]; d: number }[];
+  temperature?: number;
+  about?: string;
+}
+
+/** The first one: one weight per feature, plus two that grow with the facing. */
+export interface PinchLinear {
   kind: 'shared';
   /** The per-finger features it reads (all of FINGER_FEATURES, or some of them, in that order). */
   features: readonly string[];
@@ -53,6 +72,11 @@ export interface PinchModel {
   about?: string;
 }
 
+export type PinchModel = PinchLinear | PinchNet;
+
+/** Inputs of the net besides twice the features: facing, |facing| and which of the four fingers. */
+const NET_EXTRA = 2 + FINGERS.length;
+
 /** Throws if the model does not fit the current features (a stale JSON file). */
 export function checkModel(m: PinchModel): PinchModel {
   if (m.classes.join() !== CLASSES.join()) throw new Error('Pinch model classes do not match.');
@@ -60,8 +84,13 @@ export function checkModel(m: PinchModel): PinchModel {
   const at = m.features.map((f) => FINGER_FEATURES.indexOf(f));
   if (!m.features.length || at.some((j, i) => j < 0 || (i > 0 && j <= at[i - 1]!))) throw new Error('Pinch model features do not match pinchFeatures.ts: run `npm run train:pinch`.');
   const P = m.features.length;
-  if (m.mean.length !== P || m.std.length !== P || m.w.length !== P || m.v.length !== P || m.u.length !== P || m.bias.length !== FINGERS.length) throw new Error('Pinch model has the wrong shape.');
   if (m.temperature !== undefined && !(m.temperature > 0)) throw new Error('Pinch model temperature must be positive.');
+  if (m.kind === 'net') {
+    const n = 2 * P + NET_EXTRA;
+    if (m.mean.length !== n || m.std.length !== n || !m.nets.length || m.nets.some((x) => x.a.length !== n * m.hidden || x.b.length !== m.hidden || x.c.length !== m.hidden)) throw new Error('Pinch model has the wrong shape.');
+    return m;
+  }
+  if (m.mean.length !== P || m.std.length !== P || m.w.length !== P || m.v.length !== P || m.u.length !== P || m.bias.length !== FINGERS.length) throw new Error('Pinch model has the wrong shape.');
   return m;
 }
 
@@ -84,6 +113,7 @@ export function logits(m: PinchModel, x: ArrayLike<number>): number[] {
   const facing = x[0]!;
   const abs = Math.abs(facing);
   const T = m.temperature ?? 1;
+  if (m.kind === 'net') return netLogits(m, x, z, cols, T);
   for (let k = 0; k < FINGERS.length; k++) {
     let s = m.bias[k]!;
     const o = GLOBAL_COUNT + k * B;
@@ -92,6 +122,39 @@ export function logits(m: PinchModel, x: ArrayLike<number>): number[] {
       s += v * (m.w[j]! + m.v[j]! * facing + m.u[j]! * abs);
     }
     z[k + 1] = s / T;
+  }
+  return z;
+}
+
+function netLogits(m: PinchNet, x: ArrayLike<number>, z: number[], cols: Int32Array, T: number): number[] {
+  const P = cols.length;
+  const B = FINGER_FEATURES.length;
+  const F = FINGERS.length;
+  const n = 2 * P + NET_EXTRA;
+  const v = new Float64Array(n);
+  for (let k = 0; k < F; k++) {
+    for (let j = 0; j < P; j++) {
+      const own = x[GLOBAL_COUNT + k * B + cols[j]!]!;
+      let least = Infinity;
+      for (let o = 0; o < F; o++) if (o !== k) least = Math.min(least, x[GLOBAL_COUNT + o * B + cols[j]!]!);
+      v[j] = own;
+      v[P + j] = own - least;
+    }
+    v[2 * P] = x[0]!;
+    v[2 * P + 1] = Math.abs(x[0]!);
+    for (let o = 0; o < F; o++) v[2 * P + 2 + o] = o === k ? 1 : 0;
+    for (let j = 0; j < n; j++) v[j] = (v[j]! - m.mean[j]!) / m.std[j]!;
+    let sum = 0;
+    for (const net of m.nets) {
+      let s = net.d;
+      for (let h = 0; h < m.hidden; h++) {
+        let u = net.b[h]!;
+        for (let j = 0; j < n; j++) u += net.a[h * n + j]! * v[j]!;
+        s += net.c[h]! * Math.tanh(u);
+      }
+      sum += s;
+    }
+    z[k + 1] = sum / m.nets.length / T;
   }
   return z;
 }

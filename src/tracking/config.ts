@@ -159,7 +159,7 @@ export const TRACKING = {
 
   /** Plausibility of a new hand: phantom hands are tiny, or far from the player's arms. */
   plausible: {
-    /** Smallest hand, as a share of the image height (box, larger side). Real hands in the recordings: 0.10–0.40; phantoms 0.03–0.06. */
+    /** Smallest hand, as a share of the image's shorter side (box, larger side). Real hands in the recordings: 0.10–0.40; phantoms 0.03–0.06. */
     minSize: 0.07,
     /** …and at least this share of the size of a hand already shown. */
     minShareOfOther: 0.4,

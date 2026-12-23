@@ -1,11 +1,10 @@
 /**
- * Trains the pinch classifier (src/gestures/pinchModel.ts): full-batch
- * gradient descent (Adam) with L2 regularisation and class weights (so the few
- * pinch frames count as much as the many open-hand frames). Deterministic:
+ * Trains the pinch classifier (src/gestures/pinchModel.ts): a small network (trainNet) with class weights, so the few
+ * pinch frames count as much as the many open-hand frames. Deterministic:
  * same data, same model.
  */
 import { FINGERS } from '../src/model/instruments';
-import { CLASSES, logits, type PinchModel } from '../src/gestures/pinchModel';
+import { CLASSES, logits, type PinchLinear, type PinchModel, type PinchNet } from '../src/gestures/pinchModel';
 import { FINGER_FEATURES, GLOBAL_COUNT } from '../src/gestures/pinchFeatures';
 import type { Sample } from '../tests/helpers/pinchData';
 import { GESTURES } from '../src/gestures/config';
@@ -54,8 +53,8 @@ export function sampleWeights(data: readonly Sample[]): Float64Array {
   return w.map((v) => v / total);
 }
 
-/** The model (see pinchModel.ts). */
-export function train(data: readonly Sample[], opts: TrainOptions = TRAIN, about = ''): PinchModel {
+/** The first, linear model (see pinchModel.ts), kept to compare with. */
+export function train(data: readonly Sample[], opts: TrainOptions = TRAIN, about = ''): PinchLinear {
   const names = opts.features ?? FINGER_FEATURES;
   const cols = names.map((n) => FINGER_FEATURES.indexOf(n)).sort((a, b) => a - b);
   if (cols.some((c) => c < 0)) throw new Error(`Unknown pinch feature in ${names.join()}`);
@@ -121,6 +120,143 @@ export function train(data: readonly Sample[], opts: TrainOptions = TRAIN, about
     bias: [...th.slice(3 * P)].map(r),
     about,
   };
+}
+
+export interface NetOptions {
+  hidden: number;
+  /** Nets trained from different starts, averaged. */
+  nets: number;
+  epochs: number;
+  batch: number;
+  rate: number;
+  /** Weight decay, input noise (in spreads) and hidden units left out while training: against learning the recordings by heart. */
+  decay: number;
+  noise: number;
+  drop: number;
+  /** Share of each label spread over all classes: labels at the edges of a pinch are not sure. */
+  smooth: number;
+}
+export const NET: NetOptions = { hidden: 16, nets: 3, epochs: 50, batch: 128, rate: 0.003, decay: 0.03, noise: 0.3, drop: 0.2, smooth: 0.05 };
+
+/** Repeatable random numbers (mulberry32). */
+function random(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The small network of pinchModel.ts, trained with Adam on small batches. */
+export function trainNet(data: readonly Sample[], opts: NetOptions = NET, about = ''): PinchNet {
+  const F = FINGERS.length;
+  const P = FINGER_FEATURES.length;
+  const n = 2 * P + 2 + F;
+  const H = opts.hidden;
+  // One row of inputs per finger of every sample (the same as netLogits).
+  const X = new Float32Array(data.length * F * n);
+  data.forEach((s, i) => {
+    for (let k = 0; k < F; k++) {
+      const at = (i * F + k) * n;
+      for (let j = 0; j < P; j++) {
+        const own = s.x[GLOBAL_COUNT + k * P + j]!;
+        let least = Infinity;
+        for (let o = 0; o < F; o++) if (o !== k) least = Math.min(least, s.x[GLOBAL_COUNT + o * P + j]!);
+        X[at + j] = own;
+        X[at + P + j] = own - least;
+      }
+      X[at + 2 * P] = s.x[0]!;
+      X[at + 2 * P + 1] = Math.abs(s.x[0]!);
+      X[at + 2 * P + 2 + k] = 1;
+    }
+  });
+  const rows = data.length * F;
+  const mean = new Array<number>(n).fill(0);
+  const std = new Array<number>(n).fill(0);
+  for (let r = 0; r < rows; r++) for (let j = 0; j < n; j++) mean[j]! += X[r * n + j]! / rows;
+  for (let r = 0; r < rows; r++) for (let j = 0; j < n; j++) std[j]! += (X[r * n + j]! - mean[j]!) ** 2 / rows;
+  for (let j = 0; j < n; j++) {
+    const which = j >= 2 * P + 2;
+    std[j] = which ? 1 : Math.sqrt(std[j]!) + 1e-3;
+    if (which) mean[j] = 0;
+  }
+  for (let r = 0; r < rows; r++) for (let j = 0; j < n; j++) X[r * n + j] = (X[r * n + j]! - mean[j]!) / std[j]!;
+  const sw = sampleWeights(data).map((v) => v * data.length);
+
+  const round = (v: number) => Math.round(v * 1e4) / 1e4;
+  const nets: PinchNet['nets'][number][] = [];
+  for (let seed = 0; seed < opts.nets; seed++) {
+    const rnd = random(seed + 1);
+    const normal = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+    // a (H×n), b (H), c (H), d.
+    const A = H * n;
+    const th = new Float64Array(A + 2 * H + 1);
+    for (let j = 0; j < A; j++) th[j] = normal() / Math.sqrt(n);
+    for (let h = 0; h < H; h++) th[A + H + h] = normal() / Math.sqrt(H);
+    const g = new Float64Array(th.length);
+    const m = new Float64Array(th.length);
+    const v = new Float64Array(th.length);
+    const order = data.map((_, i) => i);
+    const x = new Float64Array(F * n);
+    const u = new Float64Array(F * H);
+    const keep = new Float64Array(F * H);
+    const z = new Float64Array(F + 1);
+    let step = 0;
+    for (let e = 0; e < opts.epochs; e++) {
+      const rate = opts.rate * (1 - (0.9 * e) / opts.epochs);
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd() * (i + 1));
+        [order[i], order[j]] = [order[j]!, order[i]!];
+      }
+      for (let from = 0; from < order.length; from += opts.batch) {
+        const batch = order.slice(from, from + opts.batch);
+        g.fill(0);
+        for (const i of batch) {
+          z[0] = 0;
+          for (let k = 0; k < F; k++) {
+            let score = th[A + 2 * H]!;
+            for (let j = 0; j < n; j++) x[k * n + j] = X[(i * F + k) * n + j]! + opts.noise * normal();
+            for (let h = 0; h < H; h++) {
+              let s = th[A + h]!;
+              for (let j = 0; j < n; j++) s += th[h * n + j]! * x[k * n + j]!;
+              u[k * H + h] = Math.tanh(s);
+              keep[k * H + h] = rnd() > opts.drop ? 1 / (1 - opts.drop) : 0;
+              score += th[A + H + h]! * u[k * H + h]! * keep[k * H + h]!;
+            }
+            z[k + 1] = score;
+          }
+          const top = Math.max(...z);
+          let sum = 0;
+          for (let c = 0; c <= F; c++) sum += z[c] = Math.exp(z[c]! - top);
+          for (let k = 0; k < F; k++) {
+            const want = (data[i]!.y === k + 1 ? 1 - opts.smooth : 0) + opts.smooth / (F + 1);
+            const d = ((z[k + 1]! / sum - want) * sw[i]!) / batch.length;
+            g[A + 2 * H]! += d;
+            for (let h = 0; h < H; h++) {
+              const on = keep[k * H + h]!;
+              if (!on) continue;
+              const t = u[k * H + h]!;
+              g[A + H + h]! += d * t * on;
+              const back = d * th[A + H + h]! * on * (1 - t * t);
+              g[A + h]! += back;
+              for (let j = 0; j < n; j++) g[h * n + j]! += back * x[k * n + j]!;
+            }
+          }
+        }
+        step++;
+        for (let j = 0; j < th.length; j++) {
+          m[j] = 0.9 * m[j]! + 0.1 * g[j]!;
+          v[j] = 0.999 * v[j]! + 0.001 * g[j]! * g[j]!;
+          const weight = j < A || (j >= A + H && j < A + 2 * H);
+          th[j]! -= (rate * (m[j]! / (1 - 0.9 ** step))) / (Math.sqrt(v[j]! / (1 - 0.999 ** step)) + 1e-8) + (weight ? rate * opts.decay * th[j]! : 0);
+        }
+      }
+    }
+    nets.push({ a: [...th.slice(0, A)].map(round), b: [...th.slice(A, A + H)].map(round), c: [...th.slice(A + H, A + 2 * H)].map(round), d: round(th[A + 2 * H]!) });
+  }
+  return { kind: 'net', features: [...FINGER_FEATURES], classes: [...CLASSES], mean: mean.map(round), std: std.map(round), hidden: H, nets, about };
 }
 
 /**
@@ -243,11 +379,11 @@ export function fit(parts: readonly { rec: LandmarkRecording; frames: readonly L
   const folds: Fold[] = [];
   const temps: number[] = [];
   for (const [i, p] of parts.entries()) {
-    const m = train(parts.filter((_q, j) => j !== i).flatMap((q) => q.data));
+    const m = trainNet(parts.filter((_q, j) => j !== i).flatMap((q) => q.data));
     const T = fitTemperature(m, p.data);
     temps.push(T);
     folds.push({ rec: p.rec, frames: p.frames, model: { ...m, temperature: T } });
   }
   const temperature = Math.round(Math.exp(temps.reduce((a, t) => a + Math.log(t), 0) / temps.length) * 1000) / 1000;
-  return { model: { ...train(parts.flatMap((p) => p.data), TRAIN, about), temperature }, levels: tuneLevels(folds).levels, temperature };
+  return { model: { ...trainNet(parts.flatMap((p) => p.data), NET, about), temperature }, levels: tuneLevels(folds).levels, temperature };
 }

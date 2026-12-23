@@ -9,7 +9,7 @@
  * 1. Cross-device validation: trained (and its levels and temperature fitted)
  *    on one device's recordings only, tested on the other device's. First-pinch
  *    confusion matrices per orientation and device, recall / wrong tables.
- *    The shipped model (before retraining) on the same test files, for
+ *    The shipped model (in-sample: it was trained on all of these) on the same test files, for
  *    comparison (in-sample on the PR #7 files: it was trained on them).
  * 2. The held-out Angles test, shipped vs retrained model: per angle, how
  *    long the index pinch was held right, held as another finger, or not
@@ -17,9 +17,8 @@
  * 3. A per-stage breakdown of every failed pinch step (cross-device runs and
  *    the Angles test): hand lost / phantom / landmarks wrong / classifier
  *    wrong / temporal logic (see `stageOf`).
- * Then it fits on all recordings. It saves the model only with
- * PINCH_TRAIN_SAVE=1: so far a retrained model has done no better cross-device
- * and worse on the held-out Angles test, so the first one stays (PLAN.md).
+ * Then it fits on all recordings. It saves the model only with PINCH_TRAIN_SAVE=1. The levels it prints assume the
+ * tracker's evidence rule (GESTURES.pinch.evidence); check them against false pinches before changing config.ts.
  * Output also goes to scripts/train-pinch.last.txt.
  */
 import { writeFileSync } from 'node:fs';

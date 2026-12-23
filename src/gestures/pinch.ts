@@ -119,6 +119,10 @@ export function baseThresholds(cfg = GESTURES.pinch): { on: number; off: number 
 
 const ZERO: Record<Finger, number> = { index: 0, middle: 0, ring: 0, pinky: 0 };
 
+/** Frames further apart than this count as this long, ms: evidence needs frames, not only time. */
+const MAX_STEP_MS = 130;
+const mix = (a: number, b: number, k: number) => a + (b - a) * Math.min(1, Math.max(0, k));
+
 /** Pinch state of one hand. */
 export class HandPinch {
   private readonly pose: HandPoseTracker;
@@ -132,6 +136,11 @@ export class HandPinch {
   private lastPalm: { x: number; y: number; t: number } | null = null;
   private speed = 0;
   private pendingFrames = 0;
+  /** Evidence for the pending finger, 0..1 (1 starts the pinch). */
+  private proof = 0;
+  private lastT = -Infinity;
+  /** The finger this player's other hand is pinching with, or null (set by PinchTracker). */
+  partner: Finger | null = null;
   private scores: Record<Finger, number> = { ...ZERO };
   private best: Finger | null = null;
   private pending: { finger: Finger; since: number } | null = null;
@@ -257,43 +266,68 @@ export class HandPinch {
       this.pending = null;
       return this.state;
     }
-    // Not held: the best finger must clear `on`, beat the next by `margin`, and stay best for 2 frames and stableMs,
-    // while the hand is not moving fast.
-    const dc = this.cfg.depth;
-    const side = pose.orientation === 'side';
-    const calm = !fist && this.speed <= this.cfg.fastHandSizesPerS;
-    // Picker mode: the index starts by the thumb–index distance in the picture, gated by the classifier seeing some
-    // contact (so overlap in the picture alone never starts a pinch); the other fingers by the classifier.
-    const dist = this.picker;
-    const some = FINGERS.reduce((s, f) => s + this.scores[f], 0);
-    const byDistance = dist && calm && !this.smallCopy && this.dIndex <= this.distanceOn && some >= this.cfg.distance.gate;
-    // A small hand (`smallCopy`: under half the largest in view, e.g. a player behind someone nearer the camera) has
-    // no distance start, so its index starts by the classifier, with the depth check (QA round 2, gestures F10).
-    const byClassifier =
-      calm &&
-      !(dist && top === 'index' && !this.smallCopy) &&
-      this.scores[top] >= this.th[top].on + (side ? dc.sideOnBoost[top] : 0) &&
-      depthGap(hand, top) <= (side ? dc.sideMax : dc.max)[top] &&
-      this.scores[top] - this.scores[ranked[1]!] >= this.cfg.model.margin;
-    const candidate: Finger | null = byDistance ? 'index' : byClassifier ? top : null;
-    if (dist && this.learns && !this.smallCopy && !candidate && !this.pending) this.selfCal?.openFrame(this.dIndex, this.speed, pose.orientation);
-    if (!candidate) this.pending = null;
-    else if (!this.pending || this.pending.finger !== candidate) {
-      this.pending = { finger: candidate, since: t };
-      this.pendingFrames = 1;
-    } else if (++this.pendingFrames >= this.cfg.stableFrames && t - this.pending.since >= this.cfg.stableMs) {
-      this.finger = candidate;
+    // Not held: evidence for a finger builds up over the frames, faster the surer it is, and drains when a frame
+    // says otherwise. Never while the hand moves fast, or in a fist.
+    const dt = Math.min(MAX_STEP_MS, Math.max(0, t - this.lastT));
+    this.lastT = t;
+    const ev = !fist && this.speed <= this.cfg.fastHandSizesPerS ? this.evidence(hand, pose.orientation === 'side', ranked) : null;
+    if (this.picker && this.learns && !this.smallCopy && !ev && !this.pending) this.selfCal?.openFrame(this.dIndex, this.speed, pose.orientation);
+    if (!ev) {
+      this.proof -= (dt * this.cfg.evidence.drain) / this.cfg.stableMs;
+      if (this.proof <= 0) this.pending = null;
+      return this.state;
+    }
+    if (this.pending?.finger !== ev.finger) {
+      this.pending = { finger: ev.finger, since: t };
+      this.pendingFrames = 0;
+      this.proof = 0;
+    }
+    this.pendingFrames++;
+    // The first frame is where it begins; the time counts from there.
+    if (this.pendingFrames > 1) this.proof += dt / ev.needMs;
+    if (this.pendingFrames >= this.cfg.stableFrames && this.proof >= 1 - 1e-6) {
+      this.finger = ev.finger;
       this.since = t;
       this.serial++;
       this.pending = null;
-      const gaps = pairGaps(hand, candidate, pose, aspect);
-      this.byDistance = byDistance;
-      this.minGap = byDistance ? this.dIndex : gaps.image;
+      this.proof = 0;
+      const gaps = pairGaps(hand, ev.finger, pose, aspect);
+      this.byDistance = ev.byDistance;
+      this.minGap = ev.byDistance ? this.dIndex : gaps.image;
       this.minWorld = gaps.world;
-      this.holdDs = byDistance ? [this.dIndex] : [];
+      this.holdDs = ev.byDistance ? [this.dIndex] : [];
       this.closedNow = true;
     }
     return this.state;
+  }
+
+  /**
+   * What this frame says for a pinch: the finger, and how long evidence this strong must last. Null: nothing.
+   * `ranked`: the fingers, best score first.
+   */
+  private evidence(hand: HandFrame, side: boolean, ranked: readonly Finger[]): { finger: Finger; needMs: number; byDistance: boolean } | null {
+    const { evidence: e, partner: mate, distance, depth, model, stableMs } = this.cfg;
+    // The other hand is already pinching: this one closing is very likely a pinch too.
+    const ease = this.partner ? mate.ease : 1;
+    // Picker mode: the index starts by the thumb–index distance in the picture, gated by the classifier seeing some
+    // contact (so overlap in the picture alone never starts a pinch); the other fingers by the classifier.
+    // A small hand (`smallCopy`: under half the largest in view, e.g. a player behind someone nearer the camera) has
+    // no distance start, so its index starts by the classifier, with the depth check (QA round 2, gestures F10).
+    const byDistance = this.picker && !this.smallCopy;
+    if (byDistance) {
+      const some = FINGERS.reduce((a, f) => a + this.scores[f], 0);
+      if (this.dIndex <= this.distanceOn && some >= distance.gate * ease) return { finger: 'index', needMs: this.dIndex <= 0.6 * this.distanceOn ? e.sureMs : stableMs, byDistance: true };
+    }
+    const adj = (f: Finger) => this.scores[f] + (f === this.partner ? mate.sameFinger : 0);
+    const [top, next] = this.partner ? [...ranked].sort((a, b) => adj(b) - adj(a)) : ranked;
+    if (byDistance && top === 'index') return null;
+    // The score as if on its own: levels shrink by `ease`, and side-on ring and pinky need a little more.
+    const q = (adj(top!) - (side ? depth.sideOnBoost[top!] : 0)) / ease + model.on - this.th[top!].on;
+    if (q < e.faint) return null;
+    if (depthGap(hand, top!) > (side ? depth.sideMax : depth.max)[top!] * (this.partner ? mate.depth : 1)) return null;
+    if (adj(top!) - adj(next!) < (q >= model.on ? model.margin * ease : e.faintMargin)) return null;
+    const needMs = q >= model.on ? mix(stableMs, e.sureMs, (q - model.on) / (e.sure - model.on)) : mix(e.faintMs, stableMs, (q - e.faint) / (model.on - e.faint));
+    return { finger: top!, needMs, byDistance: false };
   }
 
   /**
@@ -461,10 +495,10 @@ export class PinchTracker {
     const out = new Map<number, PinchState>();
     const seen = new Set<number>();
     const cfg = this.opts.cfg ?? GESTURES.pinch;
-    const flip = onePerson ? sameLabelFix(hands, cfg) : null;
+    const flip = onePerson ? sameLabelFix(hands, cfg, aspect) : null;
     // A hand much smaller than the largest one in view is most often a phantom copy (or someone far behind): the
     // distance rule does not start pinches on it (Round 3: most phone false pinches in picker mode).
-    const sizes = new Map(hands.map((h) => [h.id, boxSize(pinchInputHand(h))]));
+    const sizes = new Map(hands.map((h) => [h.id, boxSize(pinchInputHand(h), aspect)]));
     const largest = Math.max(0, ...sizes.values());
     for (const h0 of hands) {
       const h = flip === h0.id ? withOtherLabel(h0) : h0;
@@ -476,6 +510,9 @@ export class PinchTracker {
       }
       p.smallCopy = (sizes.get(h.id) ?? 0) < cfg.distance.minSizeRatio * largest;
       p.learns = this.learnFrom === null || this.learnFrom.has(h.id);
+      // One person's other hand, seen now and about as large (never a phantom copy), already pinching.
+      const mate = onePerson && hands.length === 2 ? hands.find((o) => o.id !== h.id && o.status === 'tracked' && !p.smallCopy && (sizes.get(o.id) ?? 0) >= cfg.distance.minSizeRatio * largest) : undefined;
+      p.partner = (mate && this.hands.get(mate.id)?.state.finger) ?? null;
       out.set(h.id, p.update(pinchInputHand(h), h.status, t, aspect));
     }
     for (const id of [...this.hands.keys()]) if (!seen.has(id)) this.hands.delete(id);
@@ -499,7 +536,7 @@ export class PinchTracker {
  * two-hand frames in two laptop sessions). Returns that hand's id, or null.
  * More than two hands, or a second person in view (the caller): nothing.
  */
-export function sameLabelFix(hands: readonly PinchInput[], cfg = GESTURES.pinch): number | null {
+export function sameLabelFix(hands: readonly PinchInput[], cfg = GESTURES.pinch, aspect = 16 / 9): number | null {
   const o = cfg.orientation;
   const tracked = hands.filter((h) => h.status === 'tracked');
   if (tracked.length !== 2) return null;
@@ -507,8 +544,8 @@ export function sameLabelFix(hands: readonly PinchInput[], cfg = GESTURES.pinch)
   const ha = pinchInputHand(a);
   const hb = pinchInputHand(b);
   // Only two real hands of one player: a phantom copy (much smaller) says nothing about the real hand's label.
-  const sa = boxSize(ha);
-  const sb = boxSize(hb);
+  const sa = boxSize(ha, aspect);
+  const sb = boxSize(hb, aspect);
   if (!(Math.min(sa, sb) >= 0.5 * Math.max(sa, sb))) return null;
   const la = ha.handedness;
   const lb = hb.handedness;
@@ -526,11 +563,11 @@ export function sameLabelFix(hands: readonly PinchInput[], cfg = GESTURES.pinch)
 
 const meanX = (h: HandFrame): number => h.landmarks.reduce((s, p) => s + p.x, 0) / Math.max(1, h.landmarks.length);
 
-/** Diagonal of a hand's landmark box in the image (normalised units). */
-function boxSize(h: HandFrame): number {
+/** Diagonal of a hand's landmark box in the image (image heights). */
+function boxSize(h: HandFrame, aspect: number): number {
   const xs = h.landmarks.map((p) => p.x);
   const ys = h.landmarks.map((p) => p.y);
-  return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  return Math.hypot((Math.max(...xs) - Math.min(...xs)) * aspect, Math.max(...ys) - Math.min(...ys));
 }
 
 function withOtherLabel(h: PinchInput): PinchInput {

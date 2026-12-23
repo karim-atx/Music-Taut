@@ -25,7 +25,7 @@ import { midiToHz } from './model/pitch';
 import type { StringEvent, TautString } from './model/strings';
 import { DEFAULT_SCALE, noteName } from './model/scales';
 import { DEFAULT_STYLE, playingStyle, type StyleId } from './model/styles';
-import { DistanceHint } from './tracking/distanceHint';
+import { DistanceHint, sideShare } from './tracking/distanceHint';
 import { FAR_HINT, FarHint } from './tracking/farHint';
 import { checkSupport, checkTracking } from './tracking/support';
 import { SlowHint } from './tracking/slowHint';
@@ -1701,7 +1701,7 @@ function sizeForDistance(cam: CameraSession, hands: readonly HandFrame[], now: n
   const aspect = (state.source?.width ?? 1280) / (state.source?.height ?? 720);
   const want = far.update({
     t: now,
-    hand: hands.length ? Math.max(...hands.map((h) => handSize(h, aspect))) : null,
+    hand: hands.length ? Math.max(...hands.map((h) => sideShare(h, aspect))) : null,
     fps: stats.cameraFps,
     // A video keeps the picture it started with; a landmark recording and the tests need one size.
     busy: videoRecording.info.phase !== 'idle' || recorder.isRecording || pinchTest.isRunning || calibration.isRunning || engine.board.live !== null || now - lastPluckAt < FAR_SIZE.quietMs || (state.play?.hands.some((h) => h.pinch.finger) ?? false),
