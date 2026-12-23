@@ -25,6 +25,8 @@ export interface PinchRing {
   fill: number;
   colour: string;
   alpha: number;
+  /** Smaller for small hands (`ringScale`), so a ring never hides the fingers or a short string. */
+  scale?: number;
   /** The fingertip being read as pinching, canvas pixels. */
   tip?: { x: number; y: number };
   /** building (default): filling up to a pinch; holding: pinched; slipping: letting go (fill = time left). */
@@ -35,25 +37,30 @@ export interface PinchPulse {
   x: number;
   y: number;
   colour: string;
+  scale?: number;
   /** ms since the pinch triggered. */
   age: number;
 }
 
 export const PULSE_MS = 280;
 
+/** Size of a hand's ring and dot, 0.5 to 1: full from a hand 110 CSS pixels long. */
+export const ringScale = (handCssPx: number): number => Math.min(1, Math.max(0.5, handCssPx / 110));
+
 export function drawPinchRings(
   ctx: CanvasRenderingContext2D,
   rings: readonly PinchRing[],
   pulses: readonly PinchPulse[],
   theme: CanvasTheme,
-  dpr: number,
+  pixelRatio: number,
   reducedMotion: boolean,
   now = 0,
 ): void {
   ctx.save();
   ctx.lineCap = 'round';
-  const r = 11 * dpr;
   for (const ring of rings) {
+    const dpr = pixelRatio * (ring.scale ?? 1);
+    const r = 11 * dpr;
     if (ring.state === 'holding' || ring.state === 'slipping') {
       drawHeld(ctx, ring, r, theme, dpr, reducedMotion, now);
       continue;
@@ -84,6 +91,8 @@ export function drawPinchRings(
     }
   }
   for (const p of pulses) {
+    const dpr = pixelRatio * (p.scale ?? 1);
+    const r = 11 * dpr;
     const k = Math.min(1, p.age / PULSE_MS);
     const radius = reducedMotion ? r : r * (1 + 0.9 * k);
     ctx.globalAlpha = (1 - k) * 0.9;

@@ -42,6 +42,8 @@ export interface TrackedHand {
   opacity: number;
   /** Time since the hand was last accepted, in ms (0 while tracked). */
   sinceSeenMs: number;
+  /** When it was last seen, ms (the clock of `update`). */
+  seenAt: number;
   /**
    * Recent peak speed of the palm centre in hand sizes per second (the hand's
    * size in the image, so the same near and far); decays while coasting.
@@ -524,7 +526,7 @@ export class HandPersistence {
       const speed = this.speedAt(track, nowMs);
       if (!track.missing && since <= overdueMs) {
         // Still the latest accepted frame; the next one has not arrived yet.
-        return { id: track.id, status: 'tracked', hand: track.last, contact: track.contact, opacity: 1, sinceSeenMs: 0, speed, raw: track.raw, age: track.seen };
+        return { id: track.id, status: 'tracked', hand: track.last, contact: track.contact, opacity: 1, sinceSeenMs: 0, seenAt: track.lastSeenMs, speed, raw: track.raw, age: track.seen };
       }
       // Fade from full opacity when the loss is noticed to zero at the end of the window.
       const fadeStart = track.missing ? track.missingSinceMs : track.lastSeenMs + overdueMs;
@@ -538,6 +540,7 @@ export class HandPersistence {
         contact: predicted,
         opacity,
         sinceSeenMs: since,
+        seenAt: track.lastSeenMs,
         speed,
         raw: track.raw,
         age: track.seen,
