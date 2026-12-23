@@ -146,7 +146,7 @@ describe('sound settings', () => {
   const make = () => {
     const p = new PlayPipeline(() => ({ width: 1280, height: 720 }));
     const volumes: number[] = [];
-    return { p, volumes, s: new SoundSettings({ board: p.engine.board, act: (a) => void p.act(a, 0), volume: (v) => volumes.push(v) }) };
+    return { p, volumes, s: new SoundSettings({ board: p.engine.board, act: (a) => void p.act(a, 0), volume: (v) => volumes.push(v), space: () => {} }) };
   };
 
   it('are remembered, and reach the board and the sound', () => {
@@ -161,7 +161,7 @@ describe('sound settings', () => {
     expect([p.engine.board.scale, p.engine.board.octave('harp'), p.engine.board.octave('bass'), volumes]).toEqual(['hijaz', -1, 0, [1]]);
     s.standard();
     expect([p.engine.board.scale, p.engine.board.octave('harp'), s.scale]).toEqual(['pentatonic', 0, 'hijaz']);
-    const again = new SoundSettings({ board: p.engine.board, act: () => {}, volume: () => {} });
+    const again = new SoundSettings({ board: p.engine.board, act: () => {}, space: () => {}, volume: () => {} });
     expect([again.scale, again.octave('harp'), again.volume, m.size]).toEqual(['hijaz', -1, 1, 3]);
   });
 

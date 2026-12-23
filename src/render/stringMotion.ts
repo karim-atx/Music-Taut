@@ -6,6 +6,7 @@
  * tests/unit/stringMotion.test.ts.
  */
 import { DRONE, TREMOLO, styleNotes } from '../audio/playStyles';
+import { SPACE } from '../audio/spaces';
 import { sympathetic, type OtherString } from '../audio/sympathy';
 import { VOICING, decayTime, earlyLoss } from '../audio/voicing';
 import { midiToHz } from '../model/pitch';
@@ -64,6 +65,8 @@ export class StringMotions {
   private readonly flashes = new FlashLimiter();
   /** Calm: no sparks, waves, flares or dust; smaller swings (drawn so by strings.ts). */
   reducedMotion = false;
+  /** The sound comes back (audio/spaces.ts): so does the swing, softer each time. */
+  echo = false;
   /** False on the low tier: no particles, no strings ringing along (nor in the sound). */
   rich = true;
   /** Is the picture mirrored? (Which way sparks fly.) */
@@ -146,6 +149,9 @@ export class StringMotions {
         else strike.lights = false;
       }
       e.vib.strike(now + n.at * 1000, strike);
+      if (this.echo && !this.reducedMotion && s.style !== 'tremolo') {
+        for (const k of [1, 2]) e.vib.strike(now + (n.at + k * SPACE.echo.seconds) * 1000, { ...strike, strength: strike.strength * SPACE.echo.feedback ** k, damps: false });
+      }
     }
     const at = this.point(s, p.position);
     const { fx } = e;

@@ -7,7 +7,8 @@
  * (PLAN.md, Phones and tablets).
  */
 import workletUrl from './string.worklet.ts?worker&url';
-import type { BowMessage, FromWorklet, NoteMessage, ToWorklet, WorkletOptions } from './protocol';
+import type { BowMessage, FromWorklet, LoopInfo, NoteMessage, ToWorklet, WorkletOptions } from './protocol';
+import type { SpaceId } from './spaces';
 
 /** Safari 16.4+: play with the silent switch on. Must run before the AudioContext starts. */
 function setPlaybackAudioSession(): boolean {
@@ -53,9 +54,15 @@ export class AudioEngine {
       node.connect(this.volume);
       node.port.onmessage = (e: MessageEvent<FromWorklet>) => {
         if (e.data.type === 'droning') this.droningNow = new Set(e.data.ids);
+        else if (e.data.type === 'loop') {
+          this.loopNow = e.data;
+          this.loopSeen = this.ctx.currentTime;
+          this.onLoop();
+        } else this.onLooped(e.data);
       };
       this.node = node;
       if (this.light) this.setLight(true);
+      this.setSpace(this.space);
     });
     // Nobody is playing a hidden page: nothing may go on sounding there, least of all a drone.
     document.addEventListener('visibilitychange', () => {
@@ -114,6 +121,36 @@ export class AudioEngine {
     this.volume.gain.setTargetAtTime(v * v, this.ctx.currentTime, 0.02);
   }
 
+  private loopNow: LoopInfo = { state: 'off', layers: 0, seconds: 0, at: 0 };
+  private loopSeen = 0;
+  /** The loop changed (its state or its layers). */
+  onLoop: () => void = () => {};
+  /** The loop plays a string. */
+  onLooped: (m: Extract<FromWorklet, { type: 'looped' }>) => void = () => {};
+
+  get loop(): LoopInfo {
+    return this.loopNow;
+  }
+
+  /** How far through its round the loop is, 0..1. */
+  get loopProgress(): number {
+    const { seconds, at, state } = this.loopNow;
+    return seconds > 0 && state !== 'paused' ? ((at + this.ctx.currentTime - this.loopSeen) % seconds) / seconds : 0;
+  }
+
+  /** The loop button, taking back its newest layer, or ending it. */
+  loopDo(what: 'press' | 'undo' | 'clear'): void {
+    // Pressed before the sound is ready: as soon as it is.
+    void this.ready.then(() => this.send({ type: 'loop', do: what }));
+  }
+
+  private space: SpaceId = 'room';
+
+  setSpace(space: SpaceId): void {
+    this.space = space;
+    this.send({ type: 'space', space });
+  }
+
   private light = false;
 
   /** Cheaper sound for slow devices (the low tier). */
@@ -122,7 +159,12 @@ export class AudioEngine {
     this.send({ type: 'light', on });
   }
 
-  /** Fades every sound (or one string's) out over `fadeMs`, with its notes to come and its drone: no click. */
+  /** Clear all: the strings go quiet, a loop plays on. */
+  stopStrings(fadeMs = 150): void {
+    this.send({ type: 'stop', fadeMs, keepLoop: true });
+  }
+
+  /** Fades every sound (or one string's) out over `fadeMs`, with its notes to come and its drone: no click. A loop pauses. */
   stop(fadeMs = 120, stringId?: number): void {
     const m: ToWorklet = stringId === undefined ? { type: 'stop', fadeMs } : { type: 'stop', fadeMs, stringId };
     this.send(m);

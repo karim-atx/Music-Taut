@@ -88,7 +88,7 @@ describe('mixer', () => {
     const L = new Float32Array(128);
     const R = new Float32Array(128);
     for (let b = 0; b < 20; b++) m.render(L, R);
-    m.stop(150, 4);
+    m.stop(150, (id) => id === 4);
     let prev = L[127]!;
     let maxStep = 0;
     for (let b = 0; b < (SR * 2) / 128; b++) {

@@ -16,13 +16,20 @@ declare class AudioWorkletProcessor {
 class StringProcessor extends AudioWorkletProcessor {
   private readonly player = new Player(sampleRate);
   private droning = '';
+  private loop = 'off,0,0';
 
   constructor(options?: { processorOptions?: WorkletOptions }) {
     super(options);
+    this.player.onLooped = (m) => {
+      if (m.stringId === undefined || m.midi === undefined || m.style === 'drone') return;
+      this.port.postMessage({ type: 'looped', stringId: m.stringId, midi: m.midi, strength: m.strength, position: m.position, direction: m.direction } satisfies FromWorklet);
+    };
     for (const m of options?.processorOptions?.initial ?? []) this.player.handle(m);
     this.port.onmessage = (e: MessageEvent<ToWorklet>) => {
       this.player.handle(e.data);
       this.report();
+      // At once: the button answers even while the sound is still starting.
+      this.reportLoop();
     };
   }
 
@@ -35,6 +42,15 @@ class StringProcessor extends AudioWorkletProcessor {
     this.port.postMessage({ type: 'droning', ids } satisfies FromWorklet);
   }
 
+  /** And how the loop is, when that changes: it closes by itself too. */
+  private reportLoop(): void {
+    const { state, layers, seconds, at } = this.player.loop;
+    const key = `${state},${layers},${seconds}`;
+    if (key === this.loop) return;
+    this.loop = key;
+    this.port.postMessage({ type: 'loop', state, layers, seconds, at } satisfies FromWorklet);
+  }
+
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const out = outputs[0];
     const left = out?.[0];
@@ -45,6 +61,7 @@ class StringProcessor extends AudioWorkletProcessor {
       this.player.render(left, tmp);
       for (let i = 0; i < left.length; i++) left[i] = (left[i]! + tmp[i]!) * 0.5;
     } else this.player.render(left, right);
+    this.reportLoop();
     return true;
   }
 }

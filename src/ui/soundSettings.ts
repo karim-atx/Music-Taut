@@ -6,12 +6,13 @@
  * Every localStorage call is wrapped: blocked storage just means the defaults each time.
  */
 import { DEFAULT_VOLUME } from '../audio/engine';
+import { DEFAULT_SPACE, isSpaceId, type SpaceId } from '../audio/spaces';
 import type { PlayAction } from '../gestures/pipeline';
 import { INSTRUMENTS, type InstrumentId } from '../model/instruments';
 import { clampOctave } from '../model/pitch';
 import { DEFAULT_SCALE, isScaleId, type ScaleId } from '../model/scales';
 
-const KEY = { scale: 'taut.scale', octaves: 'taut.octaves', volume: 'taut.volume' };
+const KEY = { scale: 'taut.scale', octaves: 'taut.octaves', volume: 'taut.volume', space: 'taut.space' };
 
 function read(key: string): unknown {
   try {
@@ -35,12 +36,14 @@ export interface SoundSettingsHost {
   /** Through the app's one door for player actions, so decision logs have it. */
   act(a: PlayAction, now?: number): void;
   volume(v: number): void;
+  space(s: SpaceId): void;
 }
 
 export class SoundSettings {
   private chosen: ScaleId;
   private shifts: Partial<Record<InstrumentId, number>> = {};
   private loud: number;
+  private room: SpaceId;
 
   constructor(private readonly host: SoundSettingsHost) {
     const scale = read(KEY.scale);
@@ -50,6 +53,8 @@ export class SoundSettings {
       const v = saved?.[id];
       if (typeof v === 'number') this.shifts[id] = clampOctave(id, v);
     }
+    const space = read(KEY.space);
+    this.room = isSpaceId(space) ? space : DEFAULT_SPACE;
     const v = read(KEY.volume);
     this.loud = typeof v === 'number' && v >= 0 && v <= 1 ? v : DEFAULT_VOLUME;
   }
@@ -73,6 +78,17 @@ export class SoundSettings {
     this.shifts[id] = clampOctave(id, octave);
     write(KEY.octaves, this.shifts);
     this.apply();
+  }
+
+  /** What the strings sound in. */
+  get space(): SpaceId {
+    return this.room;
+  }
+
+  setSpace(space: SpaceId): void {
+    this.room = space;
+    write(KEY.space, space);
+    this.host.space(space);
   }
 
   /** 0 (silent) … 1. */

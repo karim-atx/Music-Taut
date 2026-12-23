@@ -11,7 +11,8 @@
 import type { PluckParams } from './dsp';
 import { MAX_VOICES, Mixer } from './mixer';
 import { DRONE, styleNotes } from './playStyles';
-import type { BowMessage, NoteMessage, ToWorklet } from './protocol';
+import { LOOP_IDS, Looper, type LoopNote } from './looper';
+import type { BowMessage, LoopInfo, NoteMessage, ToWorklet } from './protocol';
 import { sympathetic } from './sympathy';
 import { TICK, VOICING } from './voicing';
 
@@ -37,26 +38,77 @@ export class Player {
   private droneStop = new Map<number, number>();
   /** Last news of each bow (mixer samples). */
   private bowSeen = new Map<number, number>();
+  private readonly looper: Looper;
+  /** A string played by the loop (its own id), for the picture. */
+  onLooped: (m: NoteMessage) => void = () => {};
 
   constructor(sampleRate: number) {
     this.mixer = new Mixer(sampleRate);
+    this.looper = new Looper(sampleRate);
+  }
+
+  get loop(): LoopInfo {
+    const l = this.looper;
+    return { state: l.state, layers: l.layerCount, seconds: l.seconds, at: l.position(this.mixer.time) };
   }
 
   handle(m: ToWorklet): void {
-    if (m.type === 'pluck') this.pluck(m);
-    else if (m.type === 'stop') this.stop(m.fadeMs, m.stringId);
-    else if (m.type === 'bow') this.bow(m);
-    else if (m.type === 'bowEnd') this.bowEnd(m.stringId);
+    if (m.type === 'pluck' || m.type === 'bow' || m.type === 'bowEnd') {
+      if (m.type !== 'pluck' || !m.kind || m.kind === 'note') this.looper.heard(m, this.mixer.time);
+      this.note(m);
+    } else if (m.type === 'stop') this.stop(m.fadeMs, m.stringId, m.keepLoop);
+    else if (m.type === 'loop') this.loopDo(m.do);
+    else if (m.type === 'space') this.mixer.space = m.space;
     else if (m.type === 'light') this.mixer.light = m.on;
   }
 
-  /** Strings whose drone is sounding. */
+  private note(m: LoopNote, delay = 0): void {
+    if (m.type === 'pluck') this.pluck(m, delay);
+    else if (m.type === 'bow') this.bow(m);
+    else this.bowEnd(m.stringId);
+  }
+
+  private loopDo(what: 'press' | 'undo' | 'clear'): void {
+    if (what === 'press') this.looper.press(this.mixer.time);
+    else {
+      const before = this.looper.layerCount;
+      if (what === 'undo') this.looper.undo();
+      else this.looper.clear();
+      // What the layers taken away are still sounding goes with them.
+      for (let i = this.looper.layerCount; i < before; i++) this.silence(120, (id) => Math.floor(id / LOOP_IDS) === i + 1);
+    }
+  }
+
+  /** The loop's notes in the next `n` samples, each at its exact sample. */
+  private playLoop(n: number): void {
+    const now = this.mixer.time;
+    this.looper.tick(now, this.mixer.sustained('drone').some((id) => id < LOOP_IDS) || this.mixer.sustained('bow').some((id) => id < LOOP_IDS));
+    for (const { at, layer, m } of this.looper.due(now, now + n)) {
+      const base = LOOP_IDS * (layer + 1);
+      if (!m) {
+        // The layer begins again: what it held (a drone, a bow) ends, as it did not hold it yet the first time.
+        for (const id of [...this.mixer.sustained('drone'), ...this.mixer.sustained('bow')]) if (Math.floor(id / LOOP_IDS) === layer + 1) this.stop(DRONE.fadeMs, id);
+        continue;
+      }
+      if (m.type !== 'pluck') {
+        this.note({ ...m, stringId: base + m.stringId });
+        continue;
+      }
+      // Strings that ring along are left out: with several layers it would only be crowded.
+      const { others: _others, ...own } = m;
+      this.note(own.stringId === undefined ? own : { ...own, stringId: base + own.stringId }, (at - now) / this.mixer.sampleRate);
+      this.onLooped(m);
+    }
+  }
+
+  /** Strings whose drone is sounding (the player's own, not a loop's). */
   droning(): number[] {
-    return this.mixer.sustained('drone');
+    return this.mixer.sustained('drone').filter((id) => id < LOOP_IDS);
   }
 
   render(left: Float32Array, right: Float32Array): void {
     for (const [id, seen] of this.bowSeen) if (this.mixer.time - seen > (BOW.lostMs / 1000) * this.mixer.sampleRate) this.bowEnd(id);
+    this.playLoop(left.length);
     this.mixer.render(left, right);
   }
 
@@ -74,20 +126,21 @@ export class Player {
     this.mixer.bow(stringId)?.fade(Math.round((BOW.fadeMs / 1000) * this.mixer.sampleRate));
   }
 
-  private stop(fadeMs: number, stringId?: number): void {
-    this.mixer.stop(fadeMs, stringId);
-    if (stringId === undefined) {
-      this.droneStart.clear();
-      this.droneStop.clear();
-      this.bowSeen.clear();
-    } else {
-      this.droneStart.delete(stringId);
-      this.droneStop.delete(stringId);
-      this.bowSeen.delete(stringId);
-    }
+  private stop(fadeMs: number, stringId?: number, keepLoop = false): void {
+    if (stringId !== undefined) return this.silence(fadeMs, (id) => id === stringId);
+    if (keepLoop) return this.silence(fadeMs, (id) => id < LOOP_IDS);
+    this.looper.pause();
+    this.silence(fadeMs, () => true);
   }
 
-  private pluck(m: NoteMessage): void {
+  /** Fades these strings' sound, and forgets what they still had to play. */
+  private silence(fadeMs: number, which: (id: number) => boolean): void {
+    this.mixer.stop(fadeMs, which);
+    for (const map of [this.droneStart, this.droneStop, this.bowSeen]) for (const id of [...map.keys()]) if (which(id)) map.delete(id);
+  }
+
+  /** `delay`: seconds from now (a loop's notes, to the sample). */
+  private pluck(m: NoteMessage, delay = 0): void {
     const id = m.stringId;
     const base: PluckParams = {
       freq: m.freq,
@@ -122,7 +175,7 @@ export class Player {
           damps: n.damps && !accent,
           pan: Math.max(-1, Math.min(1, m.pan + n.spread)),
         },
-        n.at,
+        n.at + delay,
       );
     }
     if (m.others && !accent) this.ringAlong(m, midi, m.others);

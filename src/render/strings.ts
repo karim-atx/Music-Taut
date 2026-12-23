@@ -19,6 +19,8 @@
 import type { Vibration } from '../model/vibration';
 import type { StyleId } from '../model/styles';
 import type { Pt } from '../tracking/space';
+import { leanAt, type Touching } from './feel';
+import { drawNoteDial, type NoteDial } from './noteDial';
 import { FX_MS, type StringFx } from './stringMotion';
 import { styleLook, type StyleLook } from './styleLines';
 import { hexToRgb, type CanvasTheme } from './theme';
@@ -44,6 +46,12 @@ export interface DrawableString {
   selected?: boolean;
   /** Its short effects (stringMotion.ts). */
   fx?: StringFx | null;
+  /** Fingers close to it (feel.ts). */
+  touching?: readonly Touching[];
+  /** While it is stretched: the notes around its own, instead of the small note name. */
+  dial?: NoteDial | null;
+  /** The string to play next in a song: lit, with a ring that breathes at its middle. */
+  cue?: boolean;
 }
 
 const SEGMENTS = 48;
@@ -136,6 +144,13 @@ export function drawStrings(
         const off = (vib ? swings[i]! * swing : 0) + offset(x) * dpr + arch * wander;
         c.x[i] = s.a.x + dx * x + nx * off;
         c.y[i] = s.a.y + dy * x + ny * off + arch * sag;
+        if (!reducedMotion && s.touching) {
+          for (const f of s.touching) {
+            const k = leanAt(f, x);
+            c.x[i]! += f.lean.x * k * dpr;
+            c.y[i]! += f.lean.y * k * dpr;
+          }
+        }
       }
     };
     const count = look.lines.length;
@@ -156,7 +171,7 @@ export function drawStrings(
     const back = fx ? 1 - fading(now, fx.backAt, FX_MS.back) : 1;
     const base = s.alpha * (s.live ? 0.8 : 1) * (1 - 0.6 * mute) * back;
     const pin = fx ? fading(now, fx.pinAt, FX_MS.pin) * (reducedMotion ? 0.5 : 1) : 0;
-    const bloom = Math.min(1, light + look.bloom + 0.5 * pin * pin + (rest === 0 ? 0 : 0.05 + 0.05 * Math.sin(rest)));
+    const bloom = Math.min(1, light + look.bloom + (s.cue ? 0.55 : 0) + 0.5 * pin * pin + (rest === 0 ? 0 : 0.05 + 0.05 * Math.sin(rest)));
     // Deleted: comes apart into ever shorter pieces.
     const fray = fx && fx.frayAt > -Infinity ? Math.min(1, (now - fx.frayAt) / 450) : 0;
     if (fray > 0) ctx.setLineDash([(14 - 11 * fray) * dpr, 20 * fray * dpr]);
@@ -233,6 +248,28 @@ export function drawStrings(
         for (let l = 0; l < count; l++) drawGleam(ctx, lineCurves[l]!, u, s.colour, dark, count > 1 ? dpr * 0.6 : dpr, base * look.lines[l]!.alpha * Math.sin(Math.PI * u) * 0.9);
       }
     }
+    if (glow && s.touching && fray === 0) {
+      // Warm where a finger is near: what a flick would hit.
+      for (const f of s.touching) {
+        const i = Math.round(f.x * n);
+        softSpot(ctx, centre.x[i]!, centre.y[i]!, (12 + 16 * f.near) * dpr, s.colour, base * 0.75 * f.near);
+      }
+    }
+    if (s.cue) {
+      const beat = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin((now / 1100) * Math.PI * 2);
+      const i = Math.round(n / 2);
+      ctx.globalAlpha = base;
+      ctx.fillStyle = s.colour;
+      ctx.beginPath();
+      ctx.arc(centre.x[i]!, centre.y[i]!, 7 * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = base * (0.85 - 0.45 * beat);
+      ctx.strokeStyle = s.colour;
+      ctx.lineWidth = 3 * dpr;
+      ctx.beginPath();
+      ctx.arc(centre.x[i]!, centre.y[i]!, (13 + 6 * beat) * dpr, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     if (look.midpoint) {
       // Harmonic: the point a player touches; it stays still while the rest swings.
       ctx.globalAlpha = base;
@@ -302,19 +339,40 @@ export function drawStrings(
       }
     }
     // Note name, small, beside the middle of the string (on the upper side). It stands still while the string swings.
+    if (s.dial) {
+      // Above the string, never across it: beside it when it is steep.
+      const steep = Math.abs(dy) / len;
+      drawNoteDial(ctx, s.dial, (s.a.x + s.b.x) / 2 + (steep > 0.75 ? 74 * dpr : 0), (s.a.y + s.b.y) / 2 - (steep > 0.75 ? 0 : 34 + 40 * steep) * dpr, s.colour, theme, dpr, s.alpha, edge);
+      continue;
+    }
+    // Clear of the ring of a song's next string; further off a steep string, which the name is across.
+    const off = (s.cue ? 32 : 16) + (s.cue ? 14 : 4) * (Math.abs(dy) / len);
     ctx.globalAlpha = base;
-    ctx.font = `500 ${11 * dpr}px "JetBrains Mono", ui-monospace, monospace`;
+    ctx.font = `${s.cue ? 700 : 500} ${(s.cue ? 15 : 11) * dpr}px "JetBrains Mono", ui-monospace, monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if (edge) {
       ctx.strokeStyle = edge;
       ctx.lineWidth = 4 * dpr;
-      ctx.strokeText(s.label, (s.a.x + s.b.x) / 2 - nx * 16 * dpr, (s.a.y + s.b.y) / 2 + sag - ny * 16 * dpr);
+      ctx.strokeText(s.label, (s.a.x + s.b.x) / 2 - nx * off * dpr, (s.a.y + s.b.y) / 2 + sag - ny * off * dpr);
     }
     ctx.fillStyle = dark ? theme.ink : theme.memphisInk;
-    ctx.fillText(s.label, (s.a.x + s.b.x) / 2 - nx * 16 * dpr, (s.a.y + s.b.y) / 2 + sag - ny * 16 * dpr);
+    ctx.fillText(s.label, (s.a.x + s.b.x) / 2 - nx * off * dpr, (s.a.y + s.b.y) / 2 + sag - ny * off * dpr);
   }
   ctx.restore();
+}
+
+/** A soft round glow. */
+function softSpot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, colour: string, alpha: number): void {
+  const soft = ctx.createRadialGradient(x, y, 0, x, y, r);
+  soft.addColorStop(0, colour);
+  const [red, green, blue] = hexToRgb(colour);
+  soft.addColorStop(1, `rgb(${red} ${green} ${blue} / 0)`);
+  ctx.fillStyle = soft;
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 /** A short bright piece of a line around x (0..1). */
@@ -359,14 +417,6 @@ function drawPluckLight(ctx: CanvasRenderingContext2D, s: DrawableString, fx: St
     const x = centre.x[i]!;
     const y = centre.y[i]!;
     const r = 18 * (1.25 - 0.25 * flare) * dpr;
-    const soft = ctx.createRadialGradient(x, y, 0, x, y, r);
-    soft.addColorStop(0, s.colour);
-    const [red, green, blue] = hexToRgb(s.colour);
-    soft.addColorStop(1, `rgb(${red} ${green} ${blue} / 0)`);
-    ctx.fillStyle = soft;
-    ctx.globalAlpha = base * strength * flare * 0.7;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    softSpot(ctx, x, y, r, s.colour, base * strength * flare * 0.7);
   }
 }

@@ -655,6 +655,26 @@ export class StringBoard {
     return events;
   }
 
+  /** Clears the board and sets up these strings (a song's: model/songs.ts), all as one step for undo. Returns their events; ids in order. */
+  arrange(strings: readonly { a: Pt; b: Pt; note: number }[], palm: number, instrument: InstrumentId, t: number): StringEvent[] {
+    const before = this.snapshot();
+    const events = this.clear(t);
+    // One step, not two.
+    if (before.length) this.history.pop();
+    this.remember('make', before);
+    for (const { a, b, note } of strings.slice(0, this.cfg.maxStrings)) {
+      const lengthPalms = dist(a, b) / palm;
+      const s: TautString = {
+        id: this.nextId++, instrument, style: DEFAULT_STYLE, fingers: ['index', 'index'], chosenBy: 'touch', a: { ...a }, b: { ...b },
+        aHand: null, bHand: null, aSlip: null, bSlip: null, aPinAt: null, bPinAt: null,
+        note, scale: 'major', octave: 0, state: 'pinned', createdAt: t, pinnedAt: t, removedAt: null, lengthPalms, palm, maxLengthPalms: lengthPalms,
+      };
+      this.list.push(s);
+      events.push({ type: 'pinned', string: s });
+    }
+    return events;
+  }
+
   private pin(s: TautString, t: number, events: StringEvent[]): void {
     this.remember('make');
     this.settle(s, t, events);

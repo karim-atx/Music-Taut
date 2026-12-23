@@ -1,0 +1,203 @@
+/* Songs and the loop: buttons on the camera image, and the song's card at the top (src/ui/extras.ts). */
+
+/* Above the palette on laptops, where the style button is below it. */
+.extras {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(50% + 172px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  z-index: 3;
+}
+
+.loop-row {
+  display: flex;
+  gap: 8px;
+}
+
+.extras button,
+.song-card button {
+  --dwell: 0;
+  position: relative;
+}
+
+.extras button {
+  --shadow: var(--memphis-mint);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  font-size: 0.9rem;
+}
+
+.extras #loop-button {
+  --shadow: var(--memphis-lilac);
+}
+
+.extras #loop-undo,
+.extras #loop-stop {
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+}
+
+.extras #loop-stop {
+  --shadow: var(--memphis-coral);
+}
+
+/* The ring that fills while a finger points at it. */
+.extras button::after,
+.song-card button::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  border: 3px solid var(--memphis-pink);
+  opacity: var(--dwell);
+  pointer-events: none;
+}
+
+/* Waiting for a note, or taking one down. */
+.extras #loop-button:is([data-state='ready'], [data-state='layer-ready']) {
+  background: var(--memphis-sun);
+  color: var(--memphis-indigo);
+}
+
+.extras #loop-button:is([data-state='recording'], [data-state='layering']) {
+  background: var(--memphis-pink);
+  color: var(--memphis-indigo);
+}
+
+/* A line along the bottom of the button: where in its round the loop is. */
+.extras #loop-button:is([data-state='playing'], [data-state='layer-ready'], [data-state='layering'])::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: currentcolor;
+  transform-origin: left;
+  transform: scaleX(var(--at, 0));
+}
+
+.song-list {
+  position: absolute;
+  right: calc(100% + 14px);
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 240px;
+}
+
+.song-list button {
+  width: 100%;
+  min-height: 46px;
+  border-radius: 14px;
+  text-align: left;
+}
+
+.song-list button::after {
+  border-radius: 18px;
+  inset: -5px;
+}
+
+/* The other list opens over these buttons. */
+body:has(.style-picker.open) .extras {
+  visibility: hidden;
+}
+
+.pinch-testing .extras,
+.calibrating .extras,
+.pinch-testing .song-card,
+.calibrating .song-card {
+  display: none;
+}
+
+.song-card {
+  box-shadow: 5px 5px 0 var(--memphis-mint);
+}
+
+.song-card progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-top: 5px;
+  appearance: none;
+  border: 2px solid var(--ui-outline);
+  border-radius: 6px;
+  background: transparent;
+  overflow: hidden;
+}
+
+.song-card progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.song-card progress::-webkit-progress-value {
+  background: var(--memphis-mint);
+}
+
+.song-card progress::-moz-progress-bar {
+  background: var(--memphis-mint);
+}
+
+@media (max-width: 640px), (max-height: 500px) {
+  .extras button {
+    gap: 6px;
+    padding: 0 10px 0 8px;
+    font-size: 0.8rem;
+  }
+}
+
+/* Upright phones: low on the right, above the style button. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .extras {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: calc(max(20px, env(safe-area-inset-bottom)) + 152px);
+  }
+  .upright-fit .extras {
+    bottom: calc(var(--band-bottom, 0px) + 88px);
+  }
+  .song-list {
+    right: 0;
+    top: auto;
+    bottom: calc(100% + 10px);
+    width: 218px;
+  }
+}
+
+/* Phones sideways: along the bottom, left of Record. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .extras {
+    right: calc(max(16px, env(safe-area-inset-right)) + 130px);
+    bottom: max(14px, env(safe-area-inset-bottom));
+    flex-direction: row;
+    align-items: flex-end;
+  }
+  .song-list {
+    right: 28px;
+    top: auto;
+    bottom: calc(100% + 10px);
+  }
+  /* The guide's card may need this strip. */
+  .coaching .extras {
+    visibility: hidden;
+  }
+}
+
+.controls-faded .extras {
+  opacity: 0.3;
+  transition: opacity 500ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls-faded .extras {
+    transition: none;
+  }
+}

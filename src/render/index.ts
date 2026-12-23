@@ -12,3 +12,5 @@ export * from './bands';
 export * from './tagLayout';
 export * from './particles';
 export * from './stringMotion';
+export * from './feel';
+export * from './noteDial';

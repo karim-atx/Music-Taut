@@ -2,6 +2,7 @@
  * Settings, by the playing controls: one panel that opens with its button and closes with its cross, Escape or a tap
  * elsewhere. It shows and remembers the choices (choiceStore.ts); what each one does is up to the app (`SettingsHost`).
  */
+import { SPACES, isSpaceId } from '../audio/spaces';
 import { INSTRUMENTS } from '../model/instruments';
 import { SCALE_LIST, scaleOf, type ScaleId } from '../model/scales';
 import { themeChoice, type ThemeChoice } from './choiceStore';
@@ -44,6 +45,12 @@ export class Settings {
     });
 
     this.radios('theme', themeChoice.load(), (v) => chooseTheme(v as ThemeChoice));
+    const spaceHint = () => ($('space-hint').textContent = `${SPACES.find((s) => s.id === host.sound.space)!.hint}.`);
+    spaceHint();
+    this.radios('space', host.sound.space, (v) => {
+      if (isSpaceId(v)) host.sound.setSpace(v);
+      spaceHint();
+    });
     // One choice for all instruments; those that cannot go lower stay where they are (Instrument.octaves).
     const octave = () => host.sound.octave('guitar');
     const lowest = () => ($('octave-hint').hidden = octave() >= 0);

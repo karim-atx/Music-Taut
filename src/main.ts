@@ -13,6 +13,7 @@ import { applyBlurSettings, measureLuma } from './camera/blur';
 import { FAR_SIZE, FarSize } from './camera/farSize';
 import { HandGlide, StringGlide, type Holder } from './render/glide';
 import { AudioEngine } from './audio/engine';
+import type { LoopInfo } from './audio/protocol';
 import type { OtherString } from './audio/sympathy';
 import { TICK, TWANG } from './audio/voicing';
 import { pinchTips, type EngineOutput } from './gestures/engine';
@@ -22,9 +23,10 @@ import { DWELL, DwellSelector, type DwellTarget } from './gestures/dwell';
 import { GESTURES } from './gestures/config';
 import { FINGERS, INSTRUMENTS, instrument, instrumentForSingleFinger, type Finger, type InstrumentId } from './model/instruments';
 import { personAt } from './model/players';
-import { midiToHz } from './model/pitch';
+import { midiToHz, noteWindow, stepPosition } from './model/pitch';
+import { SongPlay, forInstrument, songLayout, songStrings, type Song } from './model/songs';
 import type { StringEvent, TautString } from './model/strings';
-import { DEFAULT_SCALE, noteName } from './model/scales';
+import { DEFAULT_SCALE, noteName, type ScaleId } from './model/scales';
 import { DEFAULT_STYLE, playingStyle, type StyleId } from './model/styles';
 import { DistanceHint, sideShare } from './tracking/distanceHint';
 import { FAR_HINT, FarHint } from './tracking/farHint';
@@ -57,6 +59,7 @@ import { Guide } from './ui/guide';
 import { PlayTips } from './ui/playTips';
 import { FadingControls } from './ui/controlsFade';
 import { StylePicker } from './ui/stylePicker';
+import { Extras } from './ui/extras';
 import { Settings } from './ui/settings';
 import { CameraPicker } from './ui/cameraPicker';
 import { StringMenu } from './ui/stringMenu';
@@ -82,6 +85,7 @@ import {
   drawPinchBars,
   drawPinchRings,
   drawStrings,
+  feel,
   drawTag,
   mixToCss,
   onThemeChange,
@@ -89,6 +93,7 @@ import {
   textOn,
   type BarHand,
   type DrawableString,
+  type NoteDial,
   type HandBox,
   type OverlayHand,
   type PickDot,
@@ -96,7 +101,7 @@ import {
   type PinchRing,
 } from './render';
 import { viewTransform, visibleShare, type HandFrame, type SourceInfo, type ViewTransform } from './tracking';
-import { LM } from './tracking/types';
+import { FINGERTIPS, LM } from './tracking/types';
 import type { Tracker } from './tracking/handLandmarker';
 import { TIERS, TIER_CONFIG, TierController, initialTier, tierFromParams, type DeviceInfo, type Tier, type TierChange } from './tracking/tiers';
 import { describeDevice, readDeviceInfo, watchPressure } from './tracking/deviceInfo';
@@ -160,12 +165,17 @@ const soundSettings = new SoundSettings({
   },
   act: (a, now) => doAction(a, now),
   volume: (v) => audio?.setVolume(v),
+  space: (s) => {
+    audio?.setSpace(s);
+    motion.echo = s === 'echo';
+  },
 });
 const settings = new Settings({
   sound: soundSettings,
   opened: () => {
     stylePicker.close();
     stringMenu.close();
+    extras.close();
   },
   handLines: (on) => {
     choice.handLines = on;
@@ -314,6 +324,7 @@ function holdersOf(measured: readonly ShownHand[], drawn: readonly ShownHand[]):
 }
 
 const motion = new StringMotions((id) => engine.board.strings.find((s) => s.id === id));
+motion.echo = soundSettings.space === 'echo';
 
 const wakeLock = new ScreenWakeLock();
 
@@ -349,6 +360,13 @@ function ensureAudio(): void {
   if (audio) return audio.resume();
   audio = new AudioEngine();
   audio.setVolume(soundSettings.volume);
+  audio.setSpace(soundSettings.space);
+  audio.onLoop = () => loopChanged(audio!.loop);
+  // The loop's notes move their strings, while those are still there and tuned the same.
+  audio.onLooped = (m) => {
+    const s = engine.board.strings.find((x) => x.id === m.stringId && x.state === 'pinned' && x.note === m.midi);
+    if (s) motion.pluck(s, m, [], performance.now());
+  };
 }
 
 // ---------- preload: model and warm-up while the start screen shows ----------
@@ -441,6 +459,12 @@ let saidSilent = false;
 
 /** A plucked string sounds and swings. `pan`: left on screen is left in the mix (default: from where it was plucked). */
 function sound(s: TautString, p: { strength: number; position: number; direction: 1 | -1; pan?: number }): void {
+  if (song && !song.play.done && song.play.owns(s.id)) {
+    // In a song only the lit string sounds, and never too softly to hear the tune.
+    if (!song.play.hit(s.id, performance.now())) return;
+    p = { ...p, strength: Math.max(0.35, p.strength) };
+    if (song.play.done) songDone();
+  }
   const pan = p.pan ?? panOf(s.a.x + (s.b.x - s.a.x) * p.position);
   const others = otherStrings(s);
   guide.played(performance.now());
@@ -511,7 +535,7 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
       if (e.string.state === 'pinned') audio?.stop(80, e.string.id);
     } else if (e.type === 'edited') {
       if (e.what === 'retune') {
-        audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TWANG.strength, position: 0.5, direction: 1, pan: 0, stringId: e.string.id });
+        audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TWANG.strength, position: 0.5, direction: 1, pan: 0, stringId: e.string.id, kind: 'twang' });
       }
     } else if (e.type === 'undone') {
       // "Changed to …" is no longer true.
@@ -522,8 +546,8 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
       audio?.stop(150, e.string.id);
     } else if (e.type === 'pinned') {
       guide.pinned();
-      // Snaps into place with a small twang.
-      audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TWANG.strength, position: 0.5, direction: 1, pan: 0, stringId: e.string.id });
+      // Snaps into place with a small twang (a song's strings all come at once: silently).
+      if (!arranging) audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TWANG.strength, position: 0.5, direction: 1, pan: 0, stringId: e.string.id, kind: 'twang' });
       // Guided play's stretch-and-pin tasks wait for this.
       pinchTest.stringPinned(e.string.id, e.string.note, nowMs);
     } else if (e.type === 'removed') {
@@ -728,6 +752,8 @@ function draw(now: number): void {
   motion.scale = (view.drawHeight / dpr) * (Math.min(size.width, size.height) / size.height);
   motion.frame(now, audio?.droning);
   stringGlide.keep(new Set(engine.board.strings.map((s) => s.id)));
+  songFrame(now);
+  const near = fingersNear(shown, view);
   for (const s of engine.board.strings) {
     const ends = stringGlide.frame(s, holders, pt(now), state.mode === 'touch' || dragged?.id === s.id);
     const seg = screenSegment(ends, view);
@@ -736,13 +762,13 @@ function draw(now: number): void {
     // Share of the slipping end's re-grab time left (the countdown ring).
     const left = (since: number | null, until: number | null) =>
       since === null || until === null || s.state !== 'live' ? null : Math.max(0, Math.min(1, (until - pt(now)) / Math.max(1, until - since)));
-    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade * (s.id === dragged?.id && dragged.off ? 0.35 : 1), selected: s.id === stringMenu.selected || engine.board.held(s.id), label: noteName(s.note, s.scale), vibration: motion.vibration(s.id), fx: motion.fx(s.id), live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
+    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade * songAlpha(s.id) * (s.id === dragged?.id && dragged.off ? 0.35 : 1), selected: s.id === stringMenu.selected || engine.board.held(s.id), label: noteName(s.note, s.scale) + songTimes(s.id), vibration: motion.vibration(s.id), fx: motion.fx(s.id), live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) , cue: song?.play.next === s.id, touching: s.state === 'pinned' ? feel(seg[0], seg[1], near) : [], dial: s.state === 'live' ? dialOf(s.instrument, s.scale, s.octave, s.note, Math.hypot(ends.b.x - ends.a.x, ends.b.y - ends.a.y) / s.palm) : null });
     drawnStrings.push({ instrument: s.instrument, ...ends });
   }
   const drawing = touchPlay.preview && screenSegment(touchPlay.preview, view);
   if (touchPlay.preview && drawing) {
     const { instrument, note } = touchPlay.preview;
-    drawable.push({ a: drawing[0], b: drawing[1], colour: theme.instrument[instrument], style: engine.board.style, alpha: 1, label: noteName(note, engine.board.scale), vibration: null, live: true });
+    drawable.push({ a: drawing[0], b: drawing[1], colour: theme.instrument[instrument], style: engine.board.style, alpha: 1, label: noteName(note, engine.board.scale), vibration: null, live: true, dial: dialOf(instrument, engine.board.scale, engine.board.octave(instrument), note, Math.hypot(touchPlay.preview.b.x - touchPlay.preview.a.x, touchPlay.preview.b.y - touchPlay.preview.a.y) / TOUCH_PLAY.palm) });
     drawnStrings.push(touchPlay.preview);
   }
   drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches, glow);
@@ -753,6 +779,7 @@ function draw(now: number): void {
     drawTag(ctx, withStyle(instrument(id).name, engine.board.style), (drawing[0].x + drawing[1].x) / 2, (drawing[0].y + drawing[1].y) / 2 + 28 * dpr, { fill: theme.instrument[id], text: textOn(id, theme), shadow: theme.memphisInk, size: 12 }, theme, dpr);
   }
   updateStringMenu(view, dpr);
+  if (audio) extras.progress(audio.loopProgress);
 
   // Hands, coloured by instrument.
   state.shown = shown.length;
@@ -817,7 +844,7 @@ function draw(now: number): void {
   drawPickDots(ctx, dots, theme, dpr);
   const tip = pointAtControls(measured, playHands, view, dpr, now);
   updateCoach(now, drawable, boxes, dpr);
-  controls.update(now, tip && { x: tip.x / dpr, y: tip.y / dpr }, settings.isOpen || stylePicker.isOpen || stringMenu.selected !== null || !confirmEl.hidden || guide.step !== null || videoRecording.busy);
+  controls.update(now, tip && { x: tip.x / dpr, y: tip.y / dpr }, settings.isOpen || stylePicker.isOpen || extras.isOpen || (audio !== null && ['ready', 'recording', 'layer-ready', 'layering'].includes(audio.loop.state)) || stringMenu.selected !== null || !confirmEl.hidden || guide.step !== null || videoRecording.busy);
   stats.addDraw(performance.now() - t0);
   if (devMode && devDetails.open) drawDevBars(shown, playHands);
   pinchTest.tick(now);
@@ -853,6 +880,7 @@ function updateCoach(now: number, drawn: readonly DrawableString[], hands: reado
   const step = playing && !pinchTest.isRunning && !calibration.isRunning && !(state.mode === 'live' && guiding()) ? guide.step : null;
   const tip = state.mode === 'live' ? currentTip : null;
   const way = state.mode !== 'touch' ? 'hands' : mouseOnly.matches ? 'mouse' : 'touch';
+  if (song) return coach.show(null);
   coach.show(tip ? { tip, skip: step !== null } : step ? { step, way, style: playingStyle(engine.board.style).name } : null);
   const css = (p: Pt) => ({ x: p.x / dpr, y: p.y / dpr });
   coach.behind(
@@ -868,11 +896,11 @@ function updateTips(hands: readonly HandFrame[], now: number): void {
   if (hands.length >= 2) luma = null;
   else if (!luma || now - luma.at >= 2000) luma = { at: now, value: measureLuma(video) };
   const hinting = [distanceHintEl, farHintEl, sideHintEl, cameraFpsHintEl, slowHintEl, soundHintEl].some((e) => !e.hidden);
-  const quiet = hinting || settings.isOpen || !confirmEl.hidden || pinchTest.isRunning || calibration.isRunning || videoRecording.busy;
+  const quiet = song !== null || hinting || settings.isOpen || !confirmEl.hidden || pinchTest.isRunning || calibration.isRunning || videoRecording.busy;
   currentTip = playTips.update(now, { luma: luma?.value ?? null, hands, strings: engine.board.strings.length, quiet });
 }
 
-const controls = new FadingControls([hud, paletteEl, $('style-picker'), $('video-button')], () => state.mode === 'touch');
+const controls = new FadingControls([hud, paletteEl, $('style-picker'), $('extras'), $('video-button')], () => state.mode === 'touch');
 
 // ---------- pinch feedback: a ring that fills as a pinch builds, a pulse when it triggers ----------
 
@@ -1100,7 +1128,8 @@ function drawStringTags(view: ViewTransform, dpr: number): void {
   const y1 = Math.min(canvas.height, view.offsetY + view.drawHeight);
   // Every string's note name, so no tag covers one (tagLayout.ts).
   const notes = onScreen.filter((x) => x.seg).map((x) => noteLabelBox(x.seg![0], x.seg![1], noteName(x.s.note, x.s.scale), dpr));
-  const pinned = onScreen.filter((x): x is { s: TautString; seg: [Pt, Pt] } => x.s.state === 'pinned' && x.seg !== null);
+  // A song's strings are all one instrument: their names would only be in the way.
+  const pinned = onScreen.filter((x): x is { s: TautString; seg: [Pt, Pt] } => x.s.state === 'pinned' && x.seg !== null && !song?.play.owns(x.s.id));
   // Where a tag is not drawn there is nothing to tap or point at either.
   const tags = pinned.map(({ s, seg }) => ({ a: seg[0], b: seg[1], ...measureTag(ctx, withStyle(instrument(s.instrument).name, s.style), { size: 11 }, dpr) }));
   const m = 6 * dpr;
@@ -1141,11 +1170,14 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
   }
   // Nothing is measured while nobody points: reading boxes makes the browser lay the page out again.
   const c = tip ? canvas.getBoundingClientRect() : { left: 0, top: 0 };
-  stylePicker.point(now, tip, (el) => {
+  const boxOf = (el: HTMLElement) => {
     const r = el.getBoundingClientRect();
     const pad = 3;
     return { x0: (r.left - c.left - pad) * dpr, y0: (r.top - c.top - pad) * dpr, x1: (r.right - c.left + pad) * dpr, y1: (r.bottom - c.top + pad) * dpr };
-  });
+  };
+  stylePicker.point(now, tip, boxOf);
+  // The style list lies over the other two buttons.
+  extras.point(now, stylePicker.isOpen ? null : tip, boxOf);
   // Palette chips: their screen boxes, in canvas pixels.
   if (!paletteEl.hidden) {
     const targets: DwellTarget<InstrumentId>[] = (tip ? paletteChips : []).map((b) => {
@@ -1186,18 +1218,154 @@ const stylePicker = new StylePicker($('style-picker'), (style, now) => {
 }, () => {
   settings.setOpen(false);
   stringMenu.close();
+  extras.close();
 });
+
+// ---------- songs and the loop (ui/extras.ts, model/songs.ts, audio/looper.ts) ----------
+
+/** The song being played, until its card is closed. */
+let song: { play: SongPlay; doneAt: number | null } | null = null;
+/** A song's strings are being set up. */
+let arranging = false;
+
+const extras = new Extras($('extras'), {
+  song: (s, now) => startSong(s, now),
+  endSong: () => endSong(),
+  loop: (what, now) => {
+    ensureAudio();
+    controls.played(now);
+    audio?.loopDo(what);
+  },
+  opened: () => {
+    settings.setOpen(false);
+    stringMenu.close();
+    stylePicker.close();
+  },
+});
+
+/** What to do next is said when the player can do it. */
+function loopChanged(l: LoopInfo): void {
+  extras.showLoop(l);
+  if (l.state === 'ready') showToast('Play something. When you stop, it repeats');
+  else if (l.state === 'layer-ready') showToast('Play along. It is added for one round');
+}
+
+/** The free part of the picture for a song's strings, CSS pixels: clear of the palette, the card and the buttons. */
+function songArea(): Rect {
+  const a = playArea();
+  const box = (e: HTMLElement) => (e.hidden ? null : e.getBoundingClientRect());
+  const pal = box(paletteEl);
+  const style = box(stylePicker.element);
+  const video = box($('video-button'));
+  const hudBox = box(hud);
+  const x0 = Math.max(a.x0, pal && pal.right < innerWidth / 2 ? pal.right : 0) + 18;
+  let x1 = a.x1 - 24;
+  if (pal && pal.left > innerWidth / 2) x1 = Math.min(x1, pal.left - 30);
+  if (hudBox && hudBox.height > 100 && hudBox.left > innerWidth / 2) x1 = Math.min(x1, hudBox.left - 24);
+  const y0 = Math.max(a.y0 + 24, a.y0 < 40 ? 84 : 0);
+  let y1 = a.y1 - 34;
+  for (const b of [video, style]) if (b && b.width && b.left < x1 && b.right > x0 && b.top > innerHeight / 2) y1 = Math.min(y1, b.top - 14);
+  return { x0, y0, x1, y1 };
+}
+
+function startSong(s: Song, now: number): void {
+  ensureAudio();
+  if (guide.step !== null) guide.end();
+  stringMenu.close();
+  const dpr = dprNow();
+  const size = state.source ?? { width: 1280, height: 720 };
+  const view = currentView();
+  const id = engine.board.picker ?? choice.picked;
+  const up = forInstrument(s, id);
+  const notes = songStrings(s);
+  song = null;
+  syncPickerUi();
+  const strings = songLayout(notes.length, songArea()).map(([a, b], i) => {
+    const at = (p: Pt) => canvasToSpace({ x: p.x * dpr, y: p.y * dpr }, size, view);
+    return { a: at(a), b: at(b), note: notes[i]! + up };
+  });
+  audio?.stopStrings();
+  arranging = true;
+  doAction({ type: 'arrange', strings, palm: TOUCH_PLAY.palm, instrument: id }, now);
+  arranging = false;
+  const made = engine.board.strings.filter((x) => x.state === 'pinned');
+  song = { play: new SongPlay(s, new Map(made.map((x) => [x.note - up, x.id]))), doneAt: null };
+  syncPickerUi();
+  songFrame(now);
+}
+
+/** The last note was played: the strings answer together. */
+function songDone(): void {
+  const mine = song!;
+  mine.doneAt = performance.now();
+  const last = engine.board.strings.filter((s) => mine.play.owns(s.id) && s.state === 'pinned');
+  const root = last[0]?.note ?? 0;
+  last
+    .filter((s) => [0, 4, 7].includes((s.note - root) % 12))
+    .forEach((s, i) =>
+      window.setTimeout(() => {
+        if (song === mine && engine.board.strings.includes(s) && s.state === 'pinned') sound(s, { strength: 0.6, position: 0.4, direction: 1 });
+      }, 650 + i * 110),
+    );
+}
+
+/** The card goes; the strings stay, to play freely. */
+function endSong(): void {
+  if (!song) return;
+  song = null;
+  extras.showSong(null);
+  syncPickerUi();
+}
+
+/** Each drawn frame: a song without all its strings (cleared, deleted, another player) is over; a finished one after 12 s. */
+function songFrame(now: number): void {
+  if (!song) return;
+  const { play, doneAt } = song;
+  const there = engine.board.strings.filter((s) => s.state === 'pinned' && play.owns(s.id)).length;
+  if (hud.hidden || there < songStrings(play.song).length || (doneAt !== null && now - doneAt > 12_000)) return endSong();
+  extras.showSong({ song: play.song, at: play.at, done: play.done });
+}
+
+/** In a song: the string to play now is bright, the one after it half, the others faint. */
+function songAlpha(id: number): number {
+  if (!song || song.play.done || !song.play.owns(id) || id === song.play.next) return 1;
+  return id === song.play.after ? 0.6 : 0.3;
+}
+
+/** " ×3" on the lit string when it comes three times in a row. */
+function songTimes(id: number): string {
+  return song && song.play.next === id && song.play.times > 1 ? ` ×${song.play.times}` : '';
+}
+
+/** The notes around the one a string has while it is stretched (render/noteDial.ts). */
+function dialOf(id: InstrumentId, scale: ScaleId, octave: number, note: number, lengthPalms: number): NoteDial {
+  const notes = noteWindow(id, scale, octave).reverse();
+  return { names: notes.map((n) => noteName(n, scale)), at: stepPosition(lengthPalms, notes.length), current: notes.indexOf(note) };
+}
+
+/** The player's fingertips that could flick a string now, canvas pixels (render/feel.ts). */
+function fingersNear(shown: readonly ShownHand[], view: ViewTransform): { tips: Pt[]; palm: number }[] {
+  const mine = new Map((state.play?.hands ?? []).map((h) => [h.id, h]));
+  return shown.flatMap((h) => {
+    const ph = mine.get(h.id);
+    if (!ph?.main || ph.pinch.finger || h.status !== 'tracked') return [];
+    const at = (i: number) => toCanvasPt(h.hand.landmarks[i]!, view);
+    const [wrist, knuckle] = [at(LM.WRIST), at(LM.MIDDLE_MCP)];
+    return [{ tips: FINGERTIPS.map(at), palm: Math.hypot(knuckle.x - wrist.x, knuckle.y - wrist.y) }];
+  });
+}
 
 /** Shows the palette and its chosen chip as the board has them (also after a replayed picker action). */
 function syncPickerUi(): void {
   // The controls come or go: messages find their place among them at once.
   lastSidesPlaced = -Infinity;
   const picked = engine.board.picker;
-  paletteEl.hidden = picked === null || hud.hidden;
+  paletteEl.hidden = picked === null || hud.hidden || song !== null;
   settings.show({ handLines: choice.handLines, handTools: engine.tools.enabled, fingerMode: picked === null, calibrated: loadCalibration() !== null, live: state.mode === 'live', touch: state.mode === 'touch' });
   if (state.mode !== 'touch') touchHintEl.hidden = true;
   stylePicker.show(engine.board.style);
-  stylePicker.setHidden(!!hud.hidden);
+  stylePicker.setHidden(!!hud.hidden || song !== null);
+  extras.setHidden(!!hud.hidden || song !== null);
   choiceSelect.value = picked ? 'picker' : 'fingers';
   if (picked) for (const b of paletteChips) b.setAttribute('aria-pressed', String(b.dataset.instrument === picked));
 }
@@ -1270,6 +1438,7 @@ let lastSides = '';
  */
 function placeHintsBetweenSides(now: number): void {
   if (now - lastSidesPlaced < 250) return;
+  if (song) extras.place();
   lastSidesPlaced = now;
   const vw = window.innerWidth;
   // (offsetParent is always null for these fixed elements: a box with a size means shown.)
@@ -1281,7 +1450,7 @@ function placeHintsBetweenSides(now: number): void {
   const ctl = shownBox(hud);
   const palette = pal && pal.right < vw / 2 ? Math.ceil(pal.right) : 0;
   // Phones sideways: the messages have the strip at the top, right of the style button, so they stay off the strings.
-  const style = vw > window.innerHeight && window.innerHeight <= 500 ? shownBox($('style-button')) : null;
+  const style = vw > window.innerHeight && window.innerHeight <= 500 ? shownBox(song ? document.querySelector<HTMLElement>('.topbar .on-dark')!.parentElement! : $('style-button')) : null;
   // The controls count only when they are a column on the right (phones sideways; about as wide as tall), not a row.
   const right = ctl && ctl.left > vw / 2 && ctl.height > 100 ? Math.ceil(vw - ctl.left) : 0;
   const left = style ? Math.ceil(style.right) : palette;
@@ -1437,7 +1606,8 @@ confirmCancel.addEventListener('click', () => answerConfirm(false));
 
 clearButton.addEventListener('click', () => {
   ensureAudio();
-  audio?.stop(150);
+  // A loop plays on, so new strings can be made over it.
+  audio?.stopStrings();
   doAction({ type: 'clear' });
 });
 
@@ -1555,6 +1725,7 @@ function onStageTap(stringId: number | null, at: Pt): void {
     else {
       settings.setOpen(false);
       stylePicker.close();
+      extras.close();
       stringMenu.open(stringId);
     }
     return;
@@ -1618,7 +1789,7 @@ function updateStringMenu(view: ViewTransform, dpr: number): void {
     touchGestures.dragging,
     { x0: 10, y0: 10, x1: window.innerWidth - 10, y1: window.innerHeight - 10 },
     () => [
-      ...[hud, paletteEl, stylePicker.element, $('video-button'), ...document.querySelectorAll('.topbar')].filter((e) => !(e as HTMLElement).hidden).map(boxOf),
+      ...[hud, paletteEl, stylePicker.element, extras.element, $('video-button'), ...document.querySelectorAll('.topbar')].filter((e) => !(e as HTMLElement).hidden).map(boxOf),
       ...touchStrings().filter((x) => x.id === s?.id && x.tag).map((x) => x.tag!),
     ],
   );
@@ -2291,6 +2462,9 @@ if (devMode) {
         style: engine.board.style,
         tuning: { scale: engine.board.scale, octave: engine.board.octave('guitar') },
         volume: soundSettings.volume,
+        space: soundSettings.space,
+        looper: audio?.loop ?? null,
+        song: song ? { id: song.play.song.id, at: song.play.at, next: song.play.next, done: song.play.done } : null,
         theme: theme.mode,
         handTools: engine.tools.enabled,
         paletteShown: !paletteEl.hidden,
