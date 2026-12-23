@@ -58,6 +58,8 @@ export type StringDecision =
   | { type: 'removed'; id: number; reason: string }
   | { type: 'instrument'; id: number; instrument: InstrumentId; from: InstrumentId }
   | { type: 'style'; id: number; style: StyleId; from: StyleId }
+  | { type: 'edited'; id: number; what: 'move' | 'retune'; note: number }
+  | { type: 'muted'; id: number }
   | { type: 'no-instrument'; fingers: [Finger, Finger] };
 
 export interface FrameDecision {
@@ -146,6 +148,10 @@ export function stringDecisions(events: EngineOutput['strings']): StringDecision
         return { type: 'instrument', id: e.string.id, instrument: e.string.instrument, from: e.from };
       case 'style':
         return { type: 'style', id: e.string.id, style: e.string.style, from: e.from };
+      case 'edited':
+        return { type: 'edited', id: e.string.id, what: e.what, note: e.string.note };
+      case 'muted':
+        return { type: 'muted', id: e.string.id };
       case 'no-instrument':
         return { type: 'no-instrument', fingers: [...e.fingers] };
     }

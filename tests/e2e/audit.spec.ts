@@ -5,7 +5,7 @@
  *   same decisions;
  * - "Wrong instrument?" labels the last string in the log;
  * - the instrument picker: tap a chip, then every string is that instrument;
- * - tapping a string's tag changes its instrument.
+ * - tapping a string's tag opens its menu, which changes its instrument.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -63,7 +63,7 @@ test('a session logged in the browser replays offline to exactly the same decisi
   expect(parityReport(rec, mismatches)).toMatch(/^Parity OK/);
 });
 
-test('instrument picker: tap a chip and strings are that instrument; tapping a string tag changes it', { tag: '@tracker' }, async ({ page }) => {
+test('instrument picker: tap a chip and strings are that instrument; tapping a string tag opens its menu, which changes it', { tag: '@tracker' }, async ({ page }) => {
   await ready(page);
   // The picker is the default (guitar chosen); the palette shows once playing (here a replay, which loops).
   await expect(page.locator('#choice-select')).toHaveValue('picker');
@@ -80,11 +80,14 @@ test('instrument picker: tap a chip and strings are that instrument; tapping a s
   await expect.poll(async () => (await state(page)).strings.find((s) => s.state === 'pinned')?.instrument ?? null, { timeout: 10_000 }).toBe('harp');
   const s = (await state(page)).strings.find((x) => x.state === 'pinned')!;
   expect(s.chosenBy).toBe('picker');
-  // The tag on the pinned string: tap it to change the instrument (harp → oud, the next one).
+  // The tag on the pinned string: tap it for the string's menu, and change the instrument (harp → oud).
   await expect.poll(async () => (await state(page)).stringTags.length).toBeGreaterThan(0);
   const tag = (await state(page)).stringTags.find((t) => t.id === s.id)!;
   const box = (await page.locator('#stage').boundingBox())!;
   await page.mouse.click(box.x + tag.x, box.y + tag.y);
+  const menu = page.locator('#string-menu');
+  await menu.getByRole('button', { name: 'Instrument' }).click();
+  await menu.getByRole('button', { name: 'Oud' }).click();
   await expect.poll(async () => (await state(page)).strings.find((x) => x.id === s.id)?.instrument).toBe('oud');
   expect((await state(page)).strings.find((x) => x.id === s.id)?.chosenBy).toBe('fixed');
   // Back to finger pairs.

@@ -31,6 +31,11 @@
  * A string's instrument can also be changed after it is made (`setInstrument`),
  * to fix a misread.
  *
+ * 6. Edit (Phase 1b): a pinned string can be held and moved (`grab`, `drag`,
+ *    `drop`): the whole string, or one end, which re-tunes it with the same
+ *    length-to-note rule and hysteresis as making it. Touch, the mouse and
+ *    the hand tools all use this. `remove` deletes one string.
+ *
  * Positions are in camera space (tracking/space.ts), so strings stay put
  * relative to the camera image when the screen or the phone rotates.
  */
@@ -96,6 +101,8 @@ export interface TautString {
   removedAt: number | null;
   /** Length in palm lengths when it was pinned (or now, while live). */
   lengthPalms: number;
+  /** The palm length (camera space) its length is measured in, from when it was made. */
+  palm: number;
   /** The longest it was while live (palm lengths): a string pinned much shorter than this let go too soon (Round 3). */
   maxLengthPalms: number;
 }
@@ -109,10 +116,34 @@ export type StringEvent =
   | { type: 'end'; string: TautString; end: 'a' | 'b'; what: 'slip'; why: 'released' | 'lost' }
   | { type: 'end'; string: TautString; end: 'a' | 'b'; what: 'regrab'; hand: number; sameHand: boolean; afterMs: number }
   | { type: 'end'; string: TautString; end: 'a' | 'b'; what: 'pinned' }
-  | { type: 'removed'; id: number; reason: 'limit' | 'clear' }
+  | { type: 'removed'; id: number; reason: 'limit' | 'clear' | 'delete' }
+  /** Put down after being moved, or after an end was dragged to re-tune it. */
+  | { type: 'edited'; string: TautString; what: 'move' | 'retune' }
+  /** Its sound stops; the string stays. */
+  | { type: 'muted'; string: TautString }
   | { type: 'instrument'; string: TautString; from: InstrumentId }
   | { type: 'style'; string: TautString; from: StyleId }
   | { type: 'no-instrument'; fingers: [Finger, Finger] };
+
+/** What of a string is held: all of it, or one end. */
+export type StringPart = 'whole' | 'a' | 'b';
+
+/** A string being moved. */
+interface Grab {
+  id: number;
+  part: StringPart;
+  /** Where it was taken hold of, and where its ends were then. */
+  from: Pt;
+  a: Pt;
+  b: Pt;
+  note: number;
+  lengthPalms: number;
+  pitch: PitchTracker;
+  moved: boolean;
+}
+
+/** Re-tuning never makes a string shorter than this (palm lengths). */
+export const MIN_EDIT_PALMS = 0.5;
 
 export class StringBoard {
   private list: TautString[] = [];
@@ -168,6 +199,105 @@ export class StringBoard {
   }
 
   constructor(private readonly cfg = GESTURES.string) {}
+
+  /** Strings being moved, by who holds them ('touch', or a hand). */
+  private grabs = new Map<string, Grab>();
+  /** Strings just put down ignore plucks until this time (the hand that moved them is right there). */
+  private quiet = new Map<number, number>();
+
+  private pinnedString(id: number): TautString | null {
+    return this.list.find((s) => s.id === id && s.state === 'pinned') ?? null;
+  }
+
+  /** Is somebody moving this string? */
+  held(id: number): boolean {
+    return [...this.grabs.values()].some((g) => g.id === id);
+  }
+
+  /** Takes hold of a pinned string, or of one of its ends, at `at`. False if it is gone or already held. */
+  grab(holder: string, id: number, part: StringPart, at: Pt): boolean {
+    const s = this.pinnedString(id);
+    if (!s || this.held(id) || this.grabs.has(holder)) return false;
+    this.grabs.set(holder, { id, part, from: { ...at }, a: { ...s.a }, b: { ...s.b }, note: s.note, lengthPalms: s.lengthPalms, pitch: new PitchTracker(s.instrument).resume(s.note), moved: false });
+    return true;
+  }
+
+  /** The holder moved to `at`: the string follows; dragging an end changes its length and its note. */
+  drag(holder: string, at: Pt): StringEvent[] {
+    const g = this.grabs.get(holder);
+    const s = g && this.pinnedString(g.id);
+    if (!g || !s) return [];
+    const dx = at.x - g.from.x;
+    const dy = at.y - g.from.y;
+    if (dx !== 0 || dy !== 0) g.moved = true;
+    if (g.part === 'whole') {
+      s.a = { x: g.a.x + dx, y: g.a.y + dy };
+      s.b = { x: g.b.x + dx, y: g.b.y + dy };
+      return [];
+    }
+    const fixed = g.part === 'a' ? g.b : g.a;
+    const end = { x: g[g.part].x + dx, y: g[g.part].y + dy };
+    const min = MIN_EDIT_PALMS * s.palm;
+    const len = dist(end, fixed);
+    if (len < min) {
+      // Never shorter than this: it stops there, on the side it came from.
+      const from = len > 1e-6 ? end : g[g.part];
+      const d = dist(from, fixed) || 1;
+      end.x = fixed.x + ((from.x - fixed.x) / d) * min;
+      end.y = fixed.y + ((from.y - fixed.y) / d) * min;
+    }
+    s[g.part] = end;
+    if (!(s.palm > 0)) return [];
+    s.lengthPalms = dist(s.a, s.b) / s.palm;
+    const note = g.pitch.update(s.lengthPalms);
+    if (note === s.note) return [];
+    s.note = note;
+    return [{ type: 'note', string: s }];
+  }
+
+  /** Lets go of it: it stays where it is, or is deleted (`remove`). */
+  drop(holder: string, t: number, remove = false): StringEvent[] {
+    const g = this.grabs.get(holder);
+    if (!g) return [];
+    this.grabs.delete(holder);
+    const s = this.pinnedString(g.id);
+    if (!s) return [];
+    if (remove) return this.remove(s.id, t);
+    this.quiet.set(s.id, t + this.cfg.settleMs);
+    return g.moved ? [{ type: 'edited', string: s, what: g.part === 'whole' ? 'move' : 'retune' }] : [];
+  }
+
+  /** Puts a held string back as it was when it was taken hold of. */
+  cancelGrab(holder: string): void {
+    const g = this.grabs.get(holder);
+    this.grabs.delete(holder);
+    const s = g && this.pinnedString(g.id);
+    if (!g || !s) return;
+    s.a = g.a;
+    s.b = g.b;
+    s.note = g.note;
+    s.lengthPalms = g.lengthPalms;
+  }
+
+  /** Deletes one pinned string, with the fade. */
+  remove(id: number, t: number): StringEvent[] {
+    const s = this.pinnedString(id);
+    if (!s) return [];
+    this.fade(s, t);
+    return [{ type: 'removed', id, reason: 'delete' }];
+  }
+
+  private fade(s: TautString, t: number): void {
+    s.state = 'removing';
+    s.removedAt = t;
+    for (const [holder, g] of this.grabs) if (g.id === s.id) this.grabs.delete(holder);
+  }
+
+  /** Stops a string's sound. */
+  mute(id: number): StringEvent[] {
+    const s = this.pinnedString(id);
+    return s ? [{ type: 'muted', string: s }] : [];
+  }
 
   get strings(): readonly TautString[] {
     return this.list;
@@ -238,6 +368,7 @@ export class StringBoard {
       pinnedAt: null,
       removedAt: null,
       lengthPalms,
+      palm: this.palm,
       maxLengthPalms: lengthPalms,
     };
     this.list.push(s);
@@ -357,6 +488,7 @@ export class StringBoard {
     }
     if (this.palm && this.pitch) {
       s.lengthPalms = dist(s.a, s.b) / this.palm;
+      s.palm = this.palm;
       s.maxLengthPalms = Math.max(s.maxLengthPalms, s.lengthPalms);
       const note = this.pitch.update(s.lengthPalms);
       if (note !== s.note) {
@@ -371,8 +503,7 @@ export class StringBoard {
     const pinned = this.list.filter((x) => x.state === 'pinned').sort((x, y) => (x.pinnedAt ?? 0) - (y.pinnedAt ?? 0));
     if (pinned.length >= this.cfg.maxStrings) {
       const oldest = pinned[0]!;
-      oldest.state = 'removing';
-      oldest.removedAt = t;
+      this.fade(oldest, t);
       events.push({ type: 'removed', id: oldest.id, reason: 'limit' });
     }
     s.state = 'pinned';
@@ -385,7 +516,7 @@ export class StringBoard {
 
   /** Can the string be plucked at time t? (pinned and settled) */
   pluckable(s: TautString, t: number): boolean {
-    return s.state === 'pinned' && s.pinnedAt !== null && t - s.pinnedAt >= this.cfg.settleMs;
+    return s.state === 'pinned' && s.pinnedAt !== null && t - s.pinnedAt >= this.cfg.settleMs && t >= (this.quiet.get(s.id) ?? -Infinity);
   }
 
   /** Removes every string with a fade (`keepLive`: all but a string still being stretched). */
@@ -394,8 +525,7 @@ export class StringBoard {
     for (const s of this.list) {
       if (s.state === 'removing' || (keepLive && s.state === 'live')) continue;
       const wasLive = s.state === 'live';
-      s.state = 'removing';
-      s.removedAt = t;
+      this.fade(s, t);
       s.aHand = null;
       s.bHand = null;
       s.aSlip = null;
@@ -420,6 +550,8 @@ export class StringBoard {
   reset(): void {
     this.list = [];
     this.nextId = 1;
+    this.grabs.clear();
+    this.quiet.clear();
     this.ends = { a: null, b: null };
     this.noneHeld = null;
     this.resetHands();

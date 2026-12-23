@@ -34,6 +34,8 @@ export interface DrawableString {
   /** An end slipping (its hand let go): the share of the re-grab time left, 1 → 0. */
   slipA?: number | null;
   slipB?: number | null;
+  /** Selected: open rings at its ends (drag to re-tune) and a grip at its middle (drag to move). */
+  selected?: boolean;
 }
 
 const SEGMENTS = 28;
@@ -140,6 +142,22 @@ export function drawStrings(
       ctx.arc((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2, 3.4 * dpr, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    }
+    if (s.selected) {
+      ctx.globalAlpha = s.alpha;
+      ctx.strokeStyle = theme.ink;
+      ctx.lineWidth = 2 * dpr;
+      for (const p of [s.a, s.b]) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 10 * dpr, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = theme.ink;
+      for (const k of [-1, 0, 1]) {
+        ctx.beginPath();
+        ctx.arc((s.a.x + s.b.x) / 2 + (dx / len) * k * 7 * dpr, (s.a.y + s.b.y) / 2 + (dy / len) * k * 7 * dpr, 2.4 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     // Slipping ends: a soft blink and a ring that empties until the end pins.
     for (const [p, left] of [[s.a, s.slipA], [s.b, s.slipB]] as const) {

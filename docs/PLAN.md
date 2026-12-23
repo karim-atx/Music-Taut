@@ -127,7 +127,7 @@ A new string is made only when **both hands pinch at the same time**; one-hand g
 
 **Instrument picker** (default): a palette of the six instruments at the screen edge (right on laptops, left on phones); point at a chip for 0.4 s or tap it; Guitar at start. Every string is that instrument, made by any single-finger pinch on both hands (the cards ask for index fingers, the most reliable). **Finger pairs** are under "Advanced: choose instrument by finger" (localStorage `taut.fingerMode`) and become the default again only at **90% correct instruments** in finger-pair Guided play. A decision log replays in its logged mode, a plain recording in the current one; live play returns to the player's choice.
 
-**Instrument preview and fixing:** before a string is made, the pinch ring and hand tag show the instrument, and a dot in the finger's colour marks the fingertip read as pinching. Tapping a pinned string's tag, or pointing at it for 0.5 s (then every 0.8 s), moves it to the next instrument, keeping note and length. A tag sits 24 px below its string's middle, unless that covers another string's note name or tag; then it moves further out, along the string or to the other side (`src/render/tagLayout.ts`), and always stays inside the screen.
+**Instrument preview and fixing:** before a string is made, the pinch ring and hand tag show the instrument, and a dot in the finger's colour marks the fingertip read as pinching. Pointing at a pinned string's tag for 0.5 s (then every 0.8 s) moves it to the next instrument, keeping note and length; tapping it opens the string's menu (below). A tag sits 24 px below its string's middle, unless that covers another string's note name or tag; then it moves further out, along the string or to the other side (`src/render/tagLayout.ts`), and always stays inside the screen.
 
 **String lifecycle**
 1. **Arm:** both hands pinch within **1.5 s** of each other ("Now pinch with your other hand" meanwhile); two anchors and a preview label ("Oud · Tremolo") appear. **Phantom guard:** the hands at least half each other's size, the pinch points 0.15+ palm lengths apart.
@@ -143,6 +143,12 @@ A new string is made only when **both hands pinch at the same time**; one-hand g
 - **Bow** (violin and Drone; Phase 2): sliding a fingertip along a string bows it, louder when faster.
 
 **One-hand tools** (Phase 1b): open palm on a ringing string mutes; fist on a string then move grabs (open to drop); grab and throw off screen deletes (fraying); a single pinch on an end then drag re-tunes, after waiting 300 ms in case the other hand starts a new string.
+
+**Touch and mouse on a string** (`src/gestures/touch.ts` pure; `src/ui/stageInput.ts`, `stringMenu.ts`). Where a press starts decides what it does:
+- **Tap a string** (within 24 px; 12 with a mouse) or its tag: a menu beside it, never over it, with **Mute** (its sound stops), **Style**, **Instrument** and **Delete**. Tap elsewhere to close it.
+- **Drag its middle** to move it; **drag an end** (the last 32 px, at most 30% of the string) to re-tune it: the length and note change as when making a string, with the same hysteresis, a tick per note, never shorter than 0.5 palm lengths. A string keeps the palm length it was made with, so its notes stay where they were.
+- **Drag it off the edge of the picture** and let go to delete it; the message says "Drag off the edge to delete", then "Let go to delete", and the string fades. Until then both its ends stay in the picture. An end never goes past the edge.
+- Every edit is an action in the decision log. A string just put down ignores plucks for 250 ms.
 
 ## Instruments and playing styles
 

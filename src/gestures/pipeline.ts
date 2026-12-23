@@ -16,11 +16,11 @@
  */
 import type { InstrumentId } from '../model/instruments';
 import type { PlayerEvent } from '../model/players';
-import type { StringEvent } from '../model/strings';
+import type { StringEvent, StringPart } from '../model/strings';
 import type { StyleId } from '../model/styles';
 import { HandPersistence, type TrackedHand } from '../tracking/coasting';
 import { viewTransform } from '../tracking/coords';
-import { visibleInSpace, type ScreenInfo } from '../tracking/space';
+import { visibleInSpace, type Pt, type ScreenInfo } from '../tracking/space';
 import type { HandFrame, PoseFrame } from '../tracking/types';
 import type { PinchCalibration } from './calibration';
 import { PlayEngine, type EngineOutput } from './engine';
@@ -48,7 +48,16 @@ export type PlayAction =
   /** The style every new string gets. */
   | { type: 'style'; style: StyleId }
   | { type: 'set-instrument'; stringId: number; instrument: InstrumentId }
-  | { type: 'set-style'; stringId: number; style: StyleId };
+  | { type: 'set-style'; stringId: number; style: StyleId }
+  /** Moving a string, or one end of it, by touch or mouse (camera space). */
+  | { type: 'grab'; stringId: number; part: StringPart; at: Pt }
+  | { type: 'drag'; at: Pt }
+  | { type: 'drop'; remove?: boolean }
+  | { type: 'delete'; stringId: number }
+  | { type: 'mute'; stringId: number };
+
+/** Who holds a string moved by touch or mouse (StringBoard.grab); hands have their own names (tools.ts). */
+export const TOUCH_HOLDER = 'touch';
 
 export interface ActionResult {
   strings: StringEvent[];
@@ -82,6 +91,8 @@ export class PlayPipeline {
   }
 
   act(a: PlayAction, t: number): ActionResult {
+    const board = this.engine.board;
+    const strings = (events: StringEvent[]): ActionResult => ({ strings: events, player: [] });
     switch (a.type) {
       case 'clear':
         return { strings: this.engine.clear(t, a.keepLive === true), player: [] };
@@ -106,6 +117,17 @@ export class PlayPipeline {
         const e = this.engine.board.setStringStyle(a.stringId, a.style);
         return { strings: e ? [e] : [], player: [] };
       }
+      case 'grab':
+        board.grab(TOUCH_HOLDER, a.stringId, a.part, a.at);
+        return strings([]);
+      case 'drag':
+        return strings(board.drag(TOUCH_HOLDER, a.at));
+      case 'drop':
+        return strings(board.drop(TOUCH_HOLDER, t, a.remove === true));
+      case 'delete':
+        return strings(board.remove(a.stringId, t));
+      case 'mute':
+        return strings(board.mute(a.stringId));
     }
   }
 

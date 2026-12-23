@@ -34,6 +34,11 @@ body {
   width: 100vw;
   height: 100dvh;
   display: block;
+  /* Fingers here play and draw: no page scrolling, zooming, or text selection from it (only here). */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .visually-hidden {
@@ -375,6 +380,15 @@ button[aria-pressed='true'] {
 #camera-fps-hint {
   background: var(--memphis-mint);
   box-shadow: 4px 4px 0 var(--memphis-lilac);
+}
+
+#drag-hint {
+  background: var(--memphis-paper);
+}
+
+#drag-hint.off {
+  background: var(--memphis-coral);
+  box-shadow: 4px 4px 0 var(--memphis-ink);
 }
 
 @keyframes hint-in {
@@ -930,6 +944,59 @@ button[aria-pressed='true'] {
   }
 }
 
+/* ---------- The selected string's menu ---------- */
+
+.string-menu {
+  position: fixed;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(4, 74px);
+  gap: 4px;
+  padding: 6px;
+  background: var(--ui-panel);
+  border: var(--ui-outline-width) solid var(--ui-outline);
+  border-radius: 18px;
+  box-shadow: 4px 4px 0 var(--memphis-mint);
+}
+
+.string-menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 4px 2px;
+  border-color: transparent;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 0.74rem;
+}
+
+.string-menu button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--memphis-mint) 28%, transparent);
+  box-shadow: none;
+}
+
+.string-menu button[aria-pressed='true'] {
+  background: var(--memphis-pink);
+  border-color: var(--memphis-ink);
+}
+
+.string-menu .delete .line-icon {
+  color: var(--memphis-coral);
+}
+
+@media (prefers-color-scheme: light) {
+  /* Coral on Paper is too faint for a thin icon. */
+  .string-menu .delete .line-icon {
+    color: #c43324;
+  }
+}
+
+.pinch-testing .string-menu,
+.calibrating .string-menu,
 .pinch-testing .style-picker,
 .calibrating .style-picker {
   display: none;

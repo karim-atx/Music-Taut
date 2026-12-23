@@ -52,6 +52,7 @@
       <p id="side-hint" class="hint" role="status" hidden>Turn your palm a little towards the camera</p>
       <p id="camera-fps-hint" class="hint" role="status" hidden>Your camera is slowing down — try more light</p>
       <p id="slow-hint" class="hint" role="status" hidden>Hand tracking is a little slow on this device, so quick flicks may be missed. Closing other apps and tabs can help.</p>
+      <p id="drag-hint" class="hint" role="status" hidden>Drag off the edge to delete</p>
       <p id="toast" class="hint toast" role="status" hidden></p>
     </div>
 
@@ -98,6 +99,9 @@
 
     <!-- Playing style: one button that opens the seven choices (src/ui/stylePicker.ts). -->
     <div id="style-picker" class="style-picker" hidden></div>
+
+    <!-- The selected string's menu: Mute, Style, Instrument, Delete (src/ui/stringMenu.ts). -->
+    <div id="string-menu" class="string-menu" role="group" hidden></div>
 
     <nav id="hud" class="hud" aria-label="Playing controls" hidden>
       <button id="finger-mode-button" type="button" aria-pressed="false" title="Off: choose the instrument on the palette, then pinch index fingers. On: the fingers you pinch choose it.">Advanced: choose instrument by finger</button>
