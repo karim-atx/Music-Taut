@@ -11,6 +11,7 @@ import './styles/fonts';
 import './styles/app.css';
 import { CameraError, checkFrameRate, onEachVideoFrame, prefersLowFrameRate, screenIsPortrait, startCamera, type CameraSession } from './camera';
 import { applyBlurSettings } from './camera/blur';
+import { FAR_SIZE, FarSize } from './camera/farSize';
 import { AudioEngine } from './audio/engine';
 import type { OtherString } from './audio/sympathy';
 import { TICK, TWANG } from './audio/voicing';
@@ -1697,20 +1698,56 @@ async function startLive(): Promise<void> {
  * settings against motion blur (camera/blur.ts).
  */
 function tuneCamera(cam: CameraSession): void {
+  farSize = null;
   void turnCamera(cam)
     .then(() => (state.camera === cam ? checkFrameRate(cam) : false))
     .then(async (switched) => {
       // Another camera by now: this one is off.
       if (state.camera !== cam) return;
       if (switched) syncSource();
+      const small = switched;
       const track = cam.stream.getVideoTracks()[0];
       if (!track) return;
       const info = await applyBlurSettings(track, video, { mobile: prefersLowFrameRate(), shortExposure: new URLSearchParams(location.search).get('exposure') === 'short' });
       if (state.camera !== cam) return;
       cameraInfo = info;
       syncSource();
+      // From here on, a larger picture when the player is far away (camera/farSize.ts).
+      farSize = new FarSize();
+      const max = track.getCapabilities?.().width?.max;
+      if (small) farSize.never('camera too slow');
+      else if (new URLSearchParams(location.search).has('res')) farSize.never('fixed by ?res');
+      else if (max !== undefined && max < FAR_SIZE.large.width) farSize.never('camera has no larger picture');
     })
     .catch((err: unknown) => console.warn('Could not read or set the camera settings.', err));
+}
+
+/** The larger camera picture for far players; null until the camera has been tuned. */
+let farSize: FarSize | null = null;
+let lastPluckAt = -Infinity;
+
+/** After each detection: a larger or smaller camera picture, if the distance asks for it and nothing is going on. */
+function sizeForDistance(cam: CameraSession, hands: readonly HandFrame[], now: number): void {
+  const far = farSize;
+  if (!far) return;
+  const aspect = (state.source?.width ?? 1280) / (state.source?.height ?? 720);
+  const want = far.update({
+    t: now,
+    hand: hands.length ? Math.max(...hands.map((h) => handSize(h, aspect))) : null,
+    fps: stats.cameraFps,
+    // A video keeps the picture it started with; a landmark recording and the tests need one size.
+    busy: videoRecording.info.phase !== 'idle' || recorder.isRecording || pinchTest.isRunning || calibration.isRunning || engine.board.live !== null || now - lastPluckAt < FAR_SIZE.quietMs || (state.play?.hands.some((h) => h.pinch.finger) ?? false),
+    low: tiers.tier === 'low',
+  });
+  if (!want) return;
+  void cam.setLarge(want === 'large').then(
+    (ok) => {
+      far.settled(performance.now(), ok ? want : 'usual', ok ? undefined : 'the camera did not give it');
+      if (state.camera === cam) syncSource();
+      console.info(`Camera: ${want} picture${ok ? '' : ' refused'} (${cam.width}×${cam.height})${far.note ? `: ${far.note}` : ''}.`);
+    },
+    (err: unknown) => console.warn('Could not change the camera size.', err),
+  );
 }
 
 const cameraPicker = new CameraPicker($('camera-row'), $<HTMLSelectElement>('camera-select'), (id) => {
@@ -1907,6 +1944,7 @@ function enterLive(): void {
         if (poseMs !== undefined) state.poseMs = poseMs;
         state.zoom = zoom ?? null;
         const out = onHands(hands, now, poses ?? null);
+        if (out.plucks.length) lastPluckAt = now;
         const handled = performance.now();
         stats.add(done, detectionMs);
         stats.addLag(done - sent);
@@ -1918,6 +1956,7 @@ function enterLive(): void {
         // Capability tier: the worker's time per frame (on the main thread, the detection time).
         const ch = tiers.add(done, workerMs ?? detectionMs, hands.length);
         if (ch) onTierChange(ch);
+        sizeForDistance(from, hands, now);
       },
       (err: unknown) => console.warn('Hand detection failed for one frame.', err),
     );
@@ -2198,6 +2237,7 @@ if (devMode) {
         lostFast: persistence.lostFast,
         recoveredFast: persistence.recoveredFast,
         cameraSettings: state.camera?.settings() ?? null,
+        farSize: farSize ? { size: farSize.size, note: farSize.note } : null,
         oneEuro: TRACKING.oneEuro,
         readout: !debugReadout.hidden,
         source: state.source,
@@ -2298,6 +2338,8 @@ if (devMode) {
     },
     /** Scale, octaves and volume (ui/soundSettings.ts). */
     soundSettings,
+    /** Limits for the larger picture for far players (tests on slow machines lower them). */
+    farLimits: FAR_SIZE,
     /** Shows a message (for the layout tests). */
     toast: (text: string) => showToast(text),
     /** Plays an action as the app would (tests: settle the switch question without its buttons). */

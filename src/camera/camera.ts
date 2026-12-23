@@ -3,6 +3,8 @@
  * Video stays in this browser tab; nothing is sent anywhere.
  */
 
+import { FAR_SIZE } from './farSize';
+
 export type CameraErrorKind = 'blocked' | 'not-found' | 'in-use' | 'unsupported' | 'other';
 
 export class CameraError extends Error {
@@ -23,6 +25,11 @@ export interface CameraSession {
   frameRate?: number;
   /** Switches the camera to a lower resolution; width and height update when the camera has switched. */
   lowerResolution(): Promise<void>;
+  /**
+   * A larger picture for a far player, or the usual one again (farSize.ts). Waits its turn behind rotations. False if
+   * the camera did not give it, or gave another part of the view (strings would move): then the usual size is back.
+   */
+  setLarge(large: boolean): Promise<boolean>;
   /** What the camera reports right now (track.getSettings()). */
   settings(): { width?: number; height?: number; frameRate?: number };
   /** Set when the camera was too slow at 1280×720 and switched down (see checkFrameRate). */
@@ -274,6 +281,36 @@ async function openCamera(video: HTMLVideoElement, deviceId: string | null): Pro
       }
     }
   };
+  /** The size this camera started with. */
+  const usual = size;
+  const resize = async (large: boolean): Promise<boolean> => {
+    const track = stream.getVideoTracks()[0];
+    const next = large ? FAR_SIZE.large : usual;
+    // Not on a camera already lowered for being slow.
+    if (!track || size === next || (large && size !== usual)) return size === next;
+    const area = () => video.videoWidth * video.videoHeight;
+    const ratio = () => video.videoWidth / video.videoHeight;
+    const before = { area: area(), ratio: ratio() };
+    const change = async (to: typeof size, done: () => boolean) => {
+      size = to;
+      await ask(track, wanted);
+      for (let i = 0; i < 50 && !done(); i++) await new Promise((r) => setTimeout(r, 50));
+    };
+    let ok = false;
+    try {
+      await change(next, () => (large ? area() > before.area * 1.2 : area() < before.area * 0.9));
+      // Another shape is another part of the view, unless the phone was turned meanwhile (the next in the queue sees to it).
+      ok = !large || (area() > before.area * 1.2 && Math.abs(ratio() / before.ratio - 1) < 0.03);
+    } catch {
+      // Refused: the usual size is asked for again below.
+    }
+    if (!ok) await change(usual, () => area() <= before.area * 1.05).catch(() => {});
+    if (video.videoWidth > 0) {
+      session.width = video.videoWidth;
+      session.height = video.videoHeight;
+    }
+    return ok;
+  };
   const session: CameraSession = {
     video,
     stream,
@@ -296,6 +333,11 @@ async function openCamera(video: HTMLVideoElement, deviceId: string | null): Pro
       wanted = wantPortrait;
       turning = turning.catch(() => {}).then(() => turn(wanted));
       return turning;
+    },
+    setLarge(large) {
+      const run = turning.catch(() => {}).then(() => resize(large));
+      turning = run.then(() => {});
+      return run;
     },
     async lowerResolution() {
       const track = stream.getVideoTracks()[0];

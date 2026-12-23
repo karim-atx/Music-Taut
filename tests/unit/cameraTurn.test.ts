@@ -135,3 +135,47 @@ it('the settings against motion blur keep the upright 3:4 request, and a rotatio
   await cam.setOrientation(false);
   expect(p.asks.at(-1)!.advanced).toEqual(last.advanced);
 });
+
+describe('the larger picture for far players', () => {
+  it('keeps the shape and the focus settings, turns with the phone, and goes back', async () => {
+    const p = phone((a) => a);
+    const cam = await startCamera(p.video);
+    await p.track.applyConstraints({ ...p.asks[0], advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] });
+    expect(await cam.setLarge(true)).toBe(true);
+    expect([cam.width, cam.height]).toEqual([1440, 1920]);
+    // The size goes first without the focus setting (Chrome ignores it otherwise), then with it.
+    expect(p.asks.slice(-2).map((a) => a.advanced?.length ?? 0)).toEqual([0, 1]);
+    await cam.setOrientation(false);
+    expect([cam.width, cam.height]).toEqual([1920, 1080]);
+    expect(await cam.setLarge(false)).toBe(true);
+    expect([cam.width, cam.height]).toEqual([1280, 720]);
+  });
+
+  it('a camera with no larger picture, or whose larger picture shows another part of the view: back to the usual one', async () => {
+    for (const answer of [(a: Size) => ({ width: Math.min(a.width, 960), height: Math.min(a.height, 1280) }), (a: Size) => (a.height > 1280 ? { width: 1080, height: 1920 } : a)]) {
+      const p = phone(answer);
+      const cam = await startCamera(p.video);
+      expect(await cam.setLarge(true)).toBe(false);
+      expect([cam.width, cam.height]).toEqual([960, 1280]);
+      expect(ideal(p.asks.at(-1)!)).toEqual({ width: 960, height: 1280 });
+    }
+  });
+
+  it('refused with an error: the usual size again, and later rotations still work', async () => {
+    let refuse = false;
+    const p = phone((a) => a, { apply: async () => { if (refuse) { refuse = false; throw new Error('OverconstrainedError'); } } });
+    const cam = await startCamera(p.video);
+    refuse = true;
+    expect(await cam.setLarge(true)).toBe(false);
+    await cam.setOrientation(false);
+    expect([cam.width, cam.height]).toEqual([1280, 720]);
+  });
+
+  it('asked for while the phone is turning: waits its turn', async () => {
+    const p = phone((a) => a, { apply: () => new Promise((r) => setTimeout(r, 300)) });
+    const cam = await startCamera(p.video);
+    const [, ok] = await Promise.all([cam.setOrientation(false), cam.setLarge(true)]);
+    expect(ok).toBe(true);
+    expect([cam.width, cam.height]).toEqual([1920, 1080]);
+  });
+});
