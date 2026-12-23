@@ -85,6 +85,16 @@ export const VOICING: Record<InstrumentId, Voicing> = {
   },
 };
 
+/** 60 dB decay of a note, seconds: short strings ring a little shorter, a harmonic rings on like a bell. */
+export function decayTime(v: Voicing, freq: number, pure = false): number {
+  return v.t60 * Math.max(0.6, Math.min(1.5, (261.6 / freq) ** 0.35)) * (pure ? 1.3 : 1);
+}
+
+/** Two-stage decay: the extra loss per period just after the pluck (`early.loss` 1 = about ten times faster). */
+export function earlyLoss(v: Voicing, freq: number, t60: number): number {
+  return v.early.loss * (1 - 10 ** (-3 / (freq * t60 * 0.1)));
+}
+
 /** The soft fret tick while stretching and the twang when a string is pinned. */
 export const TICK = { t60: 0.08, strength: 0.18, gain: 0.25 };
 export const TWANG = { strength: 0.3 };

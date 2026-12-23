@@ -20,7 +20,7 @@
  * A voice writes to the stereo output and to `send`, the mono input of its
  * instrument's body and room.
  */
-import type { Voicing } from './voicing';
+import { decayTime, earlyLoss, type Voicing } from './voicing';
 
 /** Phase delay (samples) of the first-order allpass (C + z⁻¹)/(1 + C z⁻¹) at angular frequency w. */
 export function allpassPhaseDelay(c: number, w: number): number {
@@ -286,8 +286,7 @@ export class KsVoice implements Voice {
     this.startedAt = startedAt;
     this.stringId = p.stringId;
     const pure = p.voice === 'pure';
-    // Short strings ring a little shorter; a harmonic rings on like a bell.
-    const t60 = p.t60 ?? v.t60 * clamp((261.6 / p.freq) ** 0.35, 0.6, 1.5) * (pure ? 1.3 : 1);
+    const t60 = p.t60 ?? decayTime(v, p.freq, pure);
     const t60High = pure ? t60 * 0.5 : v.t60High * (0.8 + 0.4 * clamp(p.strength, 0, 1));
     const course = pure || light || p.t60 !== undefined ? undefined : v.course;
     // The two strings of a course sit either side of the note, the louder one closer.
@@ -300,8 +299,7 @@ export class KsVoice implements Voice {
       this.twinLevel = course.level;
       excite(this.twin.buf, { ...p, seed: (p.seed ?? 1) + 101 }, sr);
     }
-    // `loss` 1 = the first moments decay about ten times faster.
-    this.early = pure ? 0 : v.early.loss * (1 - 10 ** (-3 / (p.freq * t60 * 0.1)));
+    this.early = pure ? 0 : earlyLoss(v, p.freq, t60);
     this.earlyFade = Math.exp(-1 / (v.early.seconds * sr));
     this.buzz = pure ? 0 : v.buzz;
     this.drive = pure ? 0 : v.drive;

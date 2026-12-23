@@ -58,6 +58,13 @@ export interface StyleNote {
  */
 const LEVEL = { harmonic: 0.64, arpeggio: 0.68, tremolo: 0.8, double: 0.85, chord: 0.68, drone: 0.8, droneStart: 0.35 };
 
+export const DRONE = {
+  /** Seconds in which the hand's swing back does not toggle the drone. */
+  settle: 0.6,
+  /** Fade when a flick stops it, ms. */
+  fadeMs: 700,
+};
+
 export const TREMOLO = { rate: 14, seconds: 1.5 };
 
 export function styleNotes(style: StyleId, n: { midi: number; instrument: InstrumentId; direction: number; strength: number }): StyleNote[] {

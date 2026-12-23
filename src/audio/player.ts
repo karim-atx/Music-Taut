@@ -10,17 +10,12 @@
  */
 import type { PluckParams } from './dsp';
 import { MAX_VOICES, Mixer } from './mixer';
-import { styleNotes } from './playStyles';
+import { DRONE, styleNotes } from './playStyles';
 import type { BowMessage, NoteMessage, ToWorklet } from './protocol';
 import { sympathetic } from './sympathy';
 import { TICK, VOICING } from './voicing';
 
-export const DRONE = {
-  /** Seconds in which the hand's swing back does not toggle the drone. */
-  settle: 0.6,
-  /** Fade when a flick stops it, ms. */
-  fadeMs: 700,
-};
+export { DRONE };
 
 export const BOW = {
   /** Without news of the bow for this long it lifts by itself: a lost message never leaves a note hanging. */
