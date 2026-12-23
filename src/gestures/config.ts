@@ -306,6 +306,29 @@ export const GESTURES = {
     /** Frames further apart than this are not joined into one path (coasting frames keep paths joined), ms. */
     maxGapMs: 300,
   },
+  bow: {
+    /** The fingertip at most this far from the string to start, palm lengths … */
+    startPalms: 0.15,
+    /** … moving one way along it for this long, ms … */
+    startMs: 400,
+    /** … this far, palm lengths … */
+    startTravel: 1.2,
+    /** … and never slower than this, palm lengths per second. */
+    startSpeed: 2,
+    /** Once bowing, it may stray this far, palm lengths. */
+    keepPalms: 0.4,
+    /** Slower than this (palm lengths per second) for `restMs`, the bow stops. */
+    restSpeed: 0.5,
+    restMs: 200,
+    /** Longest gap in tracking a bow survives, ms. */
+    lostMs: 150,
+    /** Smoothing of the speed, ms. */
+    smoothMs: 80,
+    /** Speed along the string that gives full strength, palm lengths per second. */
+    fullSpeed: 7,
+    /** A crossing at least this fast is a flick, not the fingertip wobbling, palm lengths per second. */
+    flickSpeed: 2,
+  },
   player: {
     /** The main player is released after being out of view this long (strings are kept). */
     leaveMs: 3000,

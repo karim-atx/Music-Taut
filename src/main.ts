@@ -358,6 +358,7 @@ function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = 
     tracker.setMaxHands(nowMs - lastMultiBody < TRACKING.soloAfterMs ? TRACKING.maxHands : TRACKING.soloHands);
   }
   handleOutput(out, nowMs);
+  handleBows(out.bows, nowMs);
   return out;
 }
 
@@ -405,6 +406,23 @@ function handleOutput(out: Pick<EngineOutput, 'strings' | 'plucks' | 'player'>, 
   // The question was settled without an answer (the app switched by itself, or the person left): close it.
   if (!confirmEl.hidden && !engine.player.confirming) hideConfirm();
   updateHud();
+}
+
+let lastBowWobble = -Infinity;
+
+/** Bowed violin strings: the sound follows the bow, and the string keeps quivering. */
+function handleBows(bows: EngineOutput['bows'], nowMs: number): void {
+  for (const b of bows) {
+    if (b.type === 'end' || !b.string) {
+      audio?.bowEnd(b.stringId);
+      continue;
+    }
+    audio?.bow({ stringId: b.stringId, instrument: b.string.instrument, freq: midiToHz(b.string.note), pan: b.pan, speed: b.strength });
+    if (nowMs - lastBowWobble > 200) {
+      lastBowWobble = nowMs;
+      vibrationFor(b.string).excite(nowMs, 0.1 + 0.3 * b.strength, 0.5);
+    }
+  }
 }
 
 function handleStringEvents(events: readonly StringEvent[], nowMs: number): void {
