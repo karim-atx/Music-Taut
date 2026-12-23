@@ -167,7 +167,7 @@ export async function listCameras(): Promise<CameraChoice[]> {
 }
 
 /**
- * Starts the camera. `deviceId`: this one; if it is gone, the usual front camera instead, unless `only` (switching
+ * Starts the camera. `deviceId`: this one; if it is gone or busy, the usual front camera instead, unless `only` (switching
  * cameras: then the caller goes back to the one before).
  */
 export async function startCamera(video: HTMLVideoElement, choice: { deviceId?: string | null; only?: boolean } = {}): Promise<CameraSession> {
@@ -176,7 +176,8 @@ export async function startCamera(video: HTMLVideoElement, choice: { deviceId?: 
   try {
     return await openCamera(video, deviceId);
   } catch (err) {
-    if (!(err instanceof CameraError && err.kind === 'not-found')) throw err;
+    // Gone, or held by another app: the front camera instead, since the choice of cameras only shows while playing.
+    if (err instanceof CameraError && err.kind === 'blocked') throw err;
     return openCamera(video, null);
   }
 }

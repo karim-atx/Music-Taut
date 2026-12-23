@@ -226,7 +226,13 @@ export class StringBoard {
   private history: { what: UndoKind; before: TautString[] }[] = [];
 
   private snapshot(): TautString[] {
-    return this.list.filter((s) => s.state === 'pinned').map((s) => structuredClone(s));
+    const held = new Map([...this.grabs.values()].map((g) => [g.id, g]));
+    return this.list
+      .filter((s) => s.state === 'pinned')
+      .map((s) => {
+        const g = held.get(s.id);
+        return structuredClone(g ? { ...s, a: g.a, b: g.b, note: g.note, lengthPalms: g.lengthPalms } : s);
+      });
   }
 
   private remember(what: UndoKind, before = this.snapshot()): void {
@@ -326,11 +332,12 @@ export class StringBoard {
   drop(holder: string, t: number, remove = false): StringEvent[] {
     const g = this.grabs.get(holder);
     if (!g) return [];
+    const before = this.snapshot();
     this.grabs.delete(holder);
     const s = this.pinnedString(g.id);
     if (!s) return [];
-    if (remove) return this.remove(s.id, t, g.before);
-    if (g.moved) this.remember(g.part === 'whole' ? 'move' : 'retune', g.before);
+    if (remove) return this.remove(s.id, t, before);
+    if (g.moved) this.remember(g.part === 'whole' ? 'move' : 'retune', before);
     this.quiet.set(s.id, t + this.cfg.settleMs);
     return g.moved ? [{ type: 'edited', string: s, what: g.part === 'whole' ? 'move' : 'retune' }] : [];
   }
