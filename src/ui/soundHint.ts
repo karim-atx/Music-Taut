@@ -6,7 +6,7 @@
  * has been off for `afterMs` of play, until it runs again. If a tap did not help within `giveUpMs`, a message cannot
  * either: it goes away until the sound has run again.
  */
-export const SOUND_HINT = { afterMs: 1500, giveUpMs: 3000 };
+const SOUND_HINT = { afterMs: 1500, giveUpMs: 3000 };
 
 export class SoundHint {
   private offSince: number | null = null;

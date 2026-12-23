@@ -1,12 +1,12 @@
 /**
- * Trains the pinch classifier (src/gestures/pinchModel.ts), either kind:
- * full-batch gradient descent (Adam) with L2 regularisation and class
- * weights (so the few pinch frames count as much as the many open-hand
- * frames). Deterministic: same data, same model.
+ * Trains the pinch classifier (src/gestures/pinchModel.ts): full-batch
+ * gradient descent (Adam) with L2 regularisation and class weights (so the few
+ * pinch frames count as much as the many open-hand frames). Deterministic:
+ * same data, same model.
  */
 import { FINGERS } from '../src/model/instruments';
-import { CLASSES, logits, type PinchModel, type SharedModel, type SoftmaxModel } from '../src/gestures/pinchModel';
-import { FEATURE_NAMES, FINGER_FEATURES, GLOBAL_COUNT } from '../src/gestures/pinchFeatures';
+import { CLASSES, logits, type PinchModel } from '../src/gestures/pinchModel';
+import { FINGER_FEATURES, GLOBAL_COUNT } from '../src/gestures/pinchFeatures';
 import type { Sample } from '../tests/helpers/pinchData';
 import { GESTURES } from '../src/gestures/config';
 import { PinchTracker } from '../src/gestures/pinch';
@@ -19,32 +19,11 @@ export interface TrainOptions {
   l2: number;
   steps: number;
   rate: number;
-  /** Shared model only: the per-finger features to use (default: all of FINGER_FEATURES). */
+  /** The per-finger features to use (default: all of FINGER_FEATURES). */
   features?: readonly string[];
-  /**
-   * Weights so each group counts the same in training: 'class' (no pinch and
-   * each finger alike), or 'class+orientation' (also palm, side-on and back
-   * alike within each class, so the rarer side-on pinches are not drowned out).
-   */
-  balance?: 'class' | 'class+orientation';
 }
-export const TRAIN: TrainOptions = { l2: 0.003, steps: 1500, rate: 0.05 };
-/** The PR #7 recipe (15 per-finger features), kept for comparison. */
-export const PR7_FEATURES: readonly string[] = FINGER_FEATURES.slice(0, 15);
-export const TRAIN_PR7: TrainOptions = { l2: 0.01, steps: 800, rate: 0.05, features: PR7_FEATURES, balance: 'class' };
-/**
- * The shipped recipe (Round 3): the PR #7 features plus three side-on and
- * neighbour features (alongI, hidden, softI), lighter L2. Chosen among a few
- * candidates; the other new features (time windows, approach, ratios) made no
- * measurable difference on the two recordings and are computed but unused.
- */
-export const TRAIN_SHARED: TrainOptions = { l2: 0.003, steps: 800, rate: 0.05, features: [...PR7_FEATURES, 'alongI', 'hidden', 'softI'], balance: 'class' };
-
-export type Kind = PinchModel['kind'];
-
-export function train(kind: Kind, data: readonly Sample[], about = '', opts?: TrainOptions): PinchModel {
-  return kind === 'shared' ? trainShared(data, opts ?? TRAIN_SHARED, about) : trainSoftmax(data, TRAIN, about);
-}
+/** The recipe: every per-finger feature, light L2. */
+export const TRAIN: TrainOptions = { l2: 0.003, steps: 800, rate: 0.05 };
 
 /** Adam step on flat parameters. */
 class Adam {
@@ -66,21 +45,17 @@ class Adam {
   }
 }
 
-/** One weight per sample (summing to 1), so every class (and orientation, if asked) counts alike. */
-export function sampleWeights(data: readonly Sample[], balance: TrainOptions['balance'] = 'class'): Float64Array {
-  const key = (s: Sample) => (balance === 'class+orientation' ? `${s.y}|${s.where}` : `${s.y}`);
-  const counts = new Map<string, number>();
-  for (const s of data) counts.set(key(s), (counts.get(key(s)) ?? 0) + 1);
-  // Each class gets the same total; within a class, each orientation gets the same share.
-  const groupsOf = new Map<number, number>();
-  for (const k of counts.keys()) groupsOf.set(Number(k.split('|')[0]), (groupsOf.get(Number(k.split('|')[0])) ?? 0) + 1);
-  const w = Float64Array.from(data, (s) => 1 / (counts.get(key(s))! * groupsOf.get(s.y)!));
+/** One weight per sample (summing to 1), so every class (no pinch and each finger) counts alike. */
+export function sampleWeights(data: readonly Sample[]): Float64Array {
+  const counts = new Array<number>(CLASSES.length).fill(0);
+  for (const s of data) counts[s.y]!++;
+  const w = Float64Array.from(data, (s) => 1 / counts[s.y]!);
   const total = w.reduce((a, b) => a + b, 0);
   return w.map((v) => v / total);
 }
 
-/** The shared-weight model (see pinchModel.ts). */
-export function trainShared(data: readonly Sample[], opts: TrainOptions = TRAIN_SHARED, about = ''): SharedModel {
+/** The model (see pinchModel.ts). */
+export function train(data: readonly Sample[], opts: TrainOptions = TRAIN, about = ''): PinchModel {
   const names = opts.features ?? FINGER_FEATURES;
   const cols = names.map((n) => FINGER_FEATURES.indexOf(n)).sort((a, b) => a - b);
   if (cols.some((c) => c < 0)) throw new Error(`Unknown pinch feature in ${names.join()}`);
@@ -96,7 +71,7 @@ export function trainShared(data: readonly Sample[], opts: TrainOptions = TRAIN_
   for (let j = 0; j < P; j++) std[j] = Math.sqrt(std[j]!) || 1;
   const X = data.map((s) => Float64Array.from({ length: F * P }, (_, i) => (at(s, Math.floor(i / P), i % P) - mean[i % P]!) / std[i % P]!));
   const facing = data.map((s) => s.x[0]!);
-  const sw = sampleWeights(data, opts.balance);
+  const sw = sampleWeights(data);
   // Parameters: w (P), v (P), u (P), bias (F).
   const th = new Float64Array(3 * P + F);
   const g = new Float64Array(th.length);
@@ -148,79 +123,14 @@ export function trainShared(data: readonly Sample[], opts: TrainOptions = TRAIN_
   };
 }
 
-/** The full softmax model (see pinchModel.ts). */
-export function trainSoftmax(data: readonly Sample[], opts: TrainOptions = TRAIN, about = ''): SoftmaxModel {
-  const n = FEATURE_NAMES.length;
-  const K = CLASSES.length;
-  const N = data.length;
-  const mean = new Array<number>(n).fill(0);
-  const std = new Array<number>(n).fill(0);
-  for (const s of data) for (let j = 0; j < n; j++) mean[j]! += s.x[j]! / N;
-  for (const s of data) for (let j = 0; j < n; j++) std[j]! += (s.x[j]! - mean[j]!) ** 2 / N;
-  for (let j = 0; j < n; j++) std[j] = Math.sqrt(std[j]!) || 1;
-  const X = data.map((s) => Float64Array.from({ length: n }, (_, j) => (s.x[j]! - mean[j]!) / std[j]!));
-  const counts = new Array<number>(K).fill(0);
-  for (const s of data) counts[s.y]!++;
-  const cw = counts.map((c) => (c ? N / (K * c) : 0));
-  const W = Array.from({ length: K }, () => new Float64Array(n + 1));
-  const m1 = Array.from({ length: K }, () => new Float64Array(n + 1));
-  const m2 = Array.from({ length: K }, () => new Float64Array(n + 1));
-  const G = Array.from({ length: K }, () => new Float64Array(n + 1));
-  const z = new Float64Array(K);
-  const wsum = data.reduce((a, s) => a + cw[s.y]!, 0);
-  for (let step = 1; step <= opts.steps; step++) {
-    for (const g of G) g.fill(0);
-    for (let i = 0; i < N; i++) {
-      const x = X[i]!;
-      let top = -Infinity;
-      for (let c = 0; c < K; c++) {
-        const w = W[c]!;
-        let s = w[n]!;
-        for (let j = 0; j < n; j++) s += w[j]! * x[j]!;
-        z[c] = s;
-        if (s > top) top = s;
-      }
-      let sum = 0;
-      for (let c = 0; c < K; c++) sum += z[c] = Math.exp(z[c]! - top);
-      const wt = cw[data[i]!.y]! / wsum;
-      for (let c = 0; c < K; c++) {
-        const d = (z[c]! / sum - (c === data[i]!.y ? 1 : 0)) * wt;
-        const g = G[c]!;
-        for (let j = 0; j < n; j++) g[j]! += d * x[j]!;
-        g[n]! += d;
-      }
-    }
-    const b1 = 0.9, b2 = 0.999;
-    for (let c = 0; c < K; c++)
-      for (let j = 0; j <= n; j++) {
-        const g = G[c]![j]! + (j < n ? opts.l2 * W[c]![j]! : 0);
-        m1[c]![j] = b1 * m1[c]![j]! + (1 - b1) * g;
-        m2[c]![j] = b2 * m2[c]![j]! + (1 - b2) * g * g;
-        const mh = m1[c]![j]! / (1 - b1 ** step);
-        const vh = m2[c]![j]! / (1 - b2 ** step);
-        W[c]![j]! -= (opts.rate * mh) / (Math.sqrt(vh) + 1e-8);
-      }
-  }
-  const r = (v: number) => Math.round(v * 1e5) / 1e5;
-  return {
-    kind: 'softmax',
-    features: [...FEATURE_NAMES],
-    classes: [...CLASSES],
-    mean: mean.map(r),
-    std: std.map(r),
-    weights: W.map((w) => [...w].map(r)),
-    about,
-  };
-}
-
 /**
  * Temperature scaling: the T (logits divided by T) that makes the model's
  * probabilities honest on held-out samples (smallest weighted log loss).
  * Fit on samples the model was not trained on.
  */
-export function fitTemperature(m: PinchModel, data: readonly Sample[], balance: TrainOptions['balance'] = 'class'): number {
-  if (m.kind !== 'shared' || !data.length) return 1;
-  const sw = sampleWeights(data, balance);
+export function fitTemperature(m: PinchModel, data: readonly Sample[]): number {
+  if (!data.length) return 1;
+  const sw = sampleWeights(data);
   const base = { ...m, temperature: 1 };
   const z = data.map((s) => logits(base, s.x));
   const loss = (T: number) => {
@@ -325,36 +235,19 @@ export function tuneLevels(folds: readonly Fold[], base = GESTURES.pinch): { lev
   return best;
 }
 
-/** A training recipe: model options, whether to calibrate, whether to tune the levels (else `fixed`). */
-export interface Recipe {
-  name: string;
-  opts: TrainOptions;
-  calibrate: boolean;
-  tune: boolean;
-  fixed?: Levels;
-}
-
 /**
- * Fits a recipe on training data only: inner folds (each part tested by a
- * model from the other parts) give the temperature and the levels; then the
- * model is trained on all of it.
+ * Fits a model on training data only: inner folds (each part tested by a model from the other parts) give the
+ * temperature and the levels; then the model is trained on all of it.
  */
-export function fit(recipe: Recipe, parts: readonly { rec: LandmarkRecording; frames: readonly LandmarkFrame[]; data: readonly Sample[] }[], about = ''): { model: PinchModel; levels: Levels; temperature: number; score: number } {
-  const all = parts.flatMap((p) => p.data);
+export function fit(parts: readonly { rec: LandmarkRecording; frames: readonly LandmarkFrame[]; data: readonly Sample[] }[], about = ''): { model: PinchModel; levels: Levels; temperature: number } {
   const folds: Fold[] = [];
   const temps: number[] = [];
-  if (recipe.calibrate || recipe.tune)
-    for (const [i, p] of parts.entries()) {
-      const rest = parts.filter((_q, j) => j !== i).flatMap((q) => q.data);
-      const m = train('shared', rest, '', recipe.opts) as SharedModel;
-      const T = recipe.calibrate ? fitTemperature(m, p.data, recipe.opts.balance) : 1;
-      temps.push(T);
-      folds.push({ rec: p.rec, frames: p.frames, model: { ...m, temperature: T } });
-    }
-  const temperature = recipe.calibrate ? Math.round(Math.exp(temps.reduce((a, t) => a + Math.log(t), 0) / temps.length) * 1000) / 1000 : 1;
-  const tuned = recipe.tune ? tuneLevels(folds) : null;
-  const levels = tuned ? tuned.levels : (recipe.fixed ?? levelsOf());
-  const score = tuned ? tuned.score : folds.length ? objective(folds.map((f) => runFold(f, withLevels(levels)))) : NaN;
-  const model = train('shared', all, about, recipe.opts) as SharedModel;
-  return { model: recipe.calibrate ? { ...model, temperature } : model, levels, temperature, score };
+  for (const [i, p] of parts.entries()) {
+    const m = train(parts.filter((_q, j) => j !== i).flatMap((q) => q.data));
+    const T = fitTemperature(m, p.data);
+    temps.push(T);
+    folds.push({ rec: p.rec, frames: p.frames, model: { ...m, temperature: T } });
+  }
+  const temperature = Math.round(Math.exp(temps.reduce((a, t) => a + Math.log(t), 0) / temps.length) * 1000) / 1000;
+  return { model: { ...train(parts.flatMap((p) => p.data), TRAIN, about), temperature }, levels: tuneLevels(folds).levels, temperature };
 }

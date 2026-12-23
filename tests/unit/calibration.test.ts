@@ -3,7 +3,7 @@ import { CALIBRATION, CalibrationSession, applyCalibration, parseCalibration } f
 import { baseThresholds } from '../../src/gestures/pinch';
 import { FINGERS, type Finger } from '../../src/model/instruments';
 
-const base = (f: Finger) => baseThresholds(f);
+const base = (_f: Finger) => baseThresholds();
 const scores = (hi: Finger | null, v: number, rest = 0.02) => Object.fromEntries(FINGERS.map((f) => [f, f === hi ? v : rest])) as Record<Finger, number>;
 
 /** Feeds a session: each prompt for its full time, 30 fps, with the given scores. */

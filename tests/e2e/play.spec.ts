@@ -57,23 +57,6 @@ test('live, one person: the tracker follows 2 hands (so it can skip its palm det
   expect((await state(page)).maxHands).toBe(2);
 });
 
-test('far-hands zoom path runs in the worker without errors (?zoom=1 forces a centre crop)', { tag: '@tracker' }, async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => {
-    if (m.type() === 'warning' || m.type() === 'error') if (/hand detection failed|zoom|crop/i.test(m.text())) errors.push(m.text());
-  });
-  await page.goto('./?dev=1&zoom=1');
-  await page.getByRole('button', { name: 'Start camera' }).click();
-  await expect.poll(async () => (await state(page)).mode, { timeout: 60_000 }).toBe('live');
-  await expect.poll(async () => (await page.evaluate(() => (window as unknown as { __taut: { state(): { zoom: unknown } } }).__taut.state().zoom)) !== null, { timeout: 20_000 }).toBe(true);
-  await expect(page.locator('#debug-readout')).toContainText(/zoom \d+%/, { timeout: 10_000 });
-  // Frames keep coming while zoomed (the crop tracker loaded and ran).
-  const fps = await page.evaluate(() => (window as unknown as { __taut: { state(): { fps: number } } }).__taut.state().fps);
-  expect(fps).toBeGreaterThan(0);
-  expect(errors).toEqual([]);
-});
-
 test('switching the tracker to 6 hands and back while live keeps detection running', { tag: '@tracker' }, async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (m) => {

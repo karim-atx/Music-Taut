@@ -14,7 +14,6 @@ interface TautState {
   thread: string | null;
   replayFrameIndex: number;
   cameraFpsHint: boolean;
-  rejected: number;
   cameraSettings: { width?: number; height?: number; frameRate?: number } | null;
   oneEuro: { image: { minCutoff: number; beta: number }; world: { minCutoff: number; beta: number } };
 }
@@ -117,7 +116,7 @@ test('starts the (fake) camera and runs hand tracking on it', { tag: '@tracker' 
   expect(s.source?.width).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: 'Record landmarks' })).toBeEnabled();
   await expect(page.locator('#debug-readout')).toContainText(
-    /LIVE · cam \d+ fps · processed \d+ fps · detect \d+\.\d ms · lag \d+\.\d ms · render \d+\.\d ms · hands \d.* · rejected \d+ · lost fast \d+ · \d+×\d+/,
+    /LIVE · cam \d+ fps · processed \d+ fps · detect \d+\.\d ms · lag \d+\.\d ms · render \d+\.\d ms · hands \d.* · lost fast \d+ · \d+×\d+/,
   );
   await expect(page.locator('#debug-readout')).toContainText(/(GPU|CPU) worker$/);
 
@@ -147,11 +146,11 @@ test('?dev=1 shows the readout, and it fills in fps, detect time, GPU/CPU and wo
   await startLive(page, './?dev=1');
   await expect(page.locator('#debug-readout')).toBeVisible();
   await expect(page.locator('#debug-readout')).toContainText(
-    /LIVE · cam \d+ fps · processed \d+ fps · detect \d+\.\d ms.*render .*rejected \d+ · lost fast \d+ · \d+×\d+.*(GPU|CPU) (worker|main)$/,
+    /LIVE · cam \d+ fps · processed \d+ fps · detect \d+\.\d ms.*render .*lost fast \d+ · \d+×\d+.*(GPU|CPU) (worker|main)$/,
   );
 });
 
-test('the lower confidence thresholds do not invent hands: the fake camera shows none', { tag: '@tracker' }, async ({ page }) => {
+test('no hands are invented: the fake camera shows none', { tag: '@tracker' }, async ({ page }) => {
   // Chromium's fake camera shows a moving test pattern with no hands in it.
   await startLive(page, './?dev');
   const seen: number[] = [];
@@ -175,7 +174,6 @@ test('?dev=1 has One Euro sliders that change the filter live, and frames reach 
   // The slow-camera hint follows the frames the camera delivers: none at full speed. Under a loaded test machine
   // the fake camera itself drops to 2–10 fps, and then the hint is right to show.
   if (s.cameraFps >= 15) expect(s.cameraFpsHint).toBe(false);
-  expect(s.rejected).toBe(0);
 
   // The sliders sit in a collapsed section so the panel stays small on phones.
   await page.getByText('Smoothing (One Euro filter)').click();

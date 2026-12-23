@@ -1,13 +1,12 @@
 /**
  * "Come a bit closer" hint (PLAN.md, Tracking: far hands). Pure: no DOM.
  *
- * Shows when the person is too far for hand tracking to work, even with the
- * zoomed-in crop (zoom.ts):
+ * Shows when the person is too far for hand tracking to work:
  * - the Pose Landmarker sees a body but no hand has been found for `noHandsMs`; or
  * - every hand found is tiny (under `tinySize` of the frame) for `tinyMs`.
  * It hides once the condition has been false for `hideAfterMs`.
  */
-import { handSize } from './zoom';
+import { handSize } from './handBox';
 import type { HandFrame, PoseFrame } from './types';
 
 export const FAR_HINT = {

@@ -22,7 +22,7 @@ import { HandPoseTracker } from '../../src/gestures/handPose';
 import { PinchFeatureTracker } from '../../src/gestures/pinchFeatures';
 import { pinchInputHand } from '../../src/gestures/pinch';
 import { CLASSES, type PinchClass } from '../../src/gestures/pinchModel';
-import { gap } from '../../src/gestures/pinchScore';
+import { gap } from '../../src/gestures/fingerGeometry';
 import { activeHand, stepBounds, trackedHands } from './pinchEval';
 
 export interface Sample {

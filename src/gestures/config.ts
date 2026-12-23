@@ -3,35 +3,14 @@ export const GESTURES = {
   /**
    * Pinch detection (PLAN.md, Gesture system: Pinch detection). Every
    * distance is relative to the hand's own size, so nothing is in cm.
-   * Starting values: Round 2 tunes them on the pinch-test recordings.
    */
   pinch: {
-    /** A finger's score must reach this to start a pinch… */
-    on: 0.55,
-    /** … and the pinch is released when it falls below this. */
-    off: 0.38,
-    /** Ring and pinky track less accurately: both thresholds are this much lower for them. */
-    weakFingerSlack: 0.05,
-    /** The best finger must beat the next one by this much to start a pinch (no index/middle flicker). */
-    margin: 0.12,
     /**
-     * Per-frame detector: 'model' (the learned classifier, pinchModel.ts) or
-     * 'score' (the hand-tuned score below). Both use the temporal rules.
+     * Levels for the classifier's probabilities: a finger's must reach `on` and beat the next finger by `margin` to
+     * start a pinch; below `off` it reads low. The model is calibrated (temperature scaling), so 0.4 means about 40%
+     * likely. Tuned by `npm run train:pinch` on cross-device folds only (never on the data reported as the test).
      */
-    detector: 'model' as 'model' | 'score',
-    /**
-     * Which landmarks the detectors read: 'contact' (lightly smoothed, no lag
-     * at the moment of contact) or 'display' (the smoothed landmarks drawn on
-     * screen). See TRACKING.oneEuroContact.
-     */
-    input: 'contact' as 'contact' | 'display',
-    /**
-     * Levels for the classifier's probabilities (the score's levels are `on`,
-     * `off`, `margin`). The model is calibrated (temperature scaling), so 0.4
-     * means about 40% likely. Round 3: tuned by `npm run train:pinch` on
-     * cross-device folds only (never on the data reported as the test).
-     */
-    model: { on: 0.4, off: 0.2, margin: 0.1, weakFingerSlack: 0 },
+    model: { on: 0.4, off: 0.2, margin: 0.1 },
     /** The chosen finger must stay the same for this many processed frames and this long, whichever is longer (tuned with `model`). */
     stableFrames: 2,
     stableMs: 100,
@@ -39,16 +18,11 @@ export const GESTURES = {
     fastHandSizesPerS: 2.5,
     /** Fist: every fingertip closer to the wrist than this × its knuckle. */
     fistFold: 1.25,
-    /** Legacy release (`release.mode` 'score'): a held pinch is released after its score stays below `off` this long. */
-    releaseMs: 80,
     /**
-     * Forgiving release (Round 3, docs/history/qa/round1-synthesis.md #1). In 'gap'
-     * mode a held pinch ends only when the fingers are clearly open in the
+     * Forgiving release: a held pinch ends only when the fingers are clearly open in the
      * picture *and* the classifier agrees, for `holdMs`; never from one frame,
      * a neighbouring finger taking the classifier's probability, a turn of the
-     * hand or a brief tracking loss (coasting holds it). QA-2 measured the old
-     * rule ('score': low for 80 ms, 2 frames at 12 fps) dropping held pinches
-     * 8.5/min (laptop) and 3.4/min (phone) while the hand turned.
+     * hand or a brief tracking loss (coasting holds it).
      * - Classifier pinch: score below `off`, and either the image gap to the
      *   finger's end bone grown by `openImage` hand sizes above its smallest
      *   value, or the classifier's "no pinch" at `noneOpen` or more (side-on,
@@ -60,50 +34,37 @@ export const GESTURES = {
      * - Either: a fist; or, as a safety, the classifier sure of "no pinch"
      *   (classifier pinch: the finger's score low; distance pinch: p(none) ≥
      *   `sureNone`) for `maxLowMs`.
+     * - Never while the 3D gap is still closed (grown by less than `openWorld`) and "no pinch" is under `noneOpen`:
+     *   side-on, the thumb can hide the contact, and the picture shows a gap that is not there.
+     * - `switchMs`: finger pairs only, another finger clearly pinched this long while the held one reads low takes over.
      * - `closedWithin`: a frame is "still closed" while its gap is within
      *   this of the pinch's smallest gap (strings pin at the last such frame).
      */
-    release: { mode: 'gap' as 'gap' | 'score', check3d: true, openImage: 0.25, noneOpen: 0.5, switchMs: 200, holdMs: 150, openLongMs: 1000, maxLowMs: 4000, sureNone: 0.8, closedWithin: 0.08 },
+    release: { openImage: 0.25, openWorld: 0.35, noneOpen: 0.5, switchMs: 200, holdMs: 150, openLongMs: 1000, maxLowMs: 4000, sureNone: 0.8, closedWithin: 0.08 },
     /**
-     * Picker-mode start for the index (Round 3, synthesis #5; QA-2 F5): the
+     * Picker-mode start for the index: the
      * image thumb-tip–index-tip distance in hand sizes reaches `on`, while the
      * classifier sees some contact (its four finger probabilities add up to
      * `gate` or more), for `stableFrames` and `stableMs`. Cross-device on
      * the pinch tests it matched or beat the classifier for index pinches in
      * every view; both devices' tuning chose 0.225 / 0.45 independently.
-     * Other fingers still start by the classifier. Off: the classifier only
-     * (the advanced finger mode always uses the classifier).
+     * Other fingers, and finger pairs, start by the classifier only.
      */
-    distance: { enabled: true, on: 0.225, off: 0.45, gate: 0.4, minSizeRatio: 0.5 },
+    distance: { on: 0.225, off: 0.45, gate: 0.4, minSizeRatio: 0.5 },
     /**
-     * Guarded self-calibration of `distance.on` (synthesis conflict 1): learns
+     * Guarded self-calibration of `distance.on`: learns
      * this player's touching distance (median over distance pinches held
      * `minHoldMs`+) and open distance (p10 of still, palm-on or back-on,
      * not pinching frames). Target min(touchK × touch, openK × open), kept
      * within `lo`–`hi` × the shipped `on`, and only after `minTouches`
-     * pinches and `minOpen` open frames. `tightenOnly`: never above the
-     * shipped value (set when easier starts raised false pinches).
+     * pinches and `minOpen` open frames.
      */
-    selfCal: { enabled: true, tightenOnly: false, minTouches: 5, minOpen: 60, minHoldMs: 300, touchK: 1.6, openK: 0.5, lo: 0.85, hi: 1.15, maxOpenSpeed: 1 },
+    selfCal: { minTouches: 5, minOpen: 60, minHoldMs: 300, touchK: 1.6, openK: 0.5, lo: 0.85, hi: 1.15, maxOpenSpeed: 1 },
     /**
-     * Hold through rotation: a pinch started palm-on or back-on stays held
-     * when the hand turns side-on (where the fingers often hide the contact
-     * from the tracker, so the score drops while the fingers still touch).
-     * Side-on, it is released only when the fingers clearly open: the
-     * thumb–finger gap (to the finger's end bone) has grown by `openImage`
-     * in the image and `openWorld` in 3D since its smallest value in this
-     * pinch (hand sizes), or the classifier is sure of "no pinch"
-     * (`strongNone`, its calibrated probability; not used by the 'score'
-     * detector) and the gap has grown half as much in either. As a
-     * safety, a low score held this way still releases after `maxMs`.
-     */
-    rotationHold: { enabled: true, openImage: 0.35, openWorld: 0.35, strongNone: 0.95, maxMs: 4000 },
-    /**
-     * A pinch never starts on image overlap alone (Round 2b): the thumb tip must
+     * A pinch never starts on image overlap alone: the thumb tip must
      * also be near the finger in MediaPipe's 3D hand landmarks (distance to the
      * finger's last bone over the palm length, wrist to middle knuckle).
-     * Measured at the start of real pinches (all pinch tests and Angles tests,
-     * scripts/pinch-gap.script.ts): palm-on and back-on index ≤ 0.36, middle
+     * Measured at the start of real pinches (all pinch tests and Angles tests): palm-on and back-on index ≤ 0.36, middle
      * and ring ≤ 0.56, pinky ≤ 0.48. Side-on, MediaPipe's depth is poor: index
      * ≤ 0.70, middle up to 0.95, ring up to 1.27 (there the index looks nearest
      * even during a real ring pinch, so "nearest finger in 3D" does not work
@@ -112,7 +73,6 @@ export const GESTURES = {
      * limit and, with the ring, a higher score.
      */
     depth: {
-      enabled: true,
       /** Palm-on and back-on. */
       max: { index: 0.45, middle: 0.6, ring: 0.6, pinky: 0.55 },
       /** Side-on. */
@@ -121,94 +81,21 @@ export const GESTURES = {
       sideOnBoost: { index: 0, middle: 0, ring: 0.05, pinky: 0.05 },
     },
     /**
-     * Uncertain frames (pinch.ts): fingers hidden from the one camera, so the
-     * reading is not trusted and the pinch and point state are held.
-     * - `suspectBones`: a frame whose landmarks have this many finger bones
-     *   (of 16) off the hand's own running lengths by more than `boneChange`
-     *   (overall scale divided out), or knuckles out of order, is unsure
-     *   ('landmarks'). Pinch tests: about 1.5% of the active hand's frames,
-     *   mostly in turns, back-on pinches and flicks. The running lengths are
-     *   learned over `warmupFrames` and restart after `resetAfter` unsure
-     *   frames in a row (more frames than `holdMs` lasts even at 50 fps).
-     * - `flatTop`/`flatGap`: side-on, a reading whose top two classes are
-     *   within `flatGap` with the top under `flatTop` is unsure ('flat',
-     *   reported for the dev view). With `flatHolds` it also delays the
-     *   release of a held pinch; off, because on the pinch tests it gained no
-     *   recall and made 2 of 4 laptop side-on releases 70–300 ms later (flat
-     *   readings are 40–60% of side-on frames: too common to hold on).
-     * - `holdMs`: the state is held for at most this long from the first
-     *   unsure frame, then the usual rules apply. 300 ms: the median unsure
-     *   spell in the pinch tests is 133 ms (phone) and 233 ms (laptop), 2–3
-     *   frames at 12–14 fps, so 300 ms covers the typical spell with one
-     *   frame to spare; the longest spells (600–900 ms, p90 ~600 ms) are
-     *   real shape changes that should not be held. It only delays a release
-     *   that the landmarks cannot show anyway.
-     * - Uncertainty only delays the end of a pinch or a point; starting one
-     *   follows the usual rules (blocking starts on unsure frames lost 4–11%
-     *   of back-on recall on the phone).
-     * - `edgeTips`/`edgeOutside`: a hand with this many of its five tips
-     *   (thumb and fingertips), or this many of its 21 landmarks, outside the
-     *   image is cut off ('edge'): MediaPipe guesses them. Its frames are not
-     *   read; held pinch and pointing are kept for `edgeHoldMs`, then end, and
-     *   nothing starts. Phone pinch test: the resting hand, mostly below the
-     *   bottom edge for 50 s (fingertips out: 9–11 landmarks, 4–5 tips), read
-     *   as a side-on hand and made the side-on hint show in a palm-on step. A
-     *   hand with only its wrist and palm out (tips in view) is read as usual.
-     *   `edgeHoldMs` (1 s) is longer than a hand may be fully out of view
-     *   while stretching a string (0.5 s), so a hand half out is never
-     *   treated worse than one that is gone.
+     * A hand with `tips` or more of its five tips (thumb and fingertips), or `outside` or more of its 21 landmarks,
+     * outside the image is cut off: MediaPipe guesses them. Its frames are not read; a held pinch and pointing are
+     * kept for `holdMs`, then end, and nothing starts. (A hand resting mostly below the bottom edge read as a side-on
+     * hand.) `holdMs` is longer than a hand may be fully out of view while stretching a string (0.5 s), so a hand half
+     * out is never treated worse than one that is gone.
      */
-    uncertain: {
-      // Hold through hidden fingers. Off in the tuned configuration (Round 2 ablation: no gain in recall; tracking/profiles.ts).
-      enabled: false,
-      // A hand cut off at the image edge is not read (edgeTips / edgeOutside, edgeHoldMs). Its own switch (profiles.ts `edgeCut`).
-      edgeCut: true,
-      suspectBones: 3,
-      boneChange: 0.3,
-      warmupFrames: 3,
-      resetAfter: 15,
-      flatTop: 0.5,
-      flatGap: 0.15,
-      flatHolds: false,
-      holdMs: 300,
-      edgeTips: 2,
-      edgeOutside: 10,
-      edgeHoldMs: 1000,
-    },
-    /**
-     * Distance signals: 1 at or below `touch`, 0 at or above `apart`, in hand
-     * sizes. World depth is learned and noisy (pinched fingers in the fixtures
-     * read 0.4–0.9 hand sizes apart in world space but 0.1–0.26 in the image),
-     * so the world range is looser than the image range.
-     */
-    worldTouch: 0.3,
-    worldApart: 0.8,
-    imageTouch: 0.15,
-    imageApart: 0.6,
-    /** Curl: bend of the finger's two end joints, degrees: 0 at `straight`, 1 at `bent`. */
-    curlStraightDeg: 15,
-    curlBentDeg: 70,
-    /** Motion: how much the thumb–finger gap closed in the last `motionWindowMs`, in hand sizes, for a full signal. */
-    motionWindowMs: 300,
-    motionClose: 0.35,
-    /** How long a closing movement keeps counting after it stops. */
-    motionHoldMs: 450,
-    /** Signal weights by orientation; blended by how much the palm or back faces the camera. */
-    weights: {
-      palm: { world: 0.25, image: 0.3, pad: 0.2, curl: 0.1, motion: 0.15 },
-      side: { world: 0.12, image: 0.34, pad: 0.14, curl: 0.22, motion: 0.18 },
-      back: { world: 0.08, image: 0.34, pad: 0.12, curl: 0.26, motion: 0.2 },
-    },
+    cutOff: { tips: 2, outside: 10, holdMs: 1000 },
     /** Orientation: |facing| at or above this is palm or back, below it side-on (with ±`facingBand` hysteresis). */
     facingPalm: 0.5,
     facingBand: 0.08,
     /**
-     * Left/right lock and palm↔back jump guard (handPose.ts; Round 3, QA-1 F4). The jump guard is off since QA round
-     * 2: orientation is used only by pinch detection, and with the guard on, finger-mode laptop palm-on recall fell
-     * 86 → 78% and false pinches rose 0.78 → 1.16/min; in picker mode palm-on 93 → 87% (asked finger). It did raise
-     * palm/back correctness on the laptop Angles test (60 → 72%), which changes nothing the player sees.
+     * Left/right (handPose.ts, and PinchTracker for two hands with the same label). A guard against palm↔back jumps was
+     * tried too: it read more faces right and cost pinches (docs/history/README.md).
      */
-    orientation: { enabled: true, lock: true, jumpGuard: false, blockStarts: false, sameLabel: true, lockFrames: 5, lockScore: 0.9, voteScore: 0.85, unlockMs: 1000, jumpSideMs: 400, jumpHoldMs: 700, sameLabelApart: 0.15 },
+    orientation: { lockFrames: 5, lockScore: 0.9, voteScore: 0.85, unlockMs: 1000, sameLabelApart: 0.15 },
     /** Frames in the running medians of hand size. */
     sizeWindow: 15,
     /** In-play ring: shown from this score up, filling towards `on`. */

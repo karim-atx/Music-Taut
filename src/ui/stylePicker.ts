@@ -9,7 +9,7 @@ import { STYLES, isStyleId, playingStyle, type StyleId } from '../model/styles';
 import { styleIcon } from './styleIcons';
 
 /** Opened by pointing or tapping and left alone this long: it closes, so an accidental opening never stays in the way. */
-export const STYLE_LIST_IDLE_MS = 8000;
+const STYLE_LIST_IDLE_MS = 8000;
 
 type Key = StyleId | 'toggle';
 

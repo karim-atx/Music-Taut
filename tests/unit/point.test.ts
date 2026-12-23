@@ -3,6 +3,7 @@ import { HandPinch } from '../../src/gestures/pinch';
 import { HandPoseTracker } from '../../src/gestures/handPose';
 import { isPointShape, pointShape } from '../../src/gestures/point';
 import { GESTURES } from '../../src/gestures/config';
+import { SIMPLE } from '../helpers/simplePinch';
 import { OPEN_HAND, folded, loadRecording, pinching, pointingHand, rotated } from '../helpers/synthetic';
 import type { HandFrame } from '../../src/tracking/types';
 
@@ -13,10 +14,8 @@ function shapeOf(h: HandFrame) {
   for (let i = 0; i < 5; i++) s = pose.update(h, ASPECT);
   return pointShape(h, s, ASPECT);
 }
-/** Synthetic hands: the temporal rules with the hand-tuned score (see pinch.test.ts). */
-const SCORE = { cfg: { ...GESTURES.pinch, detector: 'score' as const } };
 function hold(h: HandFrame, ms = 400, dt = 33) {
-  const p = new HandPinch(SCORE);
+  const p = new HandPinch(SIMPLE);
   let s = p.update(h, 'tracked', 0, ASPECT);
   for (let t = dt; t <= ms; t += dt) s = p.update(h, 'tracked', t, ASPECT);
   return s;
@@ -63,12 +62,11 @@ describe('point pose', () => {
       expect(s.scores.index).toBe(0);
       expect(s.finger).toBeNull();
       expect(s.pending).toBeNull();
-      expect(s.touching).toEqual([]);
     }
   });
 
   it('pointing then pinching the index: pointing ends and the pinch is found', () => {
-    const p = new HandPinch(SCORE);
+    const p = new HandPinch(SIMPLE);
     let t = 0;
     for (; t <= 300; t += 33) p.update(pointingHand(), 'tracked', t, ASPECT);
     expect(p.state.pointing).toBe(true);
@@ -79,7 +77,7 @@ describe('point pose', () => {
   });
 
   it('a held pinch never turns into pointing', () => {
-    const p = new HandPinch(SCORE);
+    const p = new HandPinch(SIMPLE);
     let t = 0;
     for (; t <= 400; t += 33) p.update(pinching(OPEN_HAND, 'middle'), 'tracked', t, ASPECT);
     expect(p.state.finger).toBe('middle');

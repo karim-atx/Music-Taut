@@ -67,7 +67,7 @@ export type PlayAction =
   | { type: 'pluck'; stringId: number; strength: number; position: number; direction: 1 | -1 };
 
 /** Who holds a string moved by touch or mouse (StringBoard.grab); hands have their own names (tools.ts). */
-export const TOUCH_HOLDER = 'touch';
+const TOUCH_HOLDER = 'touch';
 
 export interface ActionResult {
   strings: StringEvent[];

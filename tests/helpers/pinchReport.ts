@@ -1,11 +1,8 @@
 /** Shared by scripts/eval-pinch.script.ts and the regression tests: loading, detectors, report tables. */
 import { type LandmarkRecording } from '../../src/dev/recordingFormat';
-import { GESTURES } from '../../src/gestures/config';
-import { PinchTracker } from '../../src/gestures/pinch';
 import { HandPersistence } from '../../src/tracking/coasting';
-import { handSize } from '../../src/tracking/zoom';
-import { LegacyPinchTracker } from './legacyPinch';
-import { evaluate, median, summarise, type Detector, type EvalResult } from './pinchEval';
+import { handSize } from '../../src/tracking/handBox';
+import { median, summarise, type EvalResult } from './pinchEval';
 import { loadFixture } from './fixtures';
 
 const cache = new Map<string, LandmarkRecording>();
@@ -33,35 +30,9 @@ export function loadPinchTest(device: 'laptop' | 'phone' | 'laptop-2' | 'phone-2
   return rec;
 }
 
-/** How many frames the cleaning removed, and how many crop hands it dropped. */
-export function cleaningStats(device: 'laptop' | 'phone') {
-  const raw = loadFixture(`pinch-test/${device}`);
-  const clean = loadPinchTest(device);
-  return { frames: raw.frames.length - clean.frames.length, zoomHands: raw.frames.reduce((n, f) => n + f.hands.filter((h) => h.source === 'zoom').length, 0) };
-}
-
-export const DETECTORS: Record<string, () => Detector> = {
-  old: () => new LegacyPinchTracker() as unknown as Detector,
-  score: () => new PinchTracker({ cfg: { ...GESTURES.pinch, detector: 'score' } }),
-  model: () => new PinchTracker(),
-};
-
 const FINGERS = ['index', 'middle', 'ring', 'pinky'];
 const ORIENTS = ['palm', 'side', 'back', 'far'];
 const f0 = (v: number) => (Number.isFinite(v) ? v.toFixed(0) : '–');
-
-export function report(device: string, name: string, rec: LandmarkRecording, d: Detector): string {
-  return table(`${device} · ${name}`, evaluate(rec, d));
-}
-
-/** Splits a recording's frames in two halves by time (for held-out tests within one device). */
-export function halves(rec: LandmarkRecording): [LandmarkRecording['frames'], LandmarkRecording['frames']] {
-  const mid = (rec.frames[0]!.t + rec.frames.at(-1)!.t) / 2;
-  // Cut between steps, so no step is split.
-  const step = rec.pinchTest?.steps.find((s) => s.endMs >= mid);
-  const cut = step ? step.endMs : mid;
-  return [rec.frames.filter((f) => f.t < cut), rec.frames.filter((f) => f.t >= cut)];
-}
 
 export function table(title: string, r: EvalResult): string {
   const s = summarise(r);
@@ -88,7 +59,6 @@ export function trackingReport(rec: LandmarkRecording): string {
   const by = (pred: (l: NonNullable<(typeof fr)[number]['label']>) => boolean) => {
     let frames = 0, withHand = 0, coasting = 0, lost = 0, idChanges = 0;
     const sizes: number[] = [];
-    let zoom = 0;
     let prevIds = new Set<number>();
     for (const f of fr) {
       const hands = hp.update(f.hands, f.t);
@@ -96,17 +66,16 @@ export function trackingReport(rec: LandmarkRecording): string {
       frames++;
       if (f.hands.length) withHand++;
       coasting += hands.filter((h) => h.status === 'coasting').length;
-      if (f.hands.some((h) => h.source === 'zoom')) zoom++;
       for (const h of f.hands) sizes.push(handSize(h, aspect));
       const ids = new Set(hands.map((h) => h.id));
       for (const id of prevIds) if (!ids.has(id)) lost++;
       for (const id of ids) if (!prevIds.has(id) && prevIds.size) idChanges++;
       prevIds = ids;
     }
-    return { frames, withHand, coasting, lost, idChanges, size: median(sizes), zoom };
+    return { frames, withHand, coasting, lost, idChanges, size: median(sizes) };
   };
   const row = (name: string, x: ReturnType<typeof by>) =>
-    `  ${name.padEnd(14)} frames ${x.frames}, with hand ${((100 * x.withHand) / Math.max(1, x.frames)).toFixed(0)}%, coasting ${x.coasting}, tracks lost ${x.lost}, new tracks ${x.idChanges}, hand size ${(100 * x.size).toFixed(1)}%, zoom frames ${x.zoom}`;
+    `  ${name.padEnd(14)} frames ${x.frames}, with hand ${((100 * x.withHand) / Math.max(1, x.frames)).toFixed(0)}%, coasting ${x.coasting}, tracks lost ${x.lost}, new tracks ${x.idChanges}, hand size ${(100 * x.size).toFixed(1)}%`;
   return [
     `  ${dur.toFixed(1)} s, ${fr.length} frames, ${(fr.length / dur).toFixed(1)} fps processed, detect median ${median(det).toFixed(0)} ms, ${rec.source.width}×${rec.source.height}`,
     row('back pinch', by((l) => l.orientation === 'back' && !l.far && ['open', 'pinch', 'release'].includes(l.kind))),

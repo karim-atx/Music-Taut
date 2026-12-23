@@ -22,9 +22,9 @@ export interface StyleLook {
 }
 
 /** An arpeggio's lines at rest, from the lowest note: they look one after another, and each lights up as its note sounds. */
-export const ARPEGGIO_REST = [0.75, 0.55, 0.4] as const;
+const ARPEGGIO_REST = [0.75, 0.55, 0.4] as const;
 /** One breath of a drone's glow. */
-export const BREATH_MS = 4000;
+const BREATH_MS = 4000;
 
 const straight = () => 0;
 /** 0 at both ends, 1 along the middle: lines that leave from one anchor and meet at the other. */

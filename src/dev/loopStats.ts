@@ -1,16 +1,15 @@
 /**
- * Responsiveness of the live loop (Round 1.5): camera frame → worker →
+ * Responsiveness of the live loop : camera frame → worker →
  * detection → main thread → screen. Kept for the last 10 s for the readout,
  * and saved per frame in recordings (`LandmarkFrame.loop`), so a slow moment
  * can be put down to its cause:
  * - lag: camera frame to result on the main thread;
- * - worker: the worker's own time for the frame (detection, crops);
+ * - worker: MediaPipe's time for the frame;
  * - main: the main thread's time for the result (tracking, gestures, strings);
  * - skipped: camera frames dropped while the worker was busy;
  * - long tasks: main-thread tasks over 50 ms (PerformanceObserver 'longtask',
  *   where supported), e.g. garbage collection or a slow draw;
  * - drawn fps vs detections per second;
- * - re-find crops searched and hands they found (refind.ts);
  * - end to end (Round 3, QA-1 F8): from the moment the camera captured the
  *   frame (requestVideoFrameCallback's `captureTime`, where the browser gives
  *   it; else the frame callback time) to its result on the main thread
@@ -27,8 +26,6 @@ export interface FrameLoop {
   mainMs: number;
   /** Camera frames skipped since the previous processed one (worker busy). */
   skipped: number;
-  /** Re-find crops searched and hands found on this frame. */
-  refind?: { crops: number; found: number; ms: number };
   /** Camera capture to result on the main thread, ms (Round 3). */
   captureMs?: number;
   /** True when `captureMs` starts at the camera's own capture time (rVFC captureTime), not the frame callback. */
@@ -46,7 +43,7 @@ export class LoopStats {
   private observer: PerformanceObserver | null = null;
   private skippedSince = 0;
   /** Totals since start. */
-  totals = { longTasks: 0, longestTaskMs: 0, crops: 0, refound: 0 };
+  totals = { longTasks: 0, longestTaskMs: 0 };
 
   /** Starts watching main-thread long tasks (where the browser supports it). */
   watchLongTasks(): void {
@@ -76,10 +73,6 @@ export class LoopStats {
     const rec: FrameLoop = { ...f, skipped: this.skippedSince };
     this.skippedSince = 0;
     this.frames.push({ t: now, f: rec });
-    if (f.refind) {
-      this.totals.crops += f.refind.crops;
-      this.totals.refound += f.refind.found;
-    }
     this.prune(now);
     return rec;
   }
@@ -127,8 +120,6 @@ export class LoopStats {
       skipped: this.frames.reduce((s, x) => s + x.f.skipped, 0),
       longTasks: this.longTasks.length,
       longestTaskMs: this.longTasks.reduce((m, x) => Math.max(m, x.ms), 0),
-      crops: this.frames.reduce((s, x) => s + (x.f.refind?.crops ?? 0), 0),
-      refound: this.frames.reduce((s, x) => s + (x.f.refind?.found ?? 0), 0),
     };
   }
 
@@ -138,7 +129,7 @@ export class LoopStats {
     this.drawn = [];
     this.longTasks = [];
     this.skippedSince = 0;
-    this.totals = { longTasks: 0, longestTaskMs: 0, crops: 0, refound: 0 };
+    this.totals = { longTasks: 0, longestTaskMs: 0 };
   }
 }
 
@@ -159,11 +150,9 @@ export interface LoopSummary {
   skipped: number;
   longTasks: number;
   longestTaskMs: number;
-  crops: number;
-  refound: number;
 }
 
-/** One readout line: `draw 60 fps · det 13/s · lag 95/140 ms · e2e 120/135 · worker 70 · main 1.2 · long 1 (62 ms) · refind 4/9`. */
+/** One readout line: `draw 60 fps · det 13/s · lag 95/140 ms · e2e 120/135 · worker 70 · main 1.2 · long 1 (62 ms)`. */
 export function formatLoop(s: LoopSummary, watchingLongTasks: boolean): string {
   const r = (x: number, d = 0) => (Number.isFinite(x) ? x.toFixed(d) : '–');
   return [
@@ -176,6 +165,5 @@ export function formatLoop(s: LoopSummary, watchingLongTasks: boolean): string {
     `main ${r(s.mainP90, 1)}`,
     `skipped ${s.skipped}`,
     watchingLongTasks ? `long ${s.longTasks}${s.longTasks ? ` (${r(s.longestTaskMs)} ms)` : ''}` : 'long n/a',
-    `refind ${s.refound}/${s.crops}`,
   ].join(' · ');
 }

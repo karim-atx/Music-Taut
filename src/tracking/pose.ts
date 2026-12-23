@@ -1,8 +1,8 @@
 /**
  * MediaPipe Pose Landmarker (lite model), used to tell whose hands are whose
- * (and whether more than one person is on camera at all), and to find a
- * far-away person whose hands need the zoomed-in crop (zoom.ts). Model and wasm come from this
- * site's public/ folder, like the hand model.
+ * and whether more than one person is on camera at all, and to turn down
+ * phantom hands far from anyone's arms. Model and wasm come from this site's
+ * own folder, like the hand model.
  */
 import { PoseLandmarker, type PoseLandmarkerResult } from '@mediapipe/tasks-vision';
 import { modelBytes, wasmFiles, whenLoaded } from './files';
@@ -35,7 +35,7 @@ export async function createPoseLandmarker(): Promise<PoseLandmarker> {
  * or, when they bunch up, half the shoulder width. Height units for the size,
  * as image coordinates for the centre. Null without a visible wrist.
  */
-export function poseHand(lms: readonly { x: number; y: number; visibility?: number }[], ids: readonly number[], shoulders?: number): { x: number; y: number; size: number } | null {
+function poseHand(lms: readonly { x: number; y: number; visibility?: number }[], ids: readonly number[], shoulders?: number): { x: number; y: number; size: number } | null {
   const pts = ids.map((i) => lms[i]).filter((p): p is { x: number; y: number; visibility?: number } => !!p && (p.visibility ?? 1) >= VISIBLE);
   const wrist = lms[ids[0]!];
   if (!wrist || (wrist.visibility ?? 1) < VISIBLE || pts.length < 2) return null;

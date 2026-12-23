@@ -113,13 +113,12 @@ describe('formatDebug', () => {
         lagMs: 26,
         drawMs: 3.21,
         hands: 2,
-        rejected: 3,
         source: '1280×720 @30 mirrored',
         delegate: 'GPU',
         thread: 'worker',
       }),
     ).toBe(
-      'LIVE · cam 30 fps · processed 30 fps · detect 21.4 ms · lag 26.0 ms · render 3.2 ms · hands 2 · rejected 3 · 1280×720 @30 mirrored · GPU worker',
+      'LIVE · cam 30 fps · processed 30 fps · detect 21.4 ms · lag 26.0 ms · render 3.2 ms · hands 2 · 1280×720 @30 mirrored · GPU worker',
     );
   });
 
