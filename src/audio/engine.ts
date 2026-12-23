@@ -7,7 +7,7 @@
  * (PLAN.md, Phones and tablets).
  */
 import workletUrl from './string.worklet.ts?worker&url';
-import type { NoteMessage, ToWorklet, WorkletOptions } from './protocol';
+import type { FromWorklet, NoteMessage, ToWorklet, WorkletOptions } from './protocol';
 
 export { workletUrl };
 
@@ -46,8 +46,23 @@ export class AudioEngine {
     this.resume();
     this.ready = createStringNode(this.ctx).then((node) => {
       node.connect(this.ctx.destination);
+      node.port.onmessage = (e: MessageEvent<FromWorklet>) => {
+        if (e.data.type === 'droning') this.droningNow = new Set(e.data.ids);
+      };
       this.node = node;
     });
+    // Nobody is playing a hidden page: nothing may go on sounding there, least of all a drone.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this.stop(80);
+    });
+    window.addEventListener('pagehide', () => this.stop(80));
+  }
+
+  private droningNow: ReadonlySet<number> = new Set();
+
+  /** The strings (ids) whose drone is sounding now. */
+  get droning(): ReadonlySet<number> {
+    return this.droningNow;
   }
 
   /**
@@ -74,11 +89,12 @@ export class AudioEngine {
     return this.tapNode.stream;
   }
 
+  /** Plays a flick in the string's style. A flick on a droning string stops the drone (player.ts). */
   play(note: Omit<NoteMessage, 'type'>): void {
     this.send({ type: 'pluck', ...note });
   }
 
-  /** Fades every sound (or one string's) out over `fadeMs`: no click. */
+  /** Fades every sound (or one string's) out over `fadeMs`, with its notes to come and its drone: no click. */
   stop(fadeMs = 120, stringId?: number): void {
     const m: ToWorklet = stringId === undefined ? { type: 'stop', fadeMs } : { type: 'stop', fadeMs, stringId };
     this.send(m);

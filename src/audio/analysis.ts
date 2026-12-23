@@ -51,3 +51,18 @@ export function peak(...channels: Float32Array[]): number {
   for (const ch of channels) for (let i = 0; i < ch.length; i++) p = Math.max(p, Math.abs(ch[i]!));
   return p;
 }
+
+/** RMS level of a stereo pair between two samples. */
+export function rms(left: Float32Array, right: Float32Array, from = 0, to = left.length): number {
+  let e = 0;
+  for (let i = from; i < to; i++) e += left[i]! ** 2 + right[i]! ** 2;
+  return Math.sqrt(e / Math.max(1, to - from));
+}
+
+/** How loud a sound is at its loudest: the highest RMS over any `seconds` long window. */
+export function loudest(left: Float32Array, right: Float32Array, sr: number, seconds = 0.4): number {
+  const w = Math.min(left.length, Math.round(sr * seconds));
+  let m = 0;
+  for (let i = 0; i + w <= left.length; i += Math.round(sr * 0.05)) m = Math.max(m, rms(left, right, i, i + w));
+  return m;
+}

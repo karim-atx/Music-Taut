@@ -95,9 +95,43 @@ export interface PluckParams {
   /** Which string played it (for muting and stopping later). */
   stringId?: number;
   seed?: number;
+  /** 'pure': a bell-like tone with a soft attack (Harmonic); 'drone': keeps sounding until stopped. Default 'string'. */
+  voice?: 'string' | 'pure' | 'drone';
+  /** Damps what the same string is still sounding, as a new pick stroke does. */
+  damps?: boolean;
 }
 
-export class KsVoice {
+/** A fade-out in progress: always from the level reached so far, so a second, quicker fade never jumps. */
+class Fade {
+  gain = 1;
+  private step = 0;
+  get active(): boolean {
+    return this.step > 0;
+  }
+  start(samples: number): void {
+    this.step = Math.max(this.step, this.gain / Math.max(1, samples));
+  }
+  next(): number {
+    this.gain = Math.max(0, this.gain - this.step);
+    return this.gain;
+  }
+}
+
+export interface Voice {
+  /** Running peak level, for choosing which voice to drop when full. */
+  readonly level: number;
+  readonly startedAt: number;
+  readonly stringId: number | undefined;
+  /** Keeps sounding until stopped. */
+  readonly sustained: boolean;
+  readonly fading: boolean;
+  readonly done: boolean;
+  fade(samples: number): void;
+  render(left: Float32Array, right: Float32Array, from: number, to: number): void;
+}
+
+export class KsVoice implements Voice {
+  readonly sustained = false;
   private readonly buf: Float32Array;
   private readonly n: number;
   private w = 0;
@@ -122,8 +156,10 @@ export class KsVoice {
   readonly stringId: number | undefined;
   readonly panL: number;
   readonly panR: number;
-  private fadeLeft = -1;
-  private fadeTotal = 1;
+  private readonly fadeOut = new Fade();
+  /** Soft attack: gain now, and its rise per sample. */
+  private attack = 1;
+  private attackStep = 0;
   private age = 0;
   done = false;
 
@@ -152,7 +188,21 @@ export class KsVoice {
     const angle = ((Math.max(-1, Math.min(1, p.pan)) + 1) * Math.PI) / 4;
     this.panL = Math.cos(angle);
     this.panR = Math.sin(angle);
-    this.excite(p);
+    if (p.voice === 'pure') this.excitePure(p, sr);
+    else this.excite(p);
+  }
+
+  /** Harmonic: a round start (first partial, a little of the next two) and no pick noise. */
+  private excitePure(p: PluckParams, sr: number): void {
+    const n = this.n;
+    const s = Math.max(0, Math.min(1, p.strength));
+    const amp = 0.15 + 0.85 * s;
+    for (let i = 0; i < n; i++) {
+      const a = (2 * Math.PI * i) / n;
+      this.buf[i] = amp * (0.8 * Math.sin(a) + (0.08 + 0.1 * s) * Math.sin(2 * a) + 0.05 * s * Math.sin(3 * a));
+    }
+    this.attack = 0;
+    this.attackStep = 1 / (0.012 * sr);
   }
 
   private excite(p: PluckParams): void {
@@ -189,12 +239,11 @@ export class KsVoice {
 
   /** Fades out over `samples`, then stops. */
   fade(samples: number): void {
-    if (this.fadeLeft >= 0 && this.fadeLeft < samples) return;
-    this.fadeLeft = this.fadeTotal = Math.max(1, samples);
+    this.fadeOut.start(samples);
   }
 
   get fading(): boolean {
-    return this.fadeLeft >= 0;
+    return this.fadeOut.active;
   }
 
   /** Adds this voice into the stereo buffers from `from` to `to`. */
@@ -227,12 +276,17 @@ export class KsVoice {
       }
       out += this.bodyMix * 3 * this.body.run(out);
       out *= this.gain;
-      if (this.fadeLeft >= 0) {
-        out *= this.fadeLeft / this.fadeTotal;
-        if (this.fadeLeft-- <= 0) {
+      if (this.attack < 1) {
+        this.attack = Math.min(1, this.attack + this.attackStep);
+        out *= this.attack * this.attack * (3 - 2 * this.attack);
+      }
+      if (this.fadeOut.active) {
+        const g = this.fadeOut.next();
+        if (g === 0) {
           this.done = true;
           return;
         }
+        out *= g;
       }
       left[i]! += out * this.panL;
       right[i]! += out * this.panR;
@@ -243,6 +297,98 @@ export class KsVoice {
     this.level = Math.max(peak, this.level * 0.98);
     // Silent for good: stop.
     if (this.age > 4096 && this.level < 1e-4) this.done = true;
+  }
+}
+
+const TABLE = 2048;
+
+/**
+ * A note that keeps sounding (Drone): one period of the string's tone in a
+ * table, read at the exact pitch, with a fainter copy a hair sharp so the
+ * level breathes slowly. It swells in and never stops by itself: `fade` ends it.
+ */
+export class SustainVoice implements Voice {
+  readonly sustained = true;
+  readonly startedAt: number;
+  readonly stringId: number | undefined;
+  level = 1;
+  done = false;
+  private readonly table = new Float32Array(TABLE + 1);
+  private p1 = 0;
+  private p2 = 0;
+  private readonly d1: number;
+  private readonly d2: number;
+  private readonly fadeOut = new Fade();
+  private swell = 0;
+  private readonly swellStep: number;
+  private readonly gL: number;
+  private readonly gR: number;
+  private readonly body: BandPass;
+  private readonly bodyMix: number;
+
+  constructor(p: PluckParams, sr: number, startedAt = 0) {
+    this.startedAt = startedAt;
+    this.stringId = p.stringId;
+    const v = p.voicing;
+    const s = Math.max(0, Math.min(1, p.strength));
+    const beta = Math.max(0.08, Math.min(0.5, Math.min(p.position, 1 - p.position)));
+    let sum = 0;
+    for (let k = 1; k <= 16 && k * p.freq < 0.4 * sr; k++) {
+      const a = Math.abs(Math.sin(Math.PI * k * beta)) * k ** -(1.6 - 0.4 * s) + (k === 1 ? 0.3 : 0);
+      sum += a * a;
+      for (let i = 0; i <= TABLE; i++) this.table[i]! += a * Math.sin((2 * Math.PI * k * i) / TABLE + k * k);
+    }
+    // Same level whatever the tone.
+    const norm = 1 / Math.sqrt(sum / 2);
+    for (let i = 0; i <= TABLE; i++) this.table[i]! *= norm;
+    this.d1 = (p.freq / sr) * TABLE;
+    this.d2 = this.d1 * 2 ** (3 / 1200);
+    this.swellStep = 1 / (0.45 * sr);
+    this.body = new BandPass(v.body.freq, v.body.q, sr);
+    this.bodyMix = v.body.mix;
+    const gain = 0.1 * v.gain * (0.6 + 0.4 * s) * (p.level ?? 1);
+    const angle = ((Math.max(-1, Math.min(1, p.pan)) + 1) * Math.PI) / 4;
+    this.gL = gain * Math.cos(angle);
+    this.gR = gain * Math.sin(angle);
+  }
+
+  fade(samples: number): void {
+    this.fadeOut.start(samples);
+  }
+
+  get fading(): boolean {
+    return this.fadeOut.active;
+  }
+
+  private read(p: number): number {
+    const i = p | 0;
+    const a = this.table[i]!;
+    return a + (p - i) * (this.table[i + 1]! - a);
+  }
+
+  render(left: Float32Array, right: Float32Array, from: number, to: number): void {
+    for (let i = from; i < to; i++) {
+      let out = this.read(this.p1) + 0.3 * this.read(this.p2);
+      this.p1 += this.d1;
+      if (this.p1 >= TABLE) this.p1 -= TABLE;
+      this.p2 += this.d2;
+      if (this.p2 >= TABLE) this.p2 -= TABLE;
+      out += this.bodyMix * this.body.run(out);
+      if (this.swell < 1) {
+        this.swell = Math.min(1, this.swell + this.swellStep);
+        out *= this.swell * this.swell * (3 - 2 * this.swell);
+      }
+      if (this.fadeOut.active) {
+        const g = this.fadeOut.next();
+        if (g === 0) {
+          this.done = true;
+          return;
+        }
+        out *= g;
+      }
+      left[i]! += out * this.gL;
+      right[i]! += out * this.gR;
+    }
   }
 }
 
@@ -272,33 +418,70 @@ export class Limiter {
 
 export const MAX_VOICES = 32;
 
-/** All playing voices, the 32-voice cap and the limiter. */
+/** All playing voices, notes waiting for their time, the 32-voice cap and the limiter. */
 export class Mixer {
-  private voices: KsVoice[] = [];
+  private voices: Voice[] = [];
+  /** Notes still to come (chord, arpeggio, tremolo), soonest first. */
+  private queue: { at: number; p: PluckParams }[] = [];
   private readonly limiter: Limiter;
   private clock = 0;
+  private serial = 0;
   master = 0.5;
 
   constructor(readonly sampleRate: number) {
     this.limiter = new Limiter(sampleRate);
   }
 
+  /** Samples rendered so far. */
+  get time(): number {
+    return this.clock;
+  }
+
   get active(): number {
     return this.voices.filter((v) => !v.fading).length;
   }
 
-  pluck(p: PluckParams): void {
-    // Full: drop the quietest, oldest note first (a very short fade, no click).
-    const live = this.voices.filter((v) => !v.fading);
-    if (live.length >= MAX_VOICES) {
-      const victim = live.reduce((q, v) => (v.level < q.level || (v.level === q.level && v.startedAt < q.startedAt) ? v : q));
-      victim.fade(Math.round(0.005 * this.sampleRate));
-    }
-    this.voices.push(new KsVoice(p, this.sampleRate, this.clock));
+  /** Notes waiting for their time. */
+  get pending(): number {
+    return this.queue.length;
   }
 
-  /** Fades every voice (or only one string's) over `ms`. */
+  /** The strings with a held note (Drone) sounding. */
+  sustained(): number[] {
+    return this.voices.filter((v) => v.sustained && !v.fading && v.stringId !== undefined).map((v) => v.stringId!);
+  }
+
+  /** Plays a note now, or `delay` seconds from now, to the sample. */
+  pluck(p: PluckParams, delay = 0): void {
+    if (delay <= 0) return this.start(p, this.clock);
+    const at = this.clock + Math.round(delay * this.sampleRate);
+    let i = this.queue.length;
+    while (i > 0 && this.queue[i - 1]!.at > at) i--;
+    this.queue.splice(i, 0, { at, p });
+  }
+
+  /** Forgets a string's notes that have not sounded yet (all strings' without an id). */
+  cancel(stringId?: number): void {
+    this.queue = stringId === undefined ? [] : this.queue.filter((q) => q.p.stringId !== stringId);
+  }
+
+  private start(p: PluckParams, at: number): void {
+    if (p.damps && p.stringId !== undefined) for (const v of this.voices) if (v.stringId === p.stringId) v.fade(Math.round(0.04 * this.sampleRate));
+    // Full: drop the quietest, oldest note first (a very short fade, no click). A held note only when nothing else is left.
+    const live = this.voices.filter((v) => !v.fading);
+    if (live.length >= MAX_VOICES) {
+      const plucked = live.filter((v) => !v.sustained);
+      const victim = (plucked.length ? plucked : live).reduce((q, v) => (v.level < q.level || (v.level === q.level && v.startedAt < q.startedAt) ? v : q));
+      victim.fade(Math.round(0.005 * this.sampleRate));
+    }
+    // A new burst of noise each time, or fast repeats sound like a machine.
+    const q: PluckParams = p.seed === undefined ? { ...p, seed: ((p.freq * 1000) | 0) + 1 + 7919 * this.serial++ } : p;
+    this.voices.push(q.voice === 'drone' ? new SustainVoice(q, this.sampleRate, at) : new KsVoice(q, this.sampleRate, at));
+  }
+
+  /** Fades every voice (or only one string's) over `ms` and forgets its notes to come. */
   stop(ms: number, stringId?: number): void {
+    this.cancel(stringId);
     for (const v of this.voices) if (stringId === undefined || v.stringId === stringId) v.fade(Math.round((ms / 1000) * this.sampleRate));
   }
 
@@ -306,8 +489,15 @@ export class Mixer {
     const n = left.length;
     left.fill(0);
     right.fill(0);
-    for (const v of this.voices) v.render(left, right, 0, n);
-    this.voices = this.voices.filter((v) => !v.done);
+    // Up to each waiting note's exact sample, then start it.
+    let from = 0;
+    while (from < n) {
+      while (this.queue.length && this.queue[0]!.at <= this.clock + from) this.start(this.queue.shift()!.p, this.clock + from);
+      const to = this.queue.length ? Math.min(n, this.queue[0]!.at - this.clock) : n;
+      for (const v of this.voices) if (!v.done) v.render(left, right, from, to);
+      from = to;
+    }
+    if (this.voices.some((v) => v.done)) this.voices = this.voices.filter((v) => !v.done);
     if (this.master !== 1) {
       for (let i = 0; i < n; i++) {
         left[i]! *= this.master;
