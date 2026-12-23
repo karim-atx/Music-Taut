@@ -21,12 +21,7 @@ export interface HandFrame {
   landmarks: Point3[];
   worldLandmarks: Point3[];
   handedness: { label: string; score: number };
-  /**
-   * Where a hand came from when not the full-frame tracker, mapped back to the full image:
-   * 'zoom': a zoomed-in crop around a far-away person (tracking/zoom.ts);
-   * 'refind': a crop where a lost hand was predicted to be (tracking/refind.ts);
-   * 'seed': a crop where the pose showed a hand the hand tracker had not found (refind.ts).
-   */
+  /** Older recordings only: found in a zoomed-in crop (searches Taut no longer does), not in the whole picture. */
   source?: 'zoom' | 'refind' | 'seed';
 }
 
@@ -43,9 +38,8 @@ export interface PoseFrame {
   /**
    * Where each hand is, from the pose's wrist, pinky, index and thumb points
    * (left 15/17/19/21, right 16/18/20/22): centre and rough size (image
-   * height units), null if the wrist is not visible. Seeds re-find crops for
-   * a hand the hand tracker has not found (refind.ts): the pose finds the
-   * arm whichever way the palm faces.
+   * height units), null if the wrist is not visible. A new hand far from all
+   * of them is a phantom (TRACKING.plausible).
    */
   hands?: ({ x: number; y: number; size: number } | null)[];
 }

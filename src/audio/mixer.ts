@@ -199,9 +199,8 @@ export class Mixer {
   private readonly wood = new Float32Array(BLOCK);
   private clock = 0;
   private serial = 0;
-  /** Volume of everything. A change while playing glides over ~10 ms, so moving the slider never clicks. */
+  /** Level of everything, before the limiter. */
   master: number = MASTER;
-  private gain: number | null = null;
   /** Cheaper sound for slow devices. */
   light = false;
   /** The room can be left out (the landing page adds its own). */
@@ -318,21 +317,9 @@ export class Mixer {
       }
     }
     if (this.withRoom && !this.light) this.room.run(this.roomSend, left, right, n);
-    let g = (this.gain ??= this.master);
-    if (g !== this.master) {
-      const step = (Math.sign(this.master - g) * n) / (0.01 * this.sampleRate);
-      const to = Math.abs(step) >= Math.abs(this.master - g) ? this.master : g + step;
-      for (let i = 0; i < n; i++) {
-        g += (to - this.gain) / n;
-        left[i]! *= g;
-        right[i]! *= g;
-      }
-      this.gain = to;
-    } else if (g !== 1) {
-      for (let i = 0; i < n; i++) {
-        left[i]! *= g;
-        right[i]! *= g;
-      }
+    for (let i = 0; i < n; i++) {
+      left[i]! *= this.master;
+      right[i]! *= this.master;
     }
     this.limiter.run(left, right, 0, n);
     this.clock += n;

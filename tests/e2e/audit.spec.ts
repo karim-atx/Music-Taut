@@ -210,22 +210,12 @@ test('angles test: runs (fast), saves angle labels, loop timings and the camera 
   await expect(page.locator('#debug-readout .loop-line')).toContainText(/draw \d+ fps · det [\d.]+\/s · lag/);
 });
 
-test('tracking configuration: ?config= and ?mech= pick it, the readout shows it; the debug view toggles draw without errors', { tag: '@tracker' }, async ({ page }) => {
+test('the debug view draws MediaPipe\'s raw output without errors', { tag: '@tracker' }, async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('./?dev=1&config=baseline&mech=+refindCrops');
+  await page.goto('./?dev=1');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
-  type C = { trackingConfig: { name: string; changed: string[]; features: Record<string, unknown>; confidence: Record<string, number> } };
-  const cfg = (await page.evaluate(() => (window as unknown as { __taut: { state(): C } }).__taut.state())).trackingConfig;
-  expect(cfg.name).toBe('baseline');
-  expect(cfg.changed).toEqual(['+refindCrops']);
-  expect(cfg.features.refindCrops).toBe(true);
-  expect(cfg.features.confirmFrames).toBe(1);
-  expect(cfg.confidence.minHandPresenceConfidence).toBe(0.5);
-  await expect(page.locator('#debug-readout')).toContainText('config baseline +refindCrops');
-  await page.getByLabel('Colour hands by source').check();
-  await page.waitForTimeout(500);
   await page.getByLabel('Raw MediaPipe only').check();
   await page.waitForTimeout(500);
   expect(errors).toEqual([]);

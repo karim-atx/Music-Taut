@@ -35,7 +35,7 @@ const flag = (key: string, fallback: boolean) =>
 
 const oneOf = <T extends string>(key: string, values: readonly T[], fallback: T) => stored<T>(key, fallback, (raw) => values.find((v) => v === raw));
 
-export const THEMES = ['auto', 'light', 'dark'] as const;
+const THEMES = ['auto', 'light', 'dark'] as const;
 export type ThemeChoice = (typeof THEMES)[number];
 /** Also read by public/theme.js. */
 export const themeChoice = oneOf('taut.theme', THEMES, 'auto');

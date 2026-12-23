@@ -30,12 +30,12 @@ export interface OverlayHand {
   pinch?: string | null;
   /** Fingertips (landmark indices) taking part in a pinch: their rings are filled. */
   pinchTips?: readonly number[];
-  /** Debug view: text appended to the label, e.g. "refind · age 4". */
+  /** Debug view: text appended to the label, e.g. "raw". */
   note?: string;
 }
 
 /** Hands sorted left to right on screen, so "Hand A" is the one on the left. */
-export function orderHandsOnScreen<T extends { hand: HandFrame }>(
+function orderHandsOnScreen<T extends { hand: HandFrame }>(
   hands: readonly T[],
   view: ViewTransform,
 ): { item: T; pts: Pt[]; index: number }[] {

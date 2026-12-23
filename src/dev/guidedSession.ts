@@ -66,7 +66,7 @@ export function seededRandom(seed: number): () => number {
   };
 }
 
-export function shuffle<T>(list: readonly T[], rnd: () => number): T[] {
+function shuffle<T>(list: readonly T[], rnd: () => number): T[] {
   const a = [...list];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));

@@ -1,7 +1,6 @@
 /**
  * Orientation correction over time (Round 3, QA-1 F4; handPose.ts, pinch.ts
- * sameLabelFix): the left/right label lock, no palm↔back jump without
- * passing side-on, and two hands of one player never both "Left".
+ * sameLabelFix): the left/right label lock, and two hands of one player never both "Left".
  */
 import { describe, expect, it } from 'vitest';
 import { GESTURES } from '../../src/gestures/config';
@@ -63,41 +62,6 @@ describe('left/right label lock', () => {
     let t = 0;
     for (; t < 300; t += 33) p.update(labelled(palm, own), ASPECT, t);
     for (const end = t + 3000; t < end; t += 33) expect(p.update(labelled(palm, wrong, O.voteScore - 0.1), ASPECT, t).orientation).toBe('palm');
-  });
-});
-
-describe('no palm↔back jump without passing side-on', () => {
-  // Off by default since QA round 2 (it cost pinch recall); the switch stays for comparisons.
-  const GUARDED = { ...GESTURES.pinch, orientation: { ...O, jumpGuard: true } };
-
-  /** The image flipped left-right about the wrist: the same hand drawn with the other face towards the camera. */
-  const flipped = (h: HandFrame) => otherHand(h);
-
-  it(`a flipped skeleton (palm → back in one frame) reads as unsure side-on (not back) for ${O.jumpHoldMs} ms, then is believed`, () => {
-    const p = new HandPoseTracker(GUARDED);
-    const palm = labelled(rotated(OPEN_HAND, 0, ASPECT), own);
-    let t = 0;
-    for (; t < 600; t += 33) p.update(palm, ASPECT, t);
-    expect(p.state.orientation).toBe('palm');
-    const from = t;
-    for (; t < from + O.jumpHoldMs - 50; t += 33) {
-      const s = p.update(flipped(palm), ASPECT, t);
-      expect(s.orientation, `${t - from} ms`).toBe('side');
-      expect(s.facing).toBe(0);
-      expect(s.flipPending).toBe(true);
-    }
-    for (; t < from + O.jumpHoldMs + 100; t += 33) p.update(flipped(palm), ASPECT, t);
-    expect(p.state.orientation).toBe('back');
-    expect(p.state.flipPending).toBe(false);
-  });
-
-  it('a real turn (through side-on) is followed at once', () => {
-    const p = new HandPoseTracker(GUARDED);
-    let t = 0;
-    let last = p.state;
-    for (let deg = 0; deg <= 180; deg += 10, t += 33) last = p.update(labelled(rotated(OPEN_HAND, deg, ASPECT), own), ASPECT, t);
-    expect(last.orientation).toBe('back');
-    expect(last.flipPending).toBe(false);
   });
 });
 

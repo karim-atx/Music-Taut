@@ -6,10 +6,8 @@ following third-party parts.
 ## MediaPipe Tasks Vision (`@mediapipe/tasks-vision` 1.4.0)
 
 - What: the JavaScript library and WebAssembly runtime for hand and pose tracking.
-  The wasm files (`vision_wasm_internal.js`, `vision_wasm_internal.wasm`, and
-  the ES-module build `vision_wasm_module_internal.js`,
-  `vision_wasm_module_internal.wasm` used by the detection worker) are
-  copied from the npm package into `public/wasm/` by
+  The wasm files (the ES-module build, `vision_wasm_module_internal.js` and
+  `vision_wasm_module_internal.wasm`) are copied from the npm package into `public/wasm/` by
   `scripts/fetch-mediapipe.mjs` at build time, and served from this site.
 - Source: https://www.npmjs.com/package/@mediapipe/tasks-vision ,
   https://github.com/google-ai-edge/mediapipe
@@ -65,8 +63,8 @@ following third-party parts.
 
 ## Brand artwork and illustrations
 
-- What: the logo, favicon and wordmarks (`public/*.svg`) and the illustrations
-  in `public/illustrations/`.
+- What: the logo, favicon and wordmarks (`public/*.svg`, `docs/images/logo.svg`)
+  and the illustrations (`public/illustrations/`, `docs/images/`).
 - Made for Taut with Perplexity's image generator.
 - Licence: Creative Commons Attribution 4.0 International (CC BY 4.0),
   https://creativecommons.org/licenses/by/4.0/

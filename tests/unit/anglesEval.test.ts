@@ -35,13 +35,11 @@ describe('angles test evaluation', () => {
     const row = (angle: string, pinch: boolean) => r.rows.find((x) => x.angle === angle && x.pinch === pinch)!;
     expect(row('palm', false).seen).toBe(1);
     expect(row('back', false).seen).toBe(0);
-    expect(row('pinky-side', false).fromCrops).toBe(1);
+    // Found only in a zoomed-in crop (older recordings): not seen, as Taut no longer looks there.
+    expect(row('pinky-side', false).seen).toBe(0);
     expect(row('thumb-side', false).jitter).toBeCloseTo(0, 6); // a perfectly still synthetic hand
     // The 2 s gap is longer than coasting: the hand comes back with a new id.
     expect(r.idChanges).toBeGreaterThanOrEqual(1);
-    // Without the crop-found hands, the little-finger side is not seen at all.
-    const before = evaluateAngles(rec, { withoutCrops: true });
-    expect(before.rows.find((x) => x.angle === 'pinky-side' && !x.pinch)!.seen).toBe(0);
     expect(anglesReport('synthetic', r)).toContain('id changes while turning');
   });
 

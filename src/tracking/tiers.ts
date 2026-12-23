@@ -1,6 +1,5 @@
 /**
- * Capability tiers (Round 3, QA-1 F7 and "Tiers"; reworked after QA round 2,
- * docs/history/qa/round2-vision-devices.md findings 1–2): how much side work this
+ * Capability tiers: how much side work this
  * device can afford while hand tracking stays smooth. Chosen at start from
  * what the browser says, set by the first measurement with a hand in view,
  * then stepped down when the device slows down (heat) and back up when it
@@ -13,21 +12,21 @@
  * `downFactor` × its reference. Frames with no hand never step down.
  *
  * The camera size is not a lever: MediaPipe shrinks every frame to 192–224
- * pixels, so a smaller camera image saves nothing (QA-1 F7) and costs far
+ * pixels, so a smaller camera image saves nothing and costs far
  * play.
  */
 import type { OneEuroParams } from './config';
 
 export type Tier = 'high' | 'medium' | 'low';
-export const TIER_ORDER: readonly Tier[] = ['high', 'medium', 'low'];
+const TIER_ORDER: readonly Tier[] = ['high', 'medium', 'low'];
 
 export interface TierSettings {
   /** Median worker time per frame with a hand in view that the first measurement places in this tier, ms. */
   budgetMs: number;
-  /** Pose timing floors (TRACKING.poseSearchMs / poseCensusMs are at least these). */
+  /** Pose timing (TRACKING.poseSearchMs, poseCensusMs). */
   poseSearchMs: number;
   poseCensusMs: number;
-  /** Display filter for the `new` profile: fewer detections per second need a quicker filter. */
+  /** Display filter: fewer detections per second need a quicker filter. */
   oneEuro: OneEuroParams;
   /** Screen frames per second at most (phones and tablets only: there drawing shares a small GPU with detection). */
   drawFps: number;
@@ -36,7 +35,7 @@ export interface TierSettings {
 }
 
 export const TIERS: Record<Tier, TierSettings> = {
-  high: { budgetMs: 40, poseSearchMs: 250, poseCensusMs: 1000, oneEuro: { minCutoff: 1.5, beta: 20, dCutoff: 1 }, drawFps: 60, glow: true },
+  high: { budgetMs: 40, poseSearchMs: 2000, poseCensusMs: 2000, oneEuro: { minCutoff: 1.5, beta: 20, dCutoff: 1 }, drawFps: 60, glow: true },
   medium: { budgetMs: 80, poseSearchMs: 2000, poseCensusMs: 4000, oneEuro: { minCutoff: 1.5, beta: 20, dCutoff: 1 }, drawFps: 60, glow: true },
   low: { budgetMs: Infinity, poseSearchMs: 4000, poseCensusMs: 8000, oneEuro: { minCutoff: 1.5, beta: 30, dCutoff: 1 }, drawFps: 30, glow: false },
 };
@@ -128,7 +127,7 @@ export class TierController {
   constructor(
     private current: Tier,
     private readonly cfg: TierConfig = TIER_CONFIG,
-    /** Fixed by the user (?tier=): never changes. */
+    /** Fixed for testing (?tier=): never changes. */
     private readonly fixed = false,
   ) {
     this.ceiling = current;

@@ -1,11 +1,9 @@
-/** Scales, quarter tones, chords inside a scale, octave shifts and the volume: right notes, right names, in tune. */
+/** Scales, quarter tones, chords inside a scale, octave shifts: right notes, right names, in tune. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { centsOff, measureFrequency, peak } from '../../src/audio/analysis';
+import { centsOff, measureFrequency } from '../../src/audio/analysis';
 import { DEFAULT_VOLUME } from '../../src/audio/engine';
-import { Mixer } from '../../src/audio/mixer';
 import { Player } from '../../src/audio/player';
 import { chordNotes } from '../../src/audio/playStyles';
-import { VOICING } from '../../src/audio/voicing';
 import { PlayPipeline } from '../../src/gestures/pipeline';
 import { INSTRUMENTS } from '../../src/model/instruments';
 import { midiToHz, noteWindow } from '../../src/model/pitch';
@@ -174,31 +172,5 @@ describe('sound settings', () => {
     const { s } = make();
     s.setScale('blues');
     expect(s.scale).toBe('blues');
-  });
-});
-
-describe('volume', () => {
-  it('a change glides (no jump in the sound), and full volume stays under the ceiling', () => {
-    const m = new Mixer(SR);
-    for (let k = 0; k < 6; k++) m.pluck({ freq: midiToHz(48 + 4 * k), strength: 1, position: 0.3, direction: 1, pan: 0, voicing: VOICING.guitar, seed: k + 1 });
-    const L = new Float32Array(128);
-    const R = new Float32Array(128);
-    let biggest = 0;
-    let before = 0;
-    let quiet = 0;
-    for (let b = 0; b < 400; b++) {
-      if (b === 100) m.master = 1;
-      if (b === 200) m.master = 0;
-      m.render(L, R);
-      quiet = peak(L);
-      expect(quiet).toBeLessThanOrEqual(10 ** (-1 / 20) + 1e-6);
-      if (b === 200) {
-        // 10 ms down to nothing: no step larger than the sound's own.
-        for (const x of L) biggest = Math.max(biggest, Math.abs(x - before)), (before = x);
-      }
-      before = L[127]!;
-    }
-    expect(quiet).toBe(0);
-    expect(biggest).toBeLessThan(0.2);
   });
 });

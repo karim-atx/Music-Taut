@@ -45,8 +45,7 @@ export type ToWorklet =
   | { type: 'bowEnd'; stringId: number }
   /** Cheaper sound for slow devices: no room, no strings ringing along, fewer voices. */
   | { type: 'light'; on: boolean }
-  | { type: 'stop'; fadeMs: number; stringId?: number }
-  | { type: 'master'; gain: number };
+  | { type: 'stop'; fadeMs: number; stringId?: number };
 
 /** Messages back to the page: the strings whose drone is sounding, whenever that changes. */
 export type FromWorklet = { type: 'droning'; ids: number[] };

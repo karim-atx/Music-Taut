@@ -1,21 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { countDropouts } from '../../src/dev/dropouts';
-import { GESTURES } from '../../src/gestures/config';
 import { PinchTracker } from '../../src/gestures/pinch';
 import { PluckDetector, type PluckHand } from '../../src/gestures/pluck';
-import { HandPersistence, canStartGesture, decayedTravelMs, holdsGesture, handSizePx, matchRadius } from '../../src/tracking/coasting';
+import { HandPersistence, decayedTravelMs, handSizePx, matchRadius } from '../../src/tracking/coasting';
 import { TRACKING, coastWindowMs } from '../../src/tracking/config';
-import { palmLengthPx } from '../../src/tracking/frameCheck';
 import { toSpace } from '../../src/tracking/space';
 import { FINGERTIPS, LM, type HandFrame } from '../../src/tracking/types';
+import { countDropouts } from '../helpers/dropouts';
+import { palmLengthPx } from '../helpers/jitter';
 import { loadPinchTest } from '../helpers/pinchReport';
+import { SIMPLE } from '../helpers/simplePinch';
 import { moved, placed, pointingHand } from '../helpers/synthetic';
-import { useProfile } from '../helpers/profile';
 import { loadFixture } from '../helpers/fixtures';
-
-// These tests are about Round 1.5 mechanisms that the tuned configuration leaves off (bad-frame rules, longer and
-// motion-aware coasting, matching extras, the hidden-finger hold): they run with the Round 1.5 settings.
-useProfile('current');
 
 const load = (name: string) =>
   loadFixture(`recordings/${name}`);
@@ -32,20 +27,19 @@ function shifted(dx: number, dy = 0): HandFrame {
 const plain = () => new HandPersistence({ smooth: false });
 
 describe('coasting window', () => {
-  it('is 5 processed frames or 300 ms, whichever is longer, capped at 450 ms', () => {
-    expect(coastWindowMs(1000 / 30)).toBe(300); // 30 fps: 5 frames = 167 ms → 300 ms
-    expect(coastWindowMs(1000 / 12)).toBeCloseTo(416.7, 1); // 12 fps (the Round 2 laptop): 5 frames
-    expect(coastWindowMs(100)).toBe(450); // 10 fps: 5 frames = 500 ms → capped
-    expect(coastWindowMs(250)).toBe(450); // 4 fps: capped
+  it('is 3 processed frames or 200 ms, whichever is longer, capped at 400 ms', () => {
+    expect(coastWindowMs(1000 / 30)).toBe(200); // 30 fps: 3 frames = 100 ms → 200 ms
+    expect(coastWindowMs(1000 / 12)).toBeCloseTo(250, 1); // 12 fps: 3 frames
+    expect(coastWindowMs(250)).toBe(400); // 4 fps: 3 frames = 750 ms → capped
   });
 
   it('follows the measured time between processed frames', () => {
     const hp = plain();
     for (let i = 0; i < 30; i++) hp.update([shifted(0)], i * 33);
-    expect(hp.coastMs).toBe(300);
+    expect(hp.coastMs).toBe(200);
     const slow = plain();
     for (let i = 0; i < 30; i++) slow.update([shifted(0)], i * 80);
-    expect(slow.coastMs).toBeCloseTo(400, 0);
+    expect(slow.coastMs).toBeCloseTo(240, 0);
   });
 });
 
@@ -53,7 +47,6 @@ describe('HandPersistence (coasting)', () => {
   it('shows a detected hand as tracked and fully opaque', () => {
     const [h] = plain().update([realHand], 0);
     expect(h).toMatchObject({ status: 'tracked', opacity: 1, sinceSeenMs: 0 });
-    expect(canStartGesture(h!)).toBe(true);
   });
 
   it('keeps a lost hand for the window, moving along its (decaying) velocity and fading from 1 to 0', () => {
@@ -64,7 +57,7 @@ describe('HandPersistence (coasting)', () => {
     hp.update([shifted(0.033)], 33);
     const id = hp.update([shifted(0.066)], 66)[0]!.id;
     const window = hp.coastMs;
-    expect(window).toBe(300);
+    expect(window).toBe(200);
 
     // Lost from here on: the fade starts at full opacity.
     const at100 = hp.update([], 100)[0]!;
@@ -84,23 +77,13 @@ describe('HandPersistence (coasting)', () => {
     expect(hp.view(66 + window + 1)).toEqual([]);
   });
 
-  it('lasts 450 ms at 7.5 fps (5 frames of 133 ms, capped)', () => {
+  it('lasts 3 frames at 7.5 fps (399 ms)', () => {
     const hp = plain();
     for (let i = 0; i < 30; i++) hp.update([shifted(0)], i * 133);
     const last = 29 * 133;
     hp.update([], last + 133);
-    expect(hp.view(last + 440)).toHaveLength(1);
-    expect(hp.view(last + 470)).toEqual([]);
-  });
-
-  it('treats a coasting hand as uncertain: no new gestures, but an existing pinch is held', () => {
-    const hp = plain();
-    hp.update([realHand], 0);
-    const coasting = hp.update([], 100)[0];
-    expect(canStartGesture(coasting!)).toBe(false);
-    expect(holdsGesture(coasting)).toBe(true);
-    // Really gone: the pinch may be released.
-    expect(holdsGesture(hp.view(550)[0])).toBe(false);
+    expect(hp.view(last + 390)).toHaveLength(1);
+    expect(hp.view(last + 410)).toEqual([]);
   });
 
   it('picks the same hand back up when it is detected again within the window', () => {
@@ -115,8 +98,6 @@ describe('HandPersistence (coasting)', () => {
   it('starts a new hand after the window has passed', () => {
     const hp = plain();
     const id = hp.update([realHand], 0)[0]!.id;
-    // Results keep arriving (empty: MediaPipe found no hand). A gap with no result at all is a stall, which does
-    // not count towards the window (see "stalls" below).
     for (let t = 33; t < 550; t += 33) hp.update([], t);
     const later = hp.update([realHand], 550)[0]!;
     expect(later.id).not.toBe(id);
@@ -166,35 +147,6 @@ describe('hand identity', () => {
   });
 });
 
-describe('bad frames', () => {
-  it('a rejected frame is not shown: the hand coasts on its last good landmarks, and the count goes up', () => {
-    const hp = plain();
-    for (let i = 0; i < 5; i++) hp.update([shifted(0)], i * 33);
-    // All fingers stretched to twice their length (world coordinates).
-    const broken: HandFrame = {
-      ...realHand,
-      worldLandmarks: realHand.worldLandmarks.map((p) => ({ x: p.x * 2, y: p.y * 2, z: p.z * 2 })),
-    };
-    const [h] = hp.update([broken], 5 * 33);
-    expect(h!.status).toBe('coasting');
-    expect(hp.rejectedFrames).toBe(1);
-    expect(h!.hand.worldLandmarks).toEqual(realHand.worldLandmarks);
-    // A good frame again: tracked.
-    expect(hp.update([shifted(0)], 6 * 33)[0]!.status).toBe('tracked');
-  });
-
-  it('can be turned off', () => {
-    const hp = new HandPersistence({ smooth: false, reject: false });
-    for (let i = 0; i < 5; i++) hp.update([shifted(0)], i * 33);
-    const broken: HandFrame = {
-      ...realHand,
-      worldLandmarks: realHand.worldLandmarks.map((p) => ({ x: p.x * 2, y: p.y * 2, z: p.z * 2 })),
-    };
-    expect(hp.update([broken], 5 * 33)[0]!.status).toBe('tracked');
-    expect(hp.rejectedFrames).toBe(0);
-  });
-});
-
 describe('smoothing in the pipeline', () => {
   it('smooths a hand that wobbles in place', () => {
     const wobble = (i: number) => shifted(i % 2 ? 0.004 : -0.004);
@@ -219,32 +171,13 @@ describe('smoothing in the pipeline', () => {
 });
 
 describe('the recordings', () => {
-  // Recorded on a laptop at ~7.5 fps. In these takes MediaPipe never dropped a
-  // hand for a frame or two (it did in the earlier flick and stretch takes),
-  // so the counts are 0 both ways; rejection and coasting must not add any.
-  it.each([
-    ['flick', 0, 0, 0],
-    ['stretch', 0, 0, 1],
-    ['close-up', 0, 0, 2],
-  ])('%s: %i dropped frames raw, %i with rejection and coasting, %i rejected', (name, before, after, rejected) => {
-    const frames = load(name).frames;
-    expect(countDropouts(frames, { coast: false, reject: false }).droppedFrames).toBe(before);
-    const app = countDropouts(frames, { coast: true, reject: true });
-    expect(app.droppedFrames).toBe(after);
-    expect(app.rejectedFrames).toBe(rejected);
-  });
-
-  it('rejection and coasting never add dropped frames, and reject under 10% of hand frames, in any recording', () => {
+  it('coasting never adds dropped frames in any recording', () => {
     for (const name of [
-      'pinch-index', 'pinch-middle', 'pinch-ring', 'pinch-pinky', 'pinch-index-middle',
+      'flick', 'stretch', 'close-up', 'pinch-index', 'pinch-middle', 'pinch-ring', 'pinch-pinky', 'pinch-index-middle',
       'pinch-2fingers', 'pinch-3fingers', 'pinch-4fingers', 'fist-palm', 'hand-leaves',
     ]) {
       const frames = load(name).frames;
-      const raw = countDropouts(frames, { coast: false, reject: false });
-      const app = countDropouts(frames, { coast: true, reject: true });
-      expect(app.droppedFrames, name).toBeLessThanOrEqual(raw.droppedFrames);
-      const handFrames = frames.reduce((n, f) => n + f.hands.length, 0);
-      expect(app.rejectedFrames, name).toBeLessThan(handFrames * 0.1);
+      expect(countDropouts(frames, true), name).toBeLessThanOrEqual(countDropouts(frames, false));
     }
   });
 });
@@ -287,7 +220,7 @@ describe('fast moves (motion-aware coasting)', () => {
     const fast = fastHp();
     const f = moving(fast, 2);
     fast.update([], f.t + 80);
-    expect(fast.coastMs).toBeLessThan(400); // 5 frames of 80 ms, once the frame time has settled
+    expect(fast.coastMs).toBeLessThan(250); // 3 frames of 80 ms, once the frame time has settled
     expect(fast.fastCoastMs).toBe(650);
     expect(fast.view(f.t + 640)).toHaveLength(1);
     expect(fast.view(f.t + 640)[0]!.status).toBe('coasting');
@@ -320,7 +253,7 @@ describe('fast moves (motion-aware coasting)', () => {
     const f = moving(hp, 2);
     hp.update([], f.t + 80);
     hp.update([], f.t + 300);
-    // 550 ms after it was last seen (past the normal 400 ms window), half a palm from the prediction.
+    // 550 ms after it was last seen (past the normal window), half a palm from the prediction.
     const predicted = hp.view(f.t + 550)[0]!.hand.landmarks[0]!.x - realHand.landmarks[0]!.x;
     const back = hp.update([shifted(predicted + 0.25 * HAND_X)], f.t + 550)[0]!;
     expect(back).toMatchObject({ id: f.id, status: 'tracked', opacity: 1 });
@@ -464,7 +397,7 @@ describe('fast moves (motion-aware coasting)', () => {
   it('a pointing hand that coasts after a fast flick stays pointing, and keeps pointing when found again', () => {
     const size = { width: 640, height: 480 };
     const hp = new HandPersistence({ imageSize: () => size });
-    const pinch = new PinchTracker({ cfg: { ...GESTURES.pinch, detector: 'score' } });
+    const pinch = new PinchTracker(SIMPLE);
     const point = pointingHand();
     const sizeX = handSizePx(point, size.width, size.height) / size.width;
     const at = (t: number) => moved(point, (1.5 * sizeX * t) / 1000);
@@ -476,7 +409,7 @@ describe('fast moves (motion-aware coasting)', () => {
       pinch.update(hands, t, 4 / 3);
     }
     expect(pinch.get(id)!.state.pointing).toBe(true);
-    // Lost for 500 ms (longer than the normal 400 ms window): coasting, same id, still pointing.
+    // Lost for 500 ms (longer than the normal window): coasting, same id, still pointing.
     for (; t <= 1120; t += 80) {
       const hands = hp.update([], t);
       expect(hands).toHaveLength(1);
@@ -491,35 +424,16 @@ describe('fast moves (motion-aware coasting)', () => {
 });
 
 describe('fast moves in the pinch-test recordings (Round 2, 12–14 fps)', () => {
-  // Before motion-aware coasting the swipe step lost the hand 3 (laptop) and
-  // 2 (phone) times, with 9 and 16 frames rejected as bad; "move back" on the
-  // phone had 12 rejected. The one phone loss left is a phantom second hand.
-  it.each([
-    ['laptop', 0, 5, 1],
-    ['phone', 1, 8, 2],
-  ] as const)('%s: swipe step loses at most %i hands and rejects at most %i frames; move back rejects at most %i', (device, maxLost, maxRejected, maxMoveRejected) => {
+  it.each([['laptop', 0], ['phone', 1]] as const)('%s: the swipe step loses at most %i hands', (device, maxLost) => {
     const rec = loadPinchTest(device);
     const hp = new HandPersistence({ imageSize: () => rec.source });
     let prev = new Set<number>();
-    let rejected = 0;
     let lost = 0;
-    let lostFast = 0;
-    let moveRejected = 0;
     for (const f of rec.frames) {
-      const r0 = hp.rejectedFrames;
-      const lf0 = hp.lostFast;
       const ids = new Set(hp.update(f.hands, f.t).map((h) => h.id));
-      if (f.label?.kind === 'swipe') {
-        for (const id of prev) if (!ids.has(id)) lost++;
-        rejected += hp.rejectedFrames - r0;
-        lostFast += hp.lostFast - lf0;
-      }
-      if (f.label?.kind === 'move' && f.label.orientation === 'back') moveRejected += hp.rejectedFrames - r0;
+      if (f.label?.kind === 'swipe') for (const id of prev) if (!ids.has(id)) lost++;
       prev = ids;
     }
     expect(lost).toBeLessThanOrEqual(maxLost);
-    expect(lostFast).toBe(0);
-    expect(rejected).toBeLessThanOrEqual(maxRejected);
-    expect(moveRejected).toBeLessThanOrEqual(maxMoveRejected);
   });
 });

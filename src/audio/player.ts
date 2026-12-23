@@ -48,7 +48,6 @@ export class Player {
     else if (m.type === 'bow') this.bow(m);
     else if (m.type === 'bowEnd') this.bowEnd(m.stringId);
     else if (m.type === 'light') this.mixer.light = m.on;
-    else if (m.type === 'master') this.mixer.master = m.gain;
   }
 
   /** Strings whose drone is sounding. */

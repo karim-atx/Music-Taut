@@ -4,7 +4,7 @@
  */
 
 /** Counts events in the last second. */
-export class RateCounter {
+class RateCounter {
   private times: number[] = [];
 
   add(nowMs: number): void {
@@ -23,7 +23,7 @@ export class RateCounter {
 }
 
 /** Mean of the last `size` values. */
-export class RollingMean {
+class RollingMean {
   private values: number[] = [];
 
   constructor(private readonly size = 30) {}
@@ -111,9 +111,7 @@ export interface DebugInfo {
   fps: number;
   /** Camera frames per second, counted with requestVideoFrameCallback (live only). */
   cameraFps?: number;
-  /** Hand frames rejected as bad since start. */
-  rejected?: number;
-  /** Hands lost while moving fast and not found again (recognition audit). */
+  /** Hands lost while moving fast and not found again. */
   lostFast?: number;
   detectionMs: number | null;
   lagMs?: number | null;
@@ -134,17 +132,15 @@ export interface DebugInfo {
   people?: number;
   /** Each hand's orientation (dev): e.g. "A palm +0.82 B side -0.10". */
   orient?: string;
-  /** Each hand's size as a share of the frame, and the far-away zoom: e.g. "A 14% B 3% zoom · zoom 30%". */
+  /** Each hand's size as a share of the frame: e.g. "A 14% B 13%". */
   size?: string;
-  /** The tracking configuration when not the default (?config=, ?mech=; tracking/profiles.ts), e.g. "baseline +refindCrops". */
-  config?: string;
 }
 
 const ms = (v: number | null) => (v === null ? '–' : `${v.toFixed(1)} ms`);
 
 /**
  * One line, e.g.
- * `LIVE · cam 30 fps · processed 30 fps · detect 21.4 ms · lag 26.0 ms · render 3.2 ms · hands 2 · rejected 0 · 1280×720 @30 mirrored · GPU worker`
+ * `LIVE · cam 30 fps · processed 30 fps · detect 21.4 ms · lag 26.0 ms · render 3.2 ms · hands 2 · 1280×720 @30 mirrored · GPU worker`
  *
  * - cam: new camera frames per second.
  * - processed: frames that got a hand tracking result per second.
@@ -166,9 +162,7 @@ export function formatDebug(info: DebugInfo): string {
     info.orient ? `orient ${info.orient}` : '',
     info.size ? `size ${info.size}` : '',
     info.poseMs !== undefined ? `pose ${ms(info.poseMs)}` : '',
-    info.rejected !== undefined ? `rejected ${info.rejected}` : '',
     info.lostFast !== undefined ? `lost fast ${info.lostFast}` : '',
-    info.config ? `config ${info.config}` : '',
     info.source,
     where,
   ]

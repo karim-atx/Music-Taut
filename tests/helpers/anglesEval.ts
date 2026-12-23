@@ -4,8 +4,6 @@
  * - seen: share of frames where MediaPipe returned at least one hand;
  * - kept: share of frames where the app still shows the hand (tracked or
  *   coasting) after its own tracking;
- * - from crops: share of frames whose hand came from a re-find or pose-seeded
- *   crop (tracking/refind.ts);
  * - id changes: new hand ids while one hand turns (each is a dropped hand,
  *   and its pinch and pointing start over);
  * - pinch held: in pinch segments, share of frames where the hand is read as
@@ -13,17 +11,13 @@
  * - jitter: median frame-to-frame fingertip movement while the hand is held
  *   at that angle, in hand sizes (raw landmarks).
  *
- * `withoutCrops` replays the same recording with the crop-found hands
- * removed: what the hand tracker alone gave (an estimate of before Round
- * 1.5's re-find), on the same movements.
- *
  * The first `settleMs` of each card is left out (the hand is still turning
  * to the new angle).
  */
 import type { LandmarkRecording } from '../../src/dev/recordingFormat';
 import { PlayPipeline } from '../../src/gestures/pipeline';
 import { HAND_ANGLES, type HandAngle, type LandmarkFrame } from '../../src/tracking/types';
-import { imageSize } from '../../src/tracking/refind';
+import { handSize } from '../../src/tracking/handBox';
 
 export const SETTLE_MS = 600;
 const TIPS = [4, 8, 12, 16, 20];
@@ -34,7 +28,6 @@ export interface AngleRow {
   frames: number;
   seen: number;
   kept: number;
-  fromCrops: number;
   pinchHeld: number | null;
   jitter: number | null;
 }
@@ -47,12 +40,13 @@ export interface AnglesResult {
   pinchHeld: number | null;
 }
 
-export function evaluateAngles(rec: LandmarkRecording, opts: { withoutCrops?: boolean } = {}): AnglesResult {
+export function evaluateAngles(rec: LandmarkRecording): AnglesResult {
   const steps = rec.pinchTest?.steps ?? [];
-  const frames: LandmarkFrame[] = opts.withoutCrops ? rec.frames.map((f) => ({ ...f, hands: f.hands.filter((h) => h.source !== 'refind' && h.source !== 'seed') })) : rec.frames;
+  // (Older recordings also hold hands found in zoomed-in crops: Taut no longer looks there.)
+  const frames: LandmarkFrame[] = rec.frames.map((f) => ({ ...f, hands: f.hands.filter((h) => !h.source) }));
   let size = { width: rec.source.width, height: rec.source.height };
   const pipeline = new PlayPipeline(() => size);
-  const acc = new Map<string, { frames: number; seen: number; kept: number; crops: number; held: number; pinchFrames: number; jit: number[] }>();
+  const acc = new Map<string, { frames: number; seen: number; kept: number; held: number; pinchFrames: number; jit: number[] }>();
   let idChanges = 0;
   const lastIdByRun = new Map<string, number>();
   let prev: { t: number; tips: { x: number; y: number }[]; hs: number } | null = null;
@@ -78,11 +72,10 @@ export function evaluateAngles(rec: LandmarkRecording, opts: { withoutCrops?: bo
       continue;
     }
     const key = `${label.angle}|${label.finger ? 'pinch' : 'open'}`;
-    const a = acc.get(key) ?? { frames: 0, seen: 0, kept: 0, crops: 0, held: 0, pinchFrames: 0, jit: [] };
+    const a = acc.get(key) ?? { frames: 0, seen: 0, kept: 0, held: 0, pinchFrames: 0, jit: [] };
     acc.set(key, a);
     a.frames++;
     if (f.hands.length) a.seen++;
-    if (f.hands.some((h) => h.source === 'refind' || h.source === 'seed')) a.crops++;
     const shown = pipeline.persistence.view(f.t);
     if (shown.length) a.kept++;
     if (label.finger) {
@@ -90,9 +83,9 @@ export function evaluateAngles(rec: LandmarkRecording, opts: { withoutCrops?: bo
       if (out.hands.some((h) => h.pinch.finger === 'index')) a.held++;
     }
     // Jitter: the largest raw hand, fingertips frame to frame.
-    const raw = [...f.hands].sort((x, y) => imageSize(y, aspect) - imageSize(x, aspect))[0];
+    const raw = [...f.hands].sort((x, y) => handSize(y, aspect) - handSize(x, aspect))[0];
     if (raw) {
-      const hs = imageSize(raw, aspect);
+      const hs = handSize(raw, aspect);
       const tips = TIPS.map((i) => ({ x: raw.landmarks[i]!.x * aspect, y: raw.landmarks[i]!.y }));
       if (prev && f.t - prev.t < 200 && hs > 0) {
         const d = tips.map((p, i) => Math.hypot(p.x - prev!.tips[i]!.x, p.y - prev!.tips[i]!.y) / hs);
@@ -115,7 +108,6 @@ export function evaluateAngles(rec: LandmarkRecording, opts: { withoutCrops?: bo
         frames: a.frames,
         seen: a.seen / a.frames,
         kept: a.kept / a.frames,
-        fromCrops: a.crops / a.frames,
         pinchHeld: pinch ? a.held / Math.max(1, a.pinchFrames) : null,
         jitter: med,
       });
@@ -127,10 +119,10 @@ export function evaluateAngles(rec: LandmarkRecording, opts: { withoutCrops?: bo
 
 export function anglesReport(title: string, r: AnglesResult): string {
   const pc = (x: number | null) => (x === null ? '   –' : `${Math.round(100 * x)}%`.padStart(4));
-  const lines = [`--- ${title}`, `  angle              hand   seen  kept  crops  pinch held  jitter (hand sizes)`];
+  const lines = [`--- ${title}`, `  angle              hand   seen  kept  pinch held  jitter (hand sizes)`];
   for (const row of r.rows) {
     lines.push(
-      `  ${row.angle.padEnd(18)} ${row.pinch ? 'pinch' : 'open '}  ${pc(row.seen)}  ${pc(row.kept)}  ${pc(row.fromCrops)}   ${row.pinch ? pc(row.pinchHeld) : '   –'}        ${row.jitter === null ? '–' : row.jitter.toFixed(3)}   (${row.frames} frames)`,
+      `  ${row.angle.padEnd(18)} ${row.pinch ? 'pinch' : 'open '}  ${pc(row.seen)}  ${pc(row.kept)}   ${row.pinch ? pc(row.pinchHeld) : '   –'}        ${row.jitter === null ? '–' : row.jitter.toFixed(3)}   (${row.frames} frames)`,
     );
   }
   lines.push(`  id changes while turning: ${r.idChanges}; pinch held through the turn: ${pc(r.pinchHeld)}`);

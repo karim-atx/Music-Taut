@@ -25,7 +25,7 @@ import type { LandmarkRecording } from '../../src/dev/recordingFormat';
 import type { Finger } from '../../src/model/instruments';
 import { HandPersistence, type HandStatus, type TrackedHand } from '../../src/tracking/coasting';
 import { HandPoseTracker } from '../../src/gestures/handPose';
-import { gap } from '../../src/gestures/pinchScore';
+import { gap } from '../../src/gestures/fingerGeometry';
 import type { FrameLabel, HandFrame, LandmarkFrame } from '../../src/tracking/types';
 import { TRACKING } from '../../src/tracking/config';
 
@@ -76,10 +76,6 @@ export function stepBounds(rec: LandmarkRecording): Map<number, { startMs: numbe
 }
 
 const tracked = new WeakMap<readonly LandmarkFrame[], Map<string, TrackedHand[][]>>();
-/** Drops the cached tracking results of these frames (long ablation runs). */
-export function forgetTracked(frames: readonly LandmarkFrame[]): void {
-  tracked.delete(frames);
-}
 /**
  * The recording's frames through the app's tracking (HandPersistence). The
  * same frames and tracking settings always give the same hands, so they are

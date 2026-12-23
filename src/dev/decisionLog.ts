@@ -126,7 +126,7 @@ export function decisionOf(p: PlayPipeline, out: EngineOutput, tracked: readonly
   };
 }
 
-export function stringDecisions(events: EngineOutput['strings']): StringDecision[] {
+function stringDecisions(events: EngineOutput['strings']): StringDecision[] {
   return events.map((e): StringDecision => {
     switch (e.type) {
       case 'created':

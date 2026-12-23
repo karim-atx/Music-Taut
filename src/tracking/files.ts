@@ -3,7 +3,8 @@
  *
  * In a build each address ends in a short hash of the file (`?v=…`, vite.config.ts), so a browser or the offline copy
  * (src/offline) can keep it for good: a new MediaPipe or model always has a new address, and an old file can never be
- * mixed with newer code. The build also has the models gzipped, a quarter smaller: hosts do not compress `.task` files.
+ * mixed with newer code. A build has the models gzipped, a quarter smaller (hosts do not compress `.task` files), and
+ * only so: every browser that can run hand tracking can unpack them (support.ts).
  */
 import type { WasmFileset } from '@mediapipe/tasks-vision';
 
@@ -14,10 +15,18 @@ const hashes: Record<string, string> = typeof __TAUT_FILES__ === 'undefined' ? {
 
 const address = (path: string, hash = hashes[path]) => `${import.meta.env.BASE_URL}${path}${hash ? `?v=${hash}` : ''}`;
 
-/** MediaPipe's wasm. `useModule`: the build for module workers (loaded with import()). Always with SIMD (support.ts checks for it). */
-export function wasmFiles(useModule: boolean): WasmFileset {
-  const name = `wasm/vision_wasm_${useModule ? 'module_' : ''}internal`;
-  return { wasmLoaderPath: address(`${name}.js`), wasmBinaryPath: address(`${name}.wasm`) };
+/**
+ * MediaPipe's wasm: its ES module build, with SIMD (support.ts checks for it), in the workers and on the page alike.
+ *
+ * MediaPipe takes its wasm glue from the global `ModuleFactory` and clears it after each use. It is set here from the
+ * module itself (so no loader address is passed on): on the page MediaPipe would load the glue with a plain <script>,
+ * which needs a second copy of the 15 MB wasm, and a second import() of a module does not run it again.
+ */
+export async function wasmFiles(): Promise<WasmFileset> {
+  const name = 'wasm/vision_wasm_module_internal';
+  const glue = (await import(/* @vite-ignore */ address(`${name}.js`))) as { default: unknown };
+  (globalThis as unknown as { ModuleFactory: unknown }).ModuleFactory = glue.default;
+  return { wasmLoaderPath: '', wasmBinaryPath: address(`${name}.wasm`) };
 }
 
 async function load(url: string): Promise<Uint8Array> {
@@ -46,8 +55,8 @@ export function whenLoaded(model: Promise<Uint8Array>): ReadableStreamDefaultRea
 export async function modelBytes(name: 'hand_landmarker' | 'pose_landmarker_lite'): Promise<Uint8Array> {
   const path = `models/${name}.task`;
   const hash = hashes[path];
-  // (Firefox before 113 cannot unpack.)
-  if (!hash || typeof DecompressionStream === 'undefined') return load(address(path));
+  // In dev: the model as it is in public/.
+  if (!hash) return load(address(path));
   const bytes = await load(address(`${path}.gz`, hash));
   // A host may have unpacked it on the way.
   if (!isGzip(bytes)) return bytes;

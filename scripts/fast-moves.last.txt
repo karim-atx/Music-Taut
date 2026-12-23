@@ -1,8 +1,0 @@
-config | hands lost in fast steps (steps with a loss / fast steps), per device | wrong finger, Pinch test 2 laptop · phone
-new (default) | laptop 12 lost (3/8 steps) · phone 8 lost (2/8 steps) | 0.0% · 6.7%
-new + motion-aware coasting | laptop 4 lost (1/8 steps) · phone 6 lost (2/8 steps) | 0.0% · 6.7%
-new + longer coasting | laptop 6 lost (2/8 steps) · phone 6 lost (2/8 steps) | 0.0% · 6.7%
-new + both | laptop 4 lost (1/8 steps) · phone 6 lost (2/8 steps) | 0.0% · 6.7%
-baseline | laptop 12 lost (3/8 steps) · phone 10 lost (2/8 steps) | 0.5% · 6.8%
-tuned | laptop 7 lost (2/8 steps) · phone 5 lost (2/8 steps) | 0.2% · 8.5%
-current (Round 1.5) | laptop 0 lost (0/8 steps) · phone 5 lost (1/8 steps) | 0.0% · 8.5%

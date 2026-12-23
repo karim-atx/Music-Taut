@@ -9,10 +9,8 @@
 import workletUrl from './string.worklet.ts?worker&url';
 import type { BowMessage, FromWorklet, NoteMessage, ToWorklet, WorkletOptions } from './protocol';
 
-export { workletUrl };
-
 /** Safari 16.4+: play with the silent switch on. Must run before the AudioContext starts. */
-export function setPlaybackAudioSession(): boolean {
+function setPlaybackAudioSession(): boolean {
   const nav = navigator as Navigator & { audioSession?: { type: string } };
   if (!nav.audioSession) return false;
   try {
@@ -79,10 +77,6 @@ export class AudioEngine {
    */
   resume(): void {
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
-  }
-
-  get running(): boolean {
-    return this.ctx.state === 'running' && this.node !== null;
   }
 
   private tapNode: MediaStreamAudioDestinationNode | null = null;

@@ -5,6 +5,7 @@
  *
  * - WebAssembly with SIMD: Taut bundles only MediaPipe's SIMD build. Safari
  *   before 16.4 has no wasm SIMD (Chrome 91+, Firefox 89+ and Safari 16.4+ do).
+ * - DecompressionStream, to unpack the models (Safari 16.4+, Chrome 80+, Firefox 113+).
  * - A camera API (navigator.mediaDevices.getUserMedia), which browsers give
  *   only on secure pages (https or localhost).
  * - WebGL: MediaPipe reads every camera image through WebGL, even when it
@@ -52,18 +53,18 @@ export function hasWebGL(): boolean | undefined {
 }
 
 /** Can hand tracking run here at all (no camera needed)? Checked as the page loads, before the model. */
-export function checkTracking(env: { wasm?: typeof WebAssembly | undefined; webgl?: boolean | undefined } = {}): Support {
+export function checkTracking(env: { wasm?: typeof WebAssembly | undefined; webgl?: boolean | undefined; unpack?: boolean } = {}): Support {
   const wasm = 'wasm' in env ? env.wasm : globalThis.WebAssembly;
   const webgl = 'webgl' in env ? env.webgl : hasWebGL();
   if (!wasm) return { ok: false, message: 'This browser cannot run hand tracking (no WebAssembly). Please use a recent Chrome, Edge, Firefox or Safari.' };
-  if (!wasmSimd(wasm)) {
+  if (!wasmSimd(wasm) || !(env.unpack ?? typeof DecompressionStream === 'function')) {
     return { ok: false, message: 'This browser is too old for hand tracking. Please update it (Safari 16.4 or later, or a recent Chrome, Edge or Firefox).' };
   }
   if (webgl === false) return { ok: false, message: NO_WEBGL_MESSAGE };
   return { ok: true };
 }
 
-export function checkSupport(env: { wasm?: typeof WebAssembly | undefined; webgl?: boolean | undefined; secure?: boolean; camera?: boolean } = {}): Support {
+export function checkSupport(env: { wasm?: typeof WebAssembly | undefined; webgl?: boolean | undefined; unpack?: boolean; secure?: boolean; camera?: boolean } = {}): Support {
   const secure = env.secure ?? globalThis.isSecureContext !== false;
   const camera = env.camera ?? (typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia);
   const tracking = checkTracking(env);

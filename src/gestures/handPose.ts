@@ -11,19 +11,12 @@
  * the image is mirrored, so the result does not depend on mirroring. The
  * label is smoothed per tracked hand, so one wrong frame cannot flip it.
  *
- * Round 3 (QA-1 F4: in some sessions MediaPipe gave a wrong left/right label
- * on 24–32% of frames, and a skeleton showing the other face on 17–20%):
+ * MediaPipe gives a wrong left/right label on up to a third of the frames in some sessions, so:
  * - Label lock (`GESTURES.pinch.orientation`): once a hand has had `lockFrames`
  *   confident labels (score ≥ `lockScore`) in a row, its left/right is locked;
  *   it changes only after `unlockMs` of confident contrary labels (labels
  *   under `voteScore` neither count against the lock nor reset that timer).
- *   Before a lock, the running vote decides, as before.
- * - No palm↔back jump: a change straight from palm to back (or back to palm)
- *   without the hand reading side-on within `jumpSideMs` is reported as
- *   side-on, unsure (`flipPending`), until the new face has lasted
- *   `jumpHoldMs`; then it is believed. A real turn passes through side-on; a
- *   flipped skeleton does not. (Round 3 first held the old face; QA round 2
- *   found that wrong on real fast turns, so neither face is trusted now.)
+ *   Before a lock, the running vote decides.
  * - Two hands of one player with the same label: see PinchTracker.
  *
  * Hand size: rigid bones only, so it does not change when the hand turns.
@@ -49,7 +42,7 @@ const d3 = (a: Point3, b: Point3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 export const d2 = (a: Point3, b: Point3, aspect: number) => Math.hypot((a.x - b.x) * aspect, a.y - b.y);
 
 /** Unit palm normal from the world landmarks (wrist, index knuckle, pinky knuckle). */
-export function palmNormal(hand: HandFrame): V3 {
+function palmNormal(hand: HandFrame): V3 {
   const w = hand.worldLandmarks;
   const n = cross(sub(w[LM.INDEX_MCP]!, w[LM.WRIST]!), sub(w[LM.PINKY_MCP]!, w[LM.WRIST]!));
   const l = norm(n) || 1;
@@ -57,7 +50,7 @@ export function palmNormal(hand: HandFrame): V3 {
 }
 
 /** Sign of the palm triangle's turn in the image: flips between palm and back for the same hand. */
-export function imageTurn(hand: HandFrame, aspect: number): number {
+function imageTurn(hand: HandFrame, aspect: number): number {
   const l = hand.landmarks;
   const ax = (l[LM.INDEX_MCP]!.x - l[LM.WRIST]!.x) * aspect;
   const ay = l[LM.INDEX_MCP]!.y - l[LM.WRIST]!.y;
@@ -149,8 +142,6 @@ export interface HandPoseState {
   scale: number;
   /** +1 for a hand MediaPipe calls "Left", −1 for "Right" (a running vote, so one wrong label does not flip it). */
   labelSign: 1 | -1;
-  /** A palm↔back change without passing side-on is waiting to be confirmed: the old face is reported, and no pinch starts. */
-  flipPending: boolean;
 }
 
 /** Orientation and size of one tracked hand, smoothed over its frames. */
@@ -160,59 +151,39 @@ export class HandPoseTracker {
   /** Running vote of the left/right label: > 0 means "Left". */
   private labelVote = 0;
   private kind: Facing | null = null;
-  private last: HandPoseState = { facing: 0, orientation: 'side', size: NaN, scale: NaN, labelSign: 1, flipPending: false };
+  private last: HandPoseState = { facing: 0, orientation: 'side', size: NaN, scale: NaN, labelSign: 1 };
   /** Locked left/right (+1 Left, −1 Right), the run of confident labels towards a lock, and since when the label has disagreed. */
   private locked: 1 | -1 | null = null;
   private run = { sign: 0, n: 0 };
   private contrarySince: number | null = null;
-  /** When the hand last read side-on, and a palm↔back change waiting to be confirmed (its face, since when). */
-  private sideAt = -Infinity;
-  private jump: { to: Facing; since: number } | null = null;
 
   constructor(private readonly cfg = GESTURES.pinch) {
     this.size = new RunningMedian(cfg.sizeWindow);
     this.scale = new RunningMedian(cfg.sizeWindow);
   }
 
-  /** `t`: frame time in ms (for the label lock and the jump guard); without it, both are off. */
+  /** `t`: frame time in ms, for the label lock; without it, the running vote decides. */
   update(hand: HandFrame, aspect: number, t?: number): HandPoseState {
-    const o = this.cfg.orientation;
     const sign: 1 | -1 = hand.handedness.label === 'Left' ? 1 : -1;
     const score = hand.handedness.score;
     const vote = sign * Math.max(0.05, score);
     this.labelVote = Math.max(-5, Math.min(5, this.labelVote * 0.9 + vote));
     let labelSign: 1 | -1 = this.labelVote >= 0 ? 1 : -1;
-    if (o.enabled && o.lock && t !== undefined) labelSign = this.lockLabel(sign, score, t, labelSign);
-    let facing = facingValue(hand, aspect, labelSign);
-    let kind = classifyFacing(facing, this.kind, this.cfg);
-    let flipPending = false;
-    if (o.enabled && o.jumpGuard && t !== undefined) {
-      if (kind === 'side') this.sideAt = t;
-      const jump = (kind === 'palm' && this.kind === 'back') || (kind === 'back' && this.kind === 'palm');
-      if (jump && t - this.sideAt > o.jumpSideMs) {
-        if (!this.jump || this.jump.to !== kind) this.jump = { to: kind, since: t };
-        if (t - this.jump.since < o.jumpHoldMs) {
-          // Unsure until the new face has lasted: keep the old face inside (so the jump stays a jump) and report
-          // side-on with no facing, so the pinch weights blend instead of trusting either face (QA round 2, F8).
-          kind = this.kind!;
-          flipPending = true;
-        } else this.jump = null;
-      } else if (!jump) this.jump = null;
-    }
-    this.kind = kind;
+    if (t !== undefined) labelSign = this.lockLabel(sign, score, t, labelSign);
+    const facing = facingValue(hand, aspect, labelSign);
+    this.kind = classifyFacing(facing, this.kind, this.cfg);
     this.last = {
-      facing: flipPending ? 0 : facing,
-      orientation: flipPending ? 'side' : kind,
+      facing,
+      orientation: this.kind,
       size: this.size.push(worldHandSize(hand)),
       scale: this.scale.push(imageScale(hand, aspect)),
       labelSign,
-      flipPending,
     };
     return this.last;
   }
 
   /**
-   * Forgets the left/right lock and vote (QA round 2, F10): after the hand was lost and found again, the track
+   * Forgets the left/right lock and vote after the hand was lost and found again, the track
    * may have taken the other hand's detection (hands crossing), whose label the lock would hold wrongly for 1 s.
    */
   unlock(): void {

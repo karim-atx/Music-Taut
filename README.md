@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="public/illustrations/readme-banner.webp" width="100%" alt="Two illustrated people stretch a glowing golden string between their hands, surrounded by colourful Memphis shapes and music notes" />
+  <img src="docs/images/readme-banner.webp" width="100%" alt="Two illustrated people stretch a glowing golden string between their hands, surrounded by colourful Memphis shapes and music notes" />
 </p>
 
 <p align="center">
-  <img src="public/logo.svg" width="112" height="112" alt="Taut logo: two illustrated hands pinch the note heads of a beamed music note, pulling its glowing beam taut" />
+  <img src="docs/images/logo.svg" width="112" height="112" alt="Taut logo: two illustrated hands pinch the note heads of a beamed music note, pulling its glowing beam taut" />
 </p>
 
 <h1 align="center">Taut</h1>

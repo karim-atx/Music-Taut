@@ -11,9 +11,8 @@
  * Only "still" moments count (wrist slower than 1 palm length per second and
  * fingertip slower than 0.5), so real movement is not mistaken for jitter.
  */
-import { HandPersistence } from '../tracking/coasting';
-import { palmLengthPx } from '../tracking/frameCheck';
-import { LM, type HandFrame, type LandmarkFrame } from '../tracking/types';
+import { HandPersistence } from '../../src/tracking/coasting';
+import { LM, type HandFrame, type LandmarkFrame } from '../../src/tracking/types';
 
 export const PALM_MM = 90;
 
@@ -24,16 +23,16 @@ export interface JitterResult {
   samples: number;
 }
 
-/**
- * `smooth` / `reject`: run the hands through the app's pipeline first
- * (filter and bad-frame rejection) to measure what is shown.
- */
-export function fingertipJitter(
-  frames: readonly LandmarkFrame[],
-  size: { width: number; height: number },
-  opts: { smooth: boolean; reject: boolean },
-): JitterResult {
-  const hp = new HandPersistence({ smooth: opts.smooth, reject: opts.reject, coastMs: 1000, imageSize: () => size });
+/** Palm length (wrist to middle-finger knuckle) in image pixels. */
+export function palmLengthPx(hand: HandFrame, width: number, height: number): number {
+  const w = hand.landmarks[LM.WRIST]!;
+  const m = hand.landmarks[LM.MIDDLE_MCP]!;
+  return Math.hypot((w.x - m.x) * width, (w.y - m.y) * height);
+}
+
+/** `smooth`: run the hands through the app's display filter first, to measure what is shown. */
+export function fingertipJitter(frames: readonly LandmarkFrame[], size: { width: number; height: number }, smooth: boolean): JitterResult {
+  const hp = new HandPersistence({ smooth, coastMs: 1000, imageSize: () => size });
   // Per hand id: list of { t, hand } for frames where it was tracked.
   const series = new Map<number, { t: number; hand: HandFrame }[]>();
   for (const f of frames) {

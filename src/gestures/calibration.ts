@@ -17,7 +17,6 @@
  * pinches already score far above `on`, so it only lowered the levels.)
  */
 import { FINGERS, type Finger } from '../model/instruments';
-import { GESTURES } from './config';
 
 export interface PinchCalibration {
   version: 1;
@@ -123,7 +122,6 @@ export function applyCalibration(
   base: { on: number; off: number },
   f: Finger,
   c: PinchCalibration | null,
-  _cfg = GESTURES.pinch,
   lim = CALIBRATION,
 ): { on: number; off: number } {
   if (!c) return base;

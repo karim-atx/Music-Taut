@@ -6,7 +6,7 @@
  * Dev tools show in `npm run dev`, or on any build with `?dev` (or `?dev=1`)
  * in the URL. The D key shows or hides the debug readout on any build.
  */
-import './styles/fonts';
+import './styles/fonts.css';
 import './styles/app.css';
 import { CameraError, checkFrameRate, onEachVideoFrame, prefersLowFrameRate, screenIsPortrait, startCamera, type CameraSession } from './camera';
 import { applyBlurSettings, measureLuma } from './camera/blur';
@@ -29,12 +29,11 @@ import { DistanceHint } from './tracking/distanceHint';
 import { FAR_HINT, FarHint } from './tracking/farHint';
 import { checkSupport, checkTracking } from './tracking/support';
 import { SlowHint } from './tracking/slowHint';
-import { handSize, type ZoomRect } from './tracking/zoom';
+import { handSize } from './tracking/handBox';
 import { CameraFpsHint } from './tracking/cameraFpsHint';
 import { IdleWatch } from './tracking/idle';
 import { TRACKING } from './tracking/config';
-import { canvasToSpace, screenSegment as segmentOnScreen, spaceToCanvas, toSpace, type Pt, type ScreenInfo } from './tracking/space';
-import { RenderPredictor } from './tracking/renderPredict';
+import { canvasToSpace, screenSegment as segmentOnScreen, spaceToCanvas, type Pt, type ScreenInfo } from './tracking/space';
 import type { PoseFrame } from './tracking/workerProtocol';
 import { FrameStats, formatDebug } from './dev/debugOverlay';
 import { LandmarkRecorder, downloadRecording } from './dev/recorder';
@@ -98,24 +97,14 @@ import {
 import { viewTransform, visibleShare, type HandFrame, type SourceInfo, type ViewTransform } from './tracking';
 import { LM } from './tracking/types';
 import type { Tracker } from './tracking/handLandmarker';
-import { DEFAULT_PROFILE, applyProfile, profileFromParams } from './tracking/profiles';
 import { TIERS, TIER_CONFIG, TierController, initialTier, tierFromParams, type DeviceInfo, type Tier, type TierChange } from './tracking/tiers';
 import { describeDevice, readDeviceInfo, watchPressure } from './tracking/deviceInfo';
 
 const devMode = import.meta.env.DEV || new URLSearchParams(location.search).has('dev');
-/**
- * Tracking configuration (tracking/profiles.ts): `?config=baseline|current|tuned`
- * (default tuned) and `?mech=+name,-name` to switch single mechanisms, for
- * comparing them live. Applied before anything else reads the settings.
- */
-const trackingProfile = profileFromParams(new URLSearchParams(location.search));
-applyProfile(trackingProfile.profile);
-/** The profile's own pose timing: a capability tier may only make pose rarer than this. */
-const profilePose = { searchMs: TRACKING.poseSearchMs, censusMs: TRACKING.poseCensusMs };
 /** `?tier=` fixes the capability tier (testing). */
 const fixedTier = tierFromParams(new URLSearchParams(location.search));
 /**
- * `?detectfps=N` (dev, QA round 2 finding 3): at most N hand detections a second, to test live whether a cap keeps
+ * `?detectfps=N` (dev): at most N hand detections a second, to test live whether a cap keeps
  * a phone cooler (detection is its main GPU load; no tier changes it). Off unless set.
  */
 const detectCap = Math.max(0, Number(new URLSearchParams(location.search).get('detectfps')) || 0);
@@ -213,8 +202,7 @@ const guidedPlayButton = $<HTMLButtonElement>('guided-play-button');
 const qualityButton = $<HTMLButtonElement>('quality-button');
 const anglesButton = $<HTMLButtonElement>('angles-button');
 const decisionLogToggle = $<HTMLInputElement>('decision-log-toggle');
-/** Debug view (?dev=1): colour each drawn hand by where it came from; or draw MediaPipe's raw output only. */
-const sourceColourToggle = $<HTMLInputElement>('source-colour-toggle');
+/** Debug view (?dev=1): draw MediaPipe's raw output only. */
 const rawOnlyToggle = $<HTMLInputElement>('raw-only-toggle');
 const choiceSelect = $<HTMLSelectElement>('choice-select');
 const intendedSelect = $<HTMLSelectElement>('intended-select');
@@ -254,8 +242,6 @@ const state = {
   /** The last play engine output (hands, colours, tags). */
   play: null as EngineOutput | null,
   poseMs: null as number | null,
-  /** The zoomed-in crop for far-away hands on the last frame, or null. */
-  zoom: null as ZoomRect | null,
   /** Timings for "time to first hand", ms from the Start tap. */
   timing: { pageToTrackerReady: null as number | null, startToLive: null as number | null, startToFirstResult: null as number | null, startToFirstHand: null as number | null },
   startedAt: 0,
@@ -296,10 +282,9 @@ let lastDrawAt = -Infinity;
 function applyTier(tier: Tier): void {
   const s = TIERS[tier];
   audio?.setLight(tier === 'low');
-  TRACKING.poseSearchMs = Math.max(profilePose.searchMs, s.poseSearchMs);
-  TRACKING.poseCensusMs = Math.max(profilePose.censusMs, s.poseCensusMs);
-  // The display filter follows the tier only for the default profile (the others are kept as they are, to compare).
-  if (trackingProfile.name === 'new' && !trackingProfile.changed.length && !filterTouched) {
+  TRACKING.poseSearchMs = s.poseSearchMs;
+  TRACKING.poseCensusMs = s.poseCensusMs;
+  if (!filterTouched) {
     TRACKING.oneEuro.image = { ...s.oneEuro };
     syncFilterSliders();
   }
@@ -378,47 +363,12 @@ keepOffline(trackerReady);
 
 // ---------- each detection result ----------
 
-/**
- * Drawing between detections (Round 1.5): tracked hands are drawn where they
- * are predicted to be at screen time, at most 100 ms past their newest
- * detection, gliding to each new one (tracking/renderPredict.ts). Coasting
- * hands are already predicted by persistence. Only drawing uses this:
- * gestures and plucks use the detections. `?predict=0` turns it off (A/B).
- */
-const predictor = new RenderPredictor();
-const predictDrawing = trackingProfile.profile.predict && new URLSearchParams(location.search).get('predict') !== '0';
-
-function drawnHands(t: number): ShownHand[] {
-  const shown = persistence.view(t);
-  if (!predictDrawing) return shown;
-  return shown.map((h) => (h.status === 'tracked' ? { ...h, hand: predictor.draw(h.id, h.hand, t) } : h));
-}
-
-/** A live string's held ends follow their hands' predicted pinch points, as the hands are drawn. */
-function liveStringAsDrawn(s: TautString, shown: readonly ShownHand[]): TautString {
-  if (!predictDrawing) return s;
-  const size = state.source ?? { width: 1280, height: 720 };
-  const moved = (handId: number | null, end: Pt): Pt => {
-    if (handId === null) return end;
-    const drawn = shown.find((h) => h.id === handId);
-    const real = pipeline.tracked.find((h) => h.id === handId);
-    const finger = state.play?.hands.find((h) => h.id === handId)?.pinch.finger;
-    if (!drawn || !real || !finger || drawn.status !== 'tracked') return end;
-    const a = toSpace(pinchPoint(drawn.hand, finger), size);
-    const b = toSpace(pinchPoint(real.hand, finger), size);
-    return { x: end.x + a.x - b.x, y: end.y + a.y - b.y };
-  };
-  return { ...s, a: moved(s.aHand, s.a), b: moved(s.bHand, s.b) };
-}
-
 /** Feeds one detection result (live or replayed) through tracking and the play engine (`nowMs`: performance time). */
 function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = null): EngineOutput {
   state.hands = hands;
   const source = state.source ?? { width: 1280, height: 720, mirrored: true };
   const out = pipeline.frame({ t: pt(nowMs), hands, poses, size: { width: source.width, height: source.height }, mirrored: source.mirrored, screen: screenInfo() });
   const tracked = pipeline.tracked;
-  for (const h of tracked) if (h.status === 'tracked') predictor.observe(h.id, h.hand, pt(nowMs));
-  predictor.keep(tracked.map((h) => h.id));
   const src = state.source ?? { width: 1280, height: 720 };
   distanceHintEl.hidden = !distanceHint.update(hands, nowMs, persistence.justLost, src.width / src.height);
   // "Come a bit closer" (never together with "Move your hand back a little").
@@ -594,14 +544,12 @@ function resetHands(keepStrings = false): void {
   dragHintEl.hidden = true;
   if (keepStrings) pipeline.resetHands(pt(performance.now()));
   else pipeline.reset();
-  predictor.reset();
   lastCreated = null;
   updateWrongButton();
   distanceHint.reset();
   distanceHintEl.hidden = true;
   farHint.reset();
   farHintEl.hidden = true;
-  state.zoom = null;
   lastMultiBody = -Infinity;
   cameraFpsHint.reset();
   cameraFpsHintEl.hidden = true;
@@ -743,8 +691,7 @@ function draw(now: number): void {
   if (state.mode === 'live') placeLookingBelowHints(now);
 
   // Strings.
-  // Hands as drawn now: tracked hands predicted between detections (renderPredict.ts).
-  const shown = drawnHands(pt(now));
+  const shown = persistence.view(pt(now));
   const drawable: DrawableString[] = [];
   /** What each entry of `drawable` is, with its ends in camera space (the video places them itself). */
   const drawnStrings: Pick<TautString, 'instrument' | 'a' | 'b'>[] = [];
@@ -755,8 +702,7 @@ function draw(now: number): void {
   motion.mirrored = size.mirrored;
   motion.scale = (view.drawHeight / dpr) * (Math.min(size.width, size.height) / size.height);
   motion.frame(now, audio?.droning);
-  for (const s0 of engine.board.strings) {
-    const s = s0.state === 'live' ? liveStringAsDrawn(s0, shown) : s0;
+  for (const s of engine.board.strings) {
     const seg = screenSegment(s, view);
     if (!seg) continue;
     const fade = s.state === 'removing' ? Math.max(0, 1 - (pt(now) - (s.removedAt ?? pt(now))) / 450) : 1;
@@ -786,12 +732,11 @@ function draw(now: number): void {
   state.coasting = shown.filter((h) => h.status === 'coasting').length;
   const playHands = new Map((state.play?.hands ?? []).map((h) => [h.id, h]));
   const othersVisible = engine.persons.filter((p) => p.handIds.length > 0).length > 1;
-  const bySource = devMode && sourceColourToggle.checked;
   const rawOnly = devMode && rawOnlyToggle.checked;
   const overlay: OverlayHand[] = shown.map((h) => {
     const ph = playHands.get(h.id);
     const mix = engine.colourAt(h.id, pt(now));
-    const item: OverlayHand = {
+    return {
       hand: h.hand,
       opacity: h.opacity,
       colour: mixToCss(mix, theme),
@@ -800,19 +745,12 @@ function draw(now: number): void {
       pinch: ph?.pinch.finger ? `${ph.pinch.finger.toUpperCase()} PINCH` : null,
       pinchTips: pinchTips(ph?.pinch.finger ?? null),
     };
-    if (bySource) {
-      const ahead = h.status === 'tracked' && predictDrawing ? (predictor.aheadMs(h.id, pt(now)) ?? 0) : 0;
-      const src: HandOrigin = h.status === 'coasting' ? 'coasting' : ahead >= PREDICTED_MS ? 'predicted' : (h.raw.source ?? 'full');
-      item.colour = item.palmColour = sourceColour(src);
-      item.note = `${src}${src === 'predicted' ? ` +${Math.round(ahead)} ms` : ''} · age ${h.age}`;
-    }
-    return item;
   });
-  // Raw only: what MediaPipe returned for the newest frame, as it came (no smoothing, coasting or prediction).
+  // Raw only: what MediaPipe returned for the newest frame, as it came (no smoothing or coasting).
   const raw: OverlayHand[] = rawOnly
-    ? state.hands.map((h) => ({ hand: h, opacity: 1, colour: sourceColour(h.source ?? 'full'), palmColour: sourceColour(h.source ?? 'full'), note: `raw ${h.source ?? 'full'}` }))
+    ? state.hands.map((h) => ({ hand: h, opacity: 1, colour: theme.instrument.harp, palmColour: theme.instrument.harp, note: 'raw' }))
     : [];
-  const boxes = rawOnly ? (drawHandOverlay(ctx, raw, view, theme, dpr), []) : drawHandOverlay(ctx, overlay, view, theme, dpr, choice.handLines || bySource);
+  const boxes = rawOnly ? (drawHandOverlay(ctx, raw, view, theme, dpr), []) : drawHandOverlay(ctx, overlay, view, theme, dpr, choice.handLines);
 
   // Tags: instrument names near pinching hands, "Main player" when others are visible.
   shown.forEach((h, i) => {
@@ -913,27 +851,6 @@ const pulses = new Map<number, PinchPulse & { t0: number }>();
 
 type ShownHand = ReturnType<typeof persistence.view>[number];
 
-/** Where a drawn hand came from, for the debug view. */
-type HandOrigin = 'full' | 'refind' | 'seed' | 'zoom' | 'coasting' | 'predicted';
-/** A tracked hand drawn at least this far (ms) past its newest detection counts as "predicted" in the debug view. */
-const PREDICTED_MS = 50;
-/** Debug colours (brand instrument colours, reused): full frame cyan, re-find pink, pose seed orange, zoom violet, coasting grey, predicted yellow. */
-function sourceColour(src: HandOrigin): string {
-  switch (src) {
-    case 'full':
-      return theme.instrument.harp;
-    case 'refind':
-      return theme.instrument.violin;
-    case 'seed':
-      return theme.instrument.sitar;
-    case 'zoom':
-      return theme.instrument.oud;
-    case 'coasting':
-      return theme.muted;
-    case 'predicted':
-      return theme.instrument.guitar;
-  }
-}
 type PlayHand = EngineOutput['hands'][number];
 /** The colour a pinch previews: the picker's instrument in picker mode (QA-2 F6), else the finger's own instrument. */
 const fingerColour = (f: Finger) => theme.instrument[engine.board.picker ?? instrumentForSingleFinger(f)];
@@ -1295,7 +1212,7 @@ function drawDevBars(shown: readonly ShownHand[], playHands: Map<number, PlayHan
       thresholds: p.thresholds,
       held: p.finger,
       pending: p.pending?.finger ?? null,
-      uncertain: p.uncertain || p.uncertainWhy ? { holding: p.uncertain, why: p.uncertainWhy ?? 'coasting' } : null,
+      cutOff: p.cutOff,
       colours: Object.fromEntries(FINGERS.map((f) => [f, fingerColour(f)])) as Record<Finger, string>,
     });
   });
@@ -1395,7 +1312,6 @@ function updateDebug(now: number): void {
     drawMs: stats.drawMs,
     hands: state.shown,
     coasting: state.coasting,
-    rejected: persistence.rejectedFrames,
     lostFast: persistence.lostFast,
   };
   if (s) info.source = `${s.width}×${s.height}${s.frameRate ? ` @${Math.round(s.frameRate)}` : ''}${s.mirrored ? ' mirrored' : ''}`;
@@ -1421,15 +1337,11 @@ function updateDebug(now: number): void {
     if (s.thread) info.thread = s.thread;
   }
   info.people = engine.persons.filter((p) => p.handIds.length > 0).length;
-  if (trackingProfile.name !== DEFAULT_PROFILE || trackingProfile.changed.length) info.config = [trackingProfile.name, ...trackingProfile.changed].join(' ');
   const orients = (state.play?.hands ?? []).map((h, i) => `${String.fromCharCode(65 + i)} ${h.pinch.orientation} ${h.pinch.facing >= 0 ? '+' : ''}${h.pinch.facing.toFixed(2)}`);
   if (orients.length && devMode) info.orient = orients.join(' ');
-  // Each hand's size as a share of the frame (how far it is), and whether the far-away zoom is on.
-  if (state.hands.length || state.zoom) {
-    const aspect = s ? s.width / s.height : 16 / 9;
-    const sizes = state.hands.map((h, i) => `${String.fromCharCode(65 + i)} ${Math.round(handSize(h, aspect) * 100)}%${h.source === 'zoom' ? ' zoom' : ''}`);
-    info.size = `${sizes.join(' ')}${state.zoom ? `${sizes.length ? ' · ' : ''}zoom ${Math.round(state.zoom.w * 100)}%` : ''}`;
-  }
+  // Each hand's size as a share of the frame (how far it is).
+  const aspect = s ? s.width / s.height : 16 / 9;
+  if (state.hands.length) info.size = state.hands.map((h, i) => `${String.fromCharCode(65 + i)} ${Math.round(handSize(h, aspect) * 100)}%`).join(' ');
   // Two lines: the live loop (Round 1.5), then the usual readout.
   // The capability tier goes on the loop line (hidden on small screens, where the readout must stay short).
   loopLine.textContent =
@@ -1993,12 +1905,11 @@ function enterLive(): void {
     const pose =
       tracker.canPose && engine.wantsPose(pt(now), state.hands.length, { fps: TRACKING.poseFps, searchMs: TRACKING.poseSearchMs, censusMs: TRACKING.poseCensusMs });
     tracker.detect(video, now, { pose }).then(
-      ({ hands, detectionMs, poses, poseMs, zoom, refind, workerMs }) => {
+      ({ hands, detectionMs, poses, poseMs }) => {
         if (state.mode !== 'live' || state.tracker !== tracker || state.camera !== from) return;
         const done = performance.now();
         if (state.timing.startToFirstResult === null) state.timing.startToFirstResult = done - state.startedAt;
         if (poseMs !== undefined) state.poseMs = poseMs;
-        state.zoom = zoom ?? null;
         if (hands.length) idle.active(now);
         const out = onHands(hands, now, poses ?? null);
         if (out.plucks.length) lastPluckAt = now;
@@ -2006,13 +1917,10 @@ function enterLive(): void {
         const handled = performance.now();
         stats.add(done, detectionMs);
         stats.addLag(done - sent);
-        const loopInfo: Omit<FrameLoop, 'skipped'> = { lagMs: done - now, mainMs: handled - done, captureMs: handled - (captured ?? now), fromCapture: captured !== undefined };
+        const loopInfo: Omit<FrameLoop, 'skipped'> = { lagMs: done - now, mainMs: handled - done, captureMs: handled - (captured ?? now), fromCapture: captured !== undefined, workerMs: detectionMs };
         state.undrawnCapture = captured ?? now;
-        if (workerMs !== undefined) loopInfo.workerMs = workerMs;
-        if (refind) loopInfo.refind = refind;
         recordFrame(hands, now, detectionMs, poses ?? null, out, loopStats.frame(done, loopInfo));
-        // Capability tier: the worker's time per frame (on the main thread, the detection time).
-        const ch = tiers.add(done, workerMs ?? detectionMs, hands.length);
+        const ch = tiers.add(done, detectionMs, hands.length);
         if (ch) onTierChange(ch);
         sizeForDistance(from, hands, now);
       },
@@ -2132,7 +2040,7 @@ const calibration = new CalibrationRunner(
     start: $<HTMLButtonElement>('cal-start'),
     cancel: $<HTMLButtonElement>('cal-cancel'),
   },
-  (f) => baseThresholds(f),
+  () => baseThresholds(),
   (result, cancelled) => {
     if (!hud.hidden) settings.button.focus({ preventScroll: true });
     if (result) {
@@ -2281,13 +2189,9 @@ if (devMode) {
         distanceHint: !distanceHintEl.hidden,
         cameraFpsHint: !cameraFpsHintEl.hidden,
         looking: !lookingEl.hidden,
-        rejected: persistence.rejectedFrames,
         loop: { ...loopStats.summary(performance.now()), ...loopStats.totals, watchingLongTasks: loopStats.watchingLongTasks },
-        predictDrawing,
-        trackingConfig: { name: trackingProfile.name, changed: trackingProfile.changed, features: { ...TRACKING.features }, confidence: { ...TRACKING.confidence } },
         camera: cameraInfo,
         lostFast: persistence.lostFast,
-        recoveredFast: persistence.recoveredFast,
         cameraSettings: state.camera?.settings() ?? null,
         farSize: farSize ? { size: farSize.size, note: farSize.note } : null,
         oneEuro: TRACKING.oneEuro,
@@ -2336,8 +2240,6 @@ if (devMode) {
         }),
         pinches: (state.play?.hands ?? []).map((h) => ({ id: h.id, finger: h.pinch.finger, best: h.pinch.best, scores: h.pinch.scores, orientation: h.pinch.orientation, facing: h.pinch.facing, serial: h.pinch.serial, pointing: h.pinch.pointing })),
         farHint: !farHintEl.hidden,
-        zoom: state.zoom,
-        handSources: state.hands.map((h) => h.source ?? 'full'),
         pinchTestRunning: pinchTest.isRunning,
         calibrating: calibration.isRunning,
         testRunning: pinchTest.isRunning ? pinchTest.current.id : null,

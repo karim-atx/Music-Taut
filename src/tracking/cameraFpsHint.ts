@@ -11,7 +11,7 @@ export interface CameraFpsHintOptions {
   hideAfterMs: number;
 }
 
-export const DEFAULT_CAMERA_FPS_HINT: CameraFpsHintOptions = { minFps: 15, showAfterMs: 3000, hideAfterMs: 2000 };
+const DEFAULT_CAMERA_FPS_HINT: CameraFpsHintOptions = { minFps: 15, showAfterMs: 3000, hideAfterMs: 2000 };
 
 export class CameraFpsHint {
   private readonly opts: CameraFpsHintOptions;

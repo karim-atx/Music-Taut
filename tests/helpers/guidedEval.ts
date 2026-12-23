@@ -31,7 +31,7 @@ import type { LandmarkRecording } from '../../src/dev/recordingFormat';
 import { GESTURES } from '../../src/gestures/config';
 import { HandPoseTracker } from '../../src/gestures/handPose';
 import { pinchInputHand, type PinchOptions } from '../../src/gestures/pinch';
-import { gap } from '../../src/gestures/pinchScore';
+import { gap } from '../../src/gestures/fingerGeometry';
 import { FINGERS, INSTRUMENTS, instrument, type Finger, type InstrumentId } from '../../src/model/instruments';
 import { stepBounds } from './pinchEval';
 
@@ -97,7 +97,7 @@ export function evaluateGuided(rec: LandmarkRecording, pinch: PinchOptions = {})
         if (tr && tr.status === 'tracked') {
           let pose = poses.get(h.id);
           if (!pose) poses.set(h.id, (pose = new HandPoseTracker()));
-          const hand = pinchInputHand(tr, cfg);
+          const hand = pinchInputHand(tr);
           const ps = pose.update(hand, aspectOf(size.width, size.height));
           if (ps.size > 0 && ps.scale > 0) gaps = Object.fromEntries(FINGERS.map((x) => [x, gap(hand, x, ps, aspectOf(size.width, size.height))])) as Record<Finger, number>;
         }
@@ -155,12 +155,11 @@ function diagnose(task: Task, all: HandTrace[], cfg: typeof GESTURES.pinch, pick
     return { cause: 'hand lost', why: `${hands.length} hand(s) tracked; tracked in ${tracked.map((n) => Math.round((100 * n) / frames)).join('% and ')}% of the card` };
   }
   const want = assignFingers(task.asked, hands, picker);
-  const on = () => (cfg.detector === 'model' ? cfg.model.on : cfg.on);
   const steps: string[] = [];
   let worst: Stage = 'string';
   for (const h of hands) {
     const f = want.get(h.id)!;
-    const stage = handStage(h, f, on());
+    const stage = handStage(h, f, cfg.model.on);
     steps.push(`${f}: ${stage.why}`);
     if (STAGES.indexOf(stage.stage) < STAGES.indexOf(worst)) worst = stage.stage;
   }

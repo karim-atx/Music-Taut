@@ -14,8 +14,6 @@ const BASE = '__BASE__';
 const STORE = `taut:${BASE}`;
 /** Files that never change under their address. */
 const FOREVER = __FOREVER__;
-/** The models: packed, or as they are for browsers that cannot unpack them. */
-const MODELS = 'DecompressionStream' in self ? __MODELS_GZ__ : __MODELS__;
 /** Files without a hash in their address. */
 const OTHER = __OTHER__;
 const PAGES = ['', 'play/'];
@@ -87,8 +85,7 @@ self.addEventListener('message', (e) => {
 
 async function keep() {
   const store = await caches.open(STORE);
-  const forever = [...FOREVER, ...MODELS];
-  for (const f of forever) {
+  for (const f of FOREVER) {
     if (await store.match(BASE + f)) continue;
     const res = await fetch(BASE + f);
     if (!good(res)) return false;
@@ -100,11 +97,11 @@ async function keep() {
     const res = await fetch(BASE + f, { cache: 'no-cache' });
     if (!good(res, page)) return false;
     // A page of another version (published this minute) needs other files: the next visit stores that one.
-    if (page && ![...(await res.clone().text()).matchAll(/assets\/[\w.-]+/g)].every((m) => forever.includes(m[0]))) return false;
+    if (page && ![...(await res.clone().text()).matchAll(/assets\/[\w.-]+/g)].every((m) => FOREVER.includes(m[0]))) return false;
     rest.push([BASE + f, res]);
   }
   for (const [address, res] of rest) await store.put(address, res);
-  const wanted = new Set([...forever, ...OTHER, ...PAGES].map((f) => new URL(BASE + f, location.origin).href));
+  const wanted = new Set([...FOREVER, ...OTHER, ...PAGES].map((f) => new URL(BASE + f, location.origin).href));
   for (const old of await store.keys()) if (!wanted.has(old.url)) await store.delete(old);
   return true;
 }

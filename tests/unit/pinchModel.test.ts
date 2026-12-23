@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FEATURE_NAMES, FINGER_FEATURES, PinchFeatureTracker, handFrame, toLocal } from '../../src/gestures/pinchFeatures';
-import { CLASSES, PINCH_MODEL, checkModel, predict, type SharedModel } from '../../src/gestures/pinchModel';
+import { CLASSES, PINCH_MODEL, checkModel, predict, type PinchModel } from '../../src/gestures/pinchModel';
 import { HandPoseTracker } from '../../src/gestures/handPose';
 import { OPEN_HAND, pinching, rotated } from '../helpers/synthetic';
 import type { HandFrame } from '../../src/tracking/types';
@@ -63,15 +63,13 @@ describe('hand-local pinch features', () => {
 const at = (x: Float64Array, f: string, n: string) => x[FEATURE_NAMES.indexOf(`${f}.${n}`)]!;
 const FING = ['index', 'middle', 'ring', 'pinky'] as const;
 
-describe('side-on, neighbour and time-window features', () => {
+describe('side-on, neighbour and closing features', () => {
   it('a pinched finger: the thumb sits at its tip in the image (alongI near 1), and it has the biggest softmin share', () => {
     for (const f of FING) {
       const x = features(pinching(OPEN_HAND, f, 0.004, 0.05));
       expect(at(x, f, 'alongI'), f).toBeGreaterThan(0.8);
       expect(at(x, f, 'alongI'), f).toBeLessThan(1.3);
       for (const g of FING) if (g !== f) expect(at(x, f, 'softI'), `${f} vs ${g}`).toBeGreaterThan(at(x, g, 'softI'));
-      // Closer than its neighbours: negative log ratio.
-      expect(at(x, f, 'nbrI'), f).toBeLessThan(0);
     }
   });
 
@@ -86,33 +84,22 @@ describe('side-on, neighbour and time-window features', () => {
     expect(at(features(behind), 'pinky', 'hidden')).toBeLessThan(0.05);
   });
 
-  it('time window: closest and mean gap, closing speed, approach and approach-and-stop follow a closing finger', () => {
-    const pose = new HandPoseTracker();
-    let ps = pose.update(OPEN_HAND, ASPECT);
-    for (let i = 0; i < 5; i++) ps = pose.update(OPEN_HAND, ASPECT);
+  it('closing: how much the gap shrank in the last 300 ms, on the finger that closes', () => {
+    const pose = new HandPoseTracker().update(OPEN_HAND, ASPECT);
     const ft = new PinchFeatureTracker();
-    let x = ft.update(OPEN_HAND, ps, ASPECT, 0);
-    const open = at(x, 'middle', 'gapMin');
-    // The middle finger closes on the thumb over 200 ms, then stays.
-    for (let t = 33; t <= 200; t += 33) x = ft.update(pinching(OPEN_HAND, 'middle', 0.09 - (0.085 * t) / 200, 0.05 + 0.95 * (1 - t / 200)), ps, ASPECT, t);
-    expect(at(x, 'middle', 'speed')).toBeGreaterThan(1);
-    expect(at(x, 'middle', 'approach')).toBeGreaterThan(0.1);
-    expect(at(x, 'middle', 'approachRel')).toBeGreaterThan(0.1);
-    expect(at(x, 'middle', 'closingRel')).toBeGreaterThan(0.1);
+    ft.update(OPEN_HAND, pose, ASPECT, 0);
     const closed = pinching(OPEN_HAND, 'middle', 0.005, 0.05);
-    for (let t = 233; t <= 330; t += 33) x = ft.update(closed, ps, ASPECT, t);
-    expect(at(x, 'middle', 'gapMin')).toBeLessThan(open / 3);
-    expect(at(x, 'middle', 'gapMean')).toBeGreaterThanOrEqual(at(x, 'middle', 'gapMin'));
-    // Stopped after approaching: high; the other fingers did not approach.
-    expect(at(x, 'middle', 'stopped')).toBeGreaterThan(0.1);
-    for (const g of ['index', 'ring', 'pinky']) expect(at(x, g, 'stopped'), g).toBeLessThan(at(x, 'middle', 'stopped') / 2);
+    const x = ft.update(closed, pose, ASPECT, 200);
+    expect(at(x, 'middle', 'closing')).toBeGreaterThan(0.3);
+    for (const g of ['index', 'ring', 'pinky']) expect(at(x, g, 'closing'), g).toBeLessThan(at(x, 'middle', 'closing') / 2);
+    // Forgotten once the window has passed.
+    expect(at(ft.update(closed, pose, ASPECT, 600), 'middle', 'closing')).toBe(0);
   });
 });
 
 describe('pinch classifier', () => {
   it('the bundled model fits the features (shape and names)', () => {
     expect(() => checkModel(PINCH_MODEL)).not.toThrow();
-    expect(PINCH_MODEL.kind).toBe('shared');
     expect(() => checkModel({ ...PINCH_MODEL, features: ['x'] } as never)).toThrow();
   });
 
@@ -129,8 +116,8 @@ describe('pinch classifier', () => {
   });
 
   it('a model may read a subset of the features (in order); the temperature softens the probabilities', () => {
-    const m = PINCH_MODEL as SharedModel;
-    const sub: SharedModel = { ...m, features: m.features.slice(0, 3), mean: m.mean.slice(0, 3), std: m.std.slice(0, 3), w: m.w.slice(0, 3), v: m.v.slice(0, 3), u: m.u.slice(0, 3) };
+    const m = PINCH_MODEL;
+    const sub: PinchModel = { ...m, features: m.features.slice(0, 3), mean: m.mean.slice(0, 3), std: m.std.slice(0, 3), w: m.w.slice(0, 3), v: m.v.slice(0, 3), u: m.u.slice(0, 3) };
     expect(() => checkModel(sub)).not.toThrow();
     expect(() => checkModel({ ...sub, features: [...sub.features].reverse() })).toThrow();
     expect(() => checkModel({ ...sub, temperature: 0 })).toThrow();

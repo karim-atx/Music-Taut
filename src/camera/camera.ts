@@ -101,7 +101,7 @@ export function shouldStartLower(measuredFps: number): boolean {
 }
 
 /** The lower resolution used when hand detection is too slow. */
-export const LOW_RESOLUTION = { width: 640, height: 480 } as const;
+const LOW_RESOLUTION = { width: 640, height: 480 } as const;
 
 function toCameraError(err: unknown): CameraError {
   const name = err instanceof DOMException ? err.name : '';
@@ -125,7 +125,7 @@ function toCameraError(err: unknown): CameraError {
  * (recognition audit: comparing processed fps and finger accuracy per
  * device). Default 1280×720.
  */
-export function startSize(search = typeof location === 'undefined' ? '' : location.search): { width: number; height: number } {
+function startSize(search = typeof location === 'undefined' ? '' : location.search): { width: number; height: number } {
   const res = new URLSearchParams(search).get('res');
   if (res === '480') return { ...LOW_RESOLUTION };
   if (res === '1080') return { width: 1920, height: 1080 };
@@ -385,7 +385,7 @@ export async function checkFrameRate(session: CameraSession): Promise<boolean> {
 }
 
 /** Counts new camera frames for `ms` after a short settling time; returns frames per second. */
-export function measureFrameRate(video: HTMLVideoElement, ms = 1200, settleMs = 300): Promise<number> {
+function measureFrameRate(video: HTMLVideoElement, ms = 1200, settleMs = 300): Promise<number> {
   return new Promise((resolve) => {
     let count = 0;
     let start = 0;
