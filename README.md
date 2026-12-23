@@ -18,7 +18,7 @@ sets the volume. No camera? Play by touch: two fingers draw a string, a swipe
 plays it. It runs in the
 browser on laptops, desktops and phones, with nothing to install.
 
-**Try it:** https://karim-atx.github.io/Music-Taut/
+**Try it:** https://taut.atraxia.org
 (work in progress).
 
 ## Privacy

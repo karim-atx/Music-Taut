@@ -34,7 +34,7 @@ export const FAR_SIZE = {
 
 export interface FarInput {
   t: number;
-  /** The largest hand's size (tracking/zoom.ts, handSize), or null with no hand in view. */
+  /** The largest hand's size (tracking/handBox.ts, handSize), or null with no hand in view. */
   hand: number | null;
   /** Frames a second the camera really gives, over the last second. */
   fps: number;

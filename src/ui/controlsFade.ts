@@ -35,6 +35,8 @@ export class FadingControls {
   private readonly fade = new ControlsFade();
   private boxes: DOMRect[] = [];
   private measuredAt = -Infinity;
+  /** The last press was a key, not a touch or the mouse. (`:focus-visible` differs between browsers after Escape.) */
+  private byKey = false;
 
   constructor(
     private readonly controls: readonly HTMLElement[],
@@ -45,9 +47,13 @@ export class FadingControls {
       if (!this.byTouch() || this.near(e.clientX, e.clientY)) this.use();
     };
     window.addEventListener('pointerdown', pointer, { capture: true, passive: true });
+    window.addEventListener('pointerdown', () => (this.byKey = false), { capture: true, passive: true });
     window.addEventListener('pointermove', pointer, { capture: true, passive: true });
     window.addEventListener('focusin', () => this.use());
-    window.addEventListener('keydown', () => this.use());
+    window.addEventListener('keydown', () => {
+      this.byKey = true;
+      this.use();
+    }, true);
   }
 
   played(t = performance.now()): void {
@@ -58,7 +64,7 @@ export class FadingControls {
   update(t: number, tip: { x: number; y: number } | null, needed: boolean): void {
     if (tip && this.near(tip.x, tip.y)) this.fade.used(t);
     const focused = document.activeElement;
-    const keyboard = !!focused?.matches(':focus-visible') && this.controls.some((c) => c.contains(focused));
+    const keyboard = this.byKey && this.controls.some((c) => c.contains(focused));
     this.set(this.fade.update(t, needed || keyboard));
   }
 

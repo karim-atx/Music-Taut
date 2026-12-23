@@ -240,7 +240,7 @@ export function matchRadius(speed: number, lostMs: number, m = TRACKING.matching
   return Math.min(m.maxSizes, m.sizes + m.speedGrowth * speed * (Math.max(0, lostMs) / 1000));
 }
 
-/** Hand size in pixels: the larger side of the landmarks' bounding box (like zoom.ts handSize). */
+/** Hand size in pixels: the larger side of the landmarks' bounding box (like handBox.ts handSize). */
 export function handSizePx(h: HandFrame, width: number, height: number): number {
   if (!h.landmarks.length) return 0;
   let x0 = Infinity;

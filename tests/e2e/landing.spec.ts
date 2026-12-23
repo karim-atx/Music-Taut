@@ -114,11 +114,19 @@ test('landing page: resized or zoomed while open, it looks as if opened at that 
   await expect.poll(places).toEqual(fresh);
 });
 
-test('landing page: the sound button waits for the first click, which turns the sound on, never off', async ({ page }) => {
+test('landing page: the sound button waits for the first click, which turns the sound on, never off', async ({ page, browserName }) => {
   await page.goto('../');
   const button = page.locator('#sound');
   await expect(button).toHaveText('Turn sound on');
+  // Firefox never starts any sound on a computer without a sound output (GitHub's): a bare one, started by the same
+  // click, tells that apart from a fault of the page.
+  await page.evaluate(() => {
+    const w = window as unknown as { bare?: AudioContext };
+    addEventListener('click', () => void (w.bare = new AudioContext()).resume(), { once: true });
+  });
   await button.click();
+  const starts = await expect.poll(() => page.evaluate(() => (window as unknown as { bare: AudioContext }).bare.state), { timeout: 4000 }).toBe('running').then(() => true, () => false);
+  test.skip(browserName === 'firefox' && !starts, 'no sound output on this computer');
   await expect(button).toHaveText('Sound on');
   await button.click();
   await expect(button).toHaveText('Sound off');
