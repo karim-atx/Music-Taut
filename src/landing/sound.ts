@@ -1,8 +1,8 @@
 /**
  * Sound for the landing page: the app's own string model (audio/mixer.ts),
  * rendered into short buffers instead of an AudioWorklet, because the page
- * only ever plays a few single notes. Silent until the first tap or key,
- * as browsers require.
+ * only ever plays a few single notes. Browsers keep a page silent until the
+ * first click, tap or key; until then the sound button says so (`onSound`).
  */
 import { renderNote, roomImpulse } from '../audio/mixer';
 import { VOICING } from '../audio/voicing';
@@ -15,12 +15,36 @@ let out: GainNode | null = null;
 let muted = false;
 const cache = new Map<string, AudioBuffer>();
 
-function unlock(): void {
+export type SoundState = 'waiting' | 'on' | 'off';
+let heard: (s: SoundState) => void = () => {};
+
+/** 'waiting': the browser wants a click first. */
+export function soundState(): SoundState {
+  return muted ? 'off' : ctx?.state === 'running' ? 'on' : 'waiting';
+}
+const tell = () => heard(soundState());
+
+/** Calls back now and whenever the page can or cannot be heard. */
+export function onSound(f: (s: SoundState) => void): void {
+  heard = f;
+  tell();
+}
+
+let asked = -Infinity;
+let waking = false;
+
+/** Whether the press now going on is the one that turned the waiting sound on (so the button must not turn it off). */
+export const woken = () => waking;
+
+function unlock(e: Event): void {
+  asked = performance.now();
+  if (e.type === 'pointerdown' || e.type === 'keydown') waking = ctx?.state !== 'running';
   if (!ctx) {
     // Play even when an iPhone's silent switch is on, as the app does.
     const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
     if (session) session.type = 'playback';
     ctx = new AudioContext({ latencyHint: 'interactive' });
+    ctx.addEventListener('statechange', tell);
     out = ctx.createGain();
     out.gain.value = muted ? 0 : 0.9;
     const limit = ctx.createDynamicsCompressor();
@@ -37,13 +61,15 @@ function unlock(): void {
     wet.gain.value = 0.2;
     out.connect(room).connect(wet).connect(limit);
   }
-  if (ctx.state !== 'running') void ctx.resume();
+  // An iPhone may refuse one kind of touch event and accept the next, and calls it 'interrupted' after a phone call.
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
 }
-for (const type of ['pointerdown', 'pointerup', 'keydown']) addEventListener(type, unlock, { capture: true, passive: true });
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(type, unlock, { capture: true, passive: true });
 
 export function setMuted(m: boolean): void {
   muted = m;
   if (ctx && out) out.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.02);
+  tell();
 }
 
 export interface Pluck {
@@ -62,7 +88,8 @@ export interface Pluck {
 }
 
 export function pluck(p: Pluck): void {
-  if (!ctx || !out || muted) return;
+  // Not while it waits: the notes would pile up and all sound at once. (The click that starts it may pluck at once.)
+  if (!ctx || !out || muted || (ctx.state !== 'running' && performance.now() - asked > 600)) return;
   const strength = Math.round(Math.min(1, Math.max(0.1, p.strength)) * 5) / 5;
   const position = Math.round(Math.min(0.9, Math.max(0.1, p.position ?? 0.3)) * 5) / 5;
   const key = [p.instrument, p.midi, strength, position, p.tick].join();

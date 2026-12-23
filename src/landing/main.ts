@@ -3,7 +3,7 @@ import '../styles/fonts';
 import '../ui/theme';
 import { startChoir } from './choir';
 import { PICKER, startStage } from './stage';
-import { pluck, setMuted } from './sound';
+import { onSound, pluck, setMuted, soundState, woken } from './sound';
 
 // Old links and developer addresses opened the app at this address.
 const params = new URLSearchParams(location.search);
@@ -36,12 +36,17 @@ chips.forEach((c, n) => {
   });
 });
 
+// Browsers keep the page silent until the first click or tap anywhere, so the button never claims "on" before that.
 const sound = document.getElementById('sound')!;
+onSound((state) => {
+  sound.dataset.sound = state;
+  sound.setAttribute('aria-pressed', String(state === 'on'));
+  sound.textContent = { waiting: 'Turn sound on', on: 'Sound on', off: 'Sound off' }[state];
+});
 sound.addEventListener('click', () => {
-  const on = sound.getAttribute('aria-pressed') !== 'true';
-  sound.setAttribute('aria-pressed', String(on));
-  sound.textContent = on ? 'Sound on' : 'Sound off';
+  const on = woken() || soundState() === 'off';
   setMuted(!on);
+  if (on) pluck({ instrument: 'guitar', midi: 60, strength: 0.5 });
 });
 
 // The three moves, as sounds: a pop, a slide down, a pluck.

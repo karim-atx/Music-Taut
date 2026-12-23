@@ -39,7 +39,7 @@ test('landing page: old developer links still open the app', async ({ page }) =>
   await expect(page).toHaveURL(/\/play\/\?dev=1$/);
 });
 
-const SCREENS = [[280, 653], [320, 568], [390, 844], [844, 390], [568, 320], [820, 1180], [1024, 600], [1440, 900], [2560, 1080], [3840, 2160]] as const;
+const SCREENS = [[280, 653], [320, 568], [390, 844], [844, 390], [568, 320], [820, 1180], [1024, 600], [1440, 900], [2195, 1066], [2560, 1080], [3440, 1440], [3840, 2160], [600, 600], [430, 430]] as const;
 for (const [width, height] of SCREENS) {
   test(`landing page fits ${width}x${height}: the string and all six instruments on the first screen`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -50,6 +50,7 @@ for (const [width, height] of SCREENS) {
       return { wide: document.documentElement.scrollWidth, string: bottom('#band'), picker: bottom('#picker'), choir: document.querySelector('#choir')!.clientHeight };
     });
     expect(m.wide).toBeLessThanOrEqual(width);
+    if (height < 540 && width < 520) return; // Too small for one screen: it scrolls.
     expect(m.string).toBeLessThanOrEqual(height);
     expect(m.picker).toBeLessThanOrEqual(height + 1);
     expect(m.choir).toBeLessThanOrEqual(height);
@@ -70,3 +71,41 @@ for (const path of ['../', './']) {
     }
   });
 }
+
+test('landing page: resized or zoomed while open, it looks as if opened at that size', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const places = () => page.evaluate(() => ['#hand-left', '#hand-right', '#band', '#note', '#picker', 'h1', '.singer .head'].map((s) => {
+    const r = document.querySelector(s)!.getBoundingClientRect();
+    return [r.left, r.top + scrollY, r.width].map((v) => Math.round(v / 6));
+  }));
+  await page.setViewportSize({ width: 2195, height: 1066 });
+  await page.goto('../');
+  await expect(page.getByRole('radio')).toHaveCount(6);
+  await page.waitForTimeout(500);
+  const fresh = await places();
+  for (const [width, height] of [[300, 600], [844, 390], [1536, 746], [2195, 1066]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(200);
+  }
+  await expect.poll(places).toEqual(fresh);
+});
+
+test('landing page: the sound button waits for the first click, which turns the sound on, never off', async ({ page }) => {
+  await page.goto('../');
+  const button = page.locator('#sound');
+  await expect(button).toHaveText('Turn sound on');
+  await button.click();
+  await expect(button).toHaveText('Sound on');
+  await button.click();
+  await expect(button).toHaveText('Sound off');
+  await button.click();
+  await expect(button).toHaveText('Sound on');
+  // Any other click wakes it too.
+  await page.reload();
+  await expect(button).toHaveText('Turn sound on');
+  await page.getByRole('radio', { name: 'Harp' }).click();
+  await expect(button).toHaveText('Sound on');
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(button).toHaveText('Sound off');
+});

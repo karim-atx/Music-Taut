@@ -48,6 +48,8 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
   let hits = 0;
   // Hand positions as shares of the play area, so they survive a resize.
   const at: Record<Side, Pt> = { left: { x: 0.24, y: 0.5 }, right: { x: 0.76, y: 0.42 } };
+  // Where the player put them: a small window pushes them together, a larger one lets them back.
+  const put: Record<Side, Pt> = { left: { ...at.left }, right: { ...at.right } };
   const kick: Record<Side, number> = { left: 0, right: 0 };
 
   const px = (s: Side): Pt => ({ x: at[s].x * w, y: at[s].y * h });
@@ -62,6 +64,7 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
     scale = Math.max(0.12, Math.min(0.27 * unit, (w / unit / 5200 + 0.06) * unit, h / 1150));
     for (const s of ['left', 'right'] as const) hands[s].style.width = `${ART_W * scale}px`;
     confetti.resize(w, h, Math.min(2, devicePixelRatio || 1));
+    for (const s of ['left', 'right'] as const) at[s] = { ...put[s] };
     settle(false);
   }
 
@@ -96,6 +99,11 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
     band.style.top = `${Math.min(a.y, b.y) - pad}px`;
     band.style.height = `${Math.abs(a.y - b.y) + pad * 2}px`;
   }
+
+  const keep = () => {
+    put.left = { ...at.left };
+    put.right = { ...at.right };
+  };
 
   const midi = () => notes[notes.length - 1 - step] ?? notes[0]!;
 
@@ -183,6 +191,7 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
       if (dragging !== s) return;
       at[s] = { x: (e.clientX - from.x) / w, y: (e.clientY - from.y) / h };
       settle(true);
+      keep();
     });
     const drop = () => {
       if (dragging !== s) return;
@@ -200,6 +209,7 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
       touched = true;
       at[s] = { x: at[s].x + d[0]! * 0.04, y: at[s].y + d[1]! * 0.04 };
       settle(false);
+      keep();
       flick(0.4, 0.45);
     });
   }
@@ -252,6 +262,9 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
   }
 
   new ResizeObserver(measure).observe(play);
+  // Zooming, or a font that arrives late, can move the play area or change the text size without resizing it.
+  window.addEventListener('resize', measure);
+  void document.fonts?.ready.then(measure);
   measure();
   select('guitar', false);
   requestAnimationFrame(frame);
