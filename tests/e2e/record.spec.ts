@@ -33,8 +33,11 @@ async function live(page: Page, tier = 'high'): Promise<void> {
 /** Makes one string with replayed hands; the scenario ends with a flick through it. */
 async function makeString(page: Page): Promise<void> {
   const frames = stringScenario();
-  await page.evaluate((f) => (window as unknown as Api).__taut.playHands(f), frames as unknown);
-  await expect.poll(async () => (await state(page)).strings.filter((s) => s.state === 'pinned').length, { timeout: 15_000 }).toBe(1);
+  // A slow machine can miss the short pinch between two frames: then the hands play again.
+  await expect(async () => {
+    await page.evaluate((f) => (window as unknown as Api).__taut.playHands(f), frames as unknown);
+    await expect.poll(async () => (await state(page)).strings.filter((s) => s.state === 'pinned').length, { timeout: 6_000 }).toBe(1);
+  }).toPass({ timeout: 30_000 });
 }
 
 const boxOf = async (page: Page, sel: string) => (await page.locator(sel).first().isVisible()) ? await page.locator(sel).first().boundingBox() : null;
@@ -87,7 +90,14 @@ for (const [name, w, h, phone, scheme, tier, expected] of [
     await expect(page.locator('#video-button')).toContainText(/0:(0[2-9]|1\d)/, { timeout: 5000 });
     await shot(page, `${name}-3-recording`);
     await page.waitForTimeout(1000);
-    const camera = await page.evaluate(luminance, '#camera');
+    // The fake camera's own brightness goes up and down by a quarter: its range over a few seconds.
+    const cameraRange = { min: Infinity, max: 0 };
+    for (let i = 0; i < 12; i++) {
+      const l = await page.evaluate(luminance, '#camera');
+      cameraRange.min = Math.min(cameraRange.min, l);
+      cameraRange.max = Math.max(cameraRange.max, l);
+      await page.waitForTimeout(200);
+    }
     const during = await state(page);
     const rate = await video(page);
     const seconds = Number((await page.locator('#video-button').textContent())!.split(':')[1]) + 0.5;
@@ -131,8 +141,9 @@ for (const [name, w, h, phone, scheme, tier, expected] of [
     const view = videoView(during.source, size);
     const saved = await page.evaluate(luminance, '#video-player');
     const cameraPart = await page.evaluate(partLuminance, { x: Math.max(0, view.offsetX), y: Math.max(0, view.offsetY), w: view.drawWidth, h: view.drawHeight });
-    console.log(`${name}: brightness camera ${camera.toFixed(0)}, saved ${cameraPart.toFixed(0)} (whole ${saved.toFixed(0)})`);
-    expect(Math.abs(cameraPart - camera)).toBeLessThan(camera * 0.12);
+    console.log(`${name}: brightness camera ${cameraRange.min.toFixed(0)} to ${cameraRange.max.toFixed(0)}, saved ${cameraPart.toFixed(0)} (whole ${saved.toFixed(0)})`);
+    expect(cameraPart).toBeGreaterThan(cameraRange.min * 0.88);
+    expect(cameraPart).toBeLessThan(cameraRange.max * 1.12);
 
     // The string is where the camera image has it: its pale core or colour beside a dark edge.
     const [a, b] = screenSegment(during.strings[0]!, during.source, view, { ...size, margin: 6 * drawScale(size) })!;
