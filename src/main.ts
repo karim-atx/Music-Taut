@@ -1918,7 +1918,8 @@ function enterLive(): void {
   state.stopFrameLoop?.();
   state.stopFrameLoop = onEachVideoFrame(video, (now, captured) => {
     const from = state.camera;
-    if (state.mode !== 'live' || !from) return;
+    // (Browsers stop these calls for a hidden page; should one not, nothing is tracked there either.)
+    if (state.mode !== 'live' || !from || document.hidden) return;
     // (Not every browser sends 'resize' for a camera that turned.)
     if (video.videoWidth > 0 && (video.videoWidth !== state.source?.width || video.videoHeight !== state.source.height)) syncSource();
     stats.addCameraFrame(now);
