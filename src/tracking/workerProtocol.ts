@@ -49,4 +49,5 @@ export type FromWorker =
 
 /** Messages to and from the pose worker (pose.worker.ts). */
 export type ToPoseWorker = { type: 'pose'; id: number; image: ImageBitmap | VideoFrame; timestampMs: number } | { type: 'close' };
-export type FromPoseWorker = { type: 'pose-result'; id: number; poses: PoseFrame[] | null; poseMs: number; error?: string };
+/** `loadFailed`: the model itself could not load, so no frame will ever work (the error is then about loading). */
+export type FromPoseWorker = { type: 'pose-result'; id: number; poses: PoseFrame[] | null; poseMs: number; error?: string; loadFailed?: boolean };

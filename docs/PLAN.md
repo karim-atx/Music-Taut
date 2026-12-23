@@ -43,7 +43,7 @@ Taut is a browser app for laptops, desktops and phones. The webcam tracks both h
 | Model and wasm | bundled in `public/models`, `public/wasm` (SIMD build only), fetched at build by `scripts/fetch-mediapipe.mjs` | no CDN, so "nothing leaves your device" is true |
 | Person outline (planned) | MediaPipe selfie segmenter, optional, off on phones | wrong GPU results on iOS Safari (MediaPipe issue 6142) |
 
-**Code layout.** `src/gestures` and `src/model` are pure logic (landmark frames in, events such as `StringCreated` and `Pluck` out; no DOM, camera, canvas or audio), so they are tested without hardware; `tests/unit/pureLogic.test.ts` enforces it. Others: `src/camera`, `src/tracking` (MediaPipe adapter, smoothing, identity, tiers), `src/audio` (tested with `OfflineAudioContext`), `src/render`, `src/ui`, `src/dev` (recorder, replayer, decision log, overlay, guided tests), `src/landing`; later `src/record`.
+**Code layout.** `src/gestures` and `src/model` are pure logic (landmark frames in, events such as `StringCreated` and `Pluck` out; no DOM, camera, canvas or audio), so they are tested without hardware; `tests/unit/pureLogic.test.ts` enforces it. Others: `src/camera`, `src/tracking` (MediaPipe adapter, smoothing, identity, tiers), `src/audio` (tested with `OfflineAudioContext`), `src/render`, `src/ui`, `src/dev` (recorder, replayer, decision log, overlay, guided tests), `src/landing`, `src/record` (videos).
 
 **Frame pipeline**
 1. Camera frame → Hand Landmarker in the worker, one frame at a time (frames arriving while busy are skipped, never queued). Pose runs in its own worker on its own schedule.
@@ -84,7 +84,9 @@ Taut is a browser app for laptops, desktops and phones. The webcam tracks both h
 - **Side-on hint** (`sideHint.ts`), "Turn your palm a little towards the camera" for 4 s: after 2 side-on near misses in a row (a score reaching 0.3 without a pinch, then under 60% of its peak or up 2.5 s); at most once every 3 minutes; never with the distance hints.
 - **Far hands** (1.5–2 m, hands 10–15% of the frame) are found but their pinches are too coarse to see; the zoom crop (`?zoom=1`) can't fix that, more pixels can (Phase 5). **Close range** (hands over about half the frame) is messaged, not fixed.
 
-**Camera.** Front camera, 1280×720 in every tier, falling back to 640×480; 60 fps asked on laptops and desktops, 30 on phones (power and heat) (MediaPipe shrinks every frame to 192–224 px, so less resolution saves nothing). The `<video>` is hidden visually, not `display:none` (Safari may stop presenting frames). Phones and tablets, where offered: continuous focus and at least 24 fps against motion blur, undone if the picture goes dark (median of 5 samples under 0.3 and down 25%, rechecked after 2 s); laptop cameras are only read. On rotation the running camera gets the matching aspect (`applyConstraints`), no restart. Capabilities and settings are saved in recordings.
+**Camera.** Front camera, 1280×720 in every tier (upright phones 960×1280, 3:4: front cameras are 4:3, and 9:16 would cut a quarter of the sensor's width, which upright is what both hands need), falling back to 640×480; 60 fps asked on laptops and desktops, 30 on phones (power and heat) (MediaPipe shrinks every frame to 192–224 px, so less resolution saves nothing). The `<video>` is hidden visually, not `display:none` (Safari may stop presenting frames). Phones and tablets, where offered: continuous focus and at least 24 fps against motion blur, undone if the picture goes dark (median of 5 samples under 0.3 and down 25%, rechecked after 2 s); laptop cameras are only read. **Several cameras** (`listCameras`, `startCamera`, `src/ui/cameraPicker.ts`): with more than one, More has a Camera list, also while playing. The old camera is turned off before the new one starts (phones can't run two), hands and people start over, strings and undo stay where they are on screen. The choice is remembered (`taut.camera`); one that is gone means the front camera, quietly. If the new one can't start, the one before comes back: "That camera could not start, so the one before is back". A back camera (`facingMode`, else its name) is not mirrored anywhere: picture, hands, strings, taps, pan. No switching during a recording of landmarks, which needs one camera all through. On rotation the running camera gets the matching aspect (`applyConstraints`), no restart; rotations queue and the newest wins. Phones read an upright request in two ways, so an image that comes back the other way round is asked for once more with width and height swapped (`swapAxes`); later settings always repeat the size request. Capabilities and settings are saved in recordings.
+
+**When something fails.** Hand tracking that cannot load never leaves the camera on, and "Try again" loads it again. A camera that stops by itself (unplugged, taken by another app) brings back the start card: "The camera stopped … Press Start camera to turn it back on" (pinned strings kept). A paused picture plays again on return. Sound suspended while away (iPhone: also "interrupted" by a call) resumes when the page comes back or on any tap; still off after 1.5 s, "Tap or click anywhere to turn the sound back on" shows (`src/ui/soundHint.ts`). One failed frame never stops tracking (main thread too: the frame loop asks for the next frame first). A pose model that cannot load is not asked again (no more pose frames; hands are grouped by position); one failed pose frame changes nothing.
 
 **Capability tiers** (`src/tracking/tiers.ts`, `deviceInfo.ts`)
 
@@ -96,7 +98,7 @@ Taut is a browser app for laptops, desktops and phones. The webcam tracks both h
 
 - **Weak:** 3 GB of memory or less; on desktops also 2 cores or fewer. Android tablets (touch, no fine pointer) count as phones.
 - **At run time** (`TierController`): set from the median worker time of the first 20 results with a hand in view, which is also the ceiling. Then the last 5 s median is compared with a reference **per hand count** (0/1/2; each from its first 60 results or 30 s), so a second hand isn't read as slowing down: 1.5× → one tier down; all under 1.2× for 60 s → one up; 10 s minimum between changes. **Heat:** Compute Pressure (Chromium) "serious" → one down, "critical" → low.
-- **Slow device message:** under 6 hand results per second for 15 s: tracking is slow here; close other apps and tabs; Chrome or Edge are usually fastest (touch mode will be offered, Phase 1b).
+- **Slow device message:** only while two hands are tracked, under 12 updates a second for 15 s (after the tiers have had time to help): "Hand tracking is a little slow on this device, so quick flicks may be missed. Closing other apps and tabs can help." Shown for 8 s, once per visit (`src/tracking/slowHint.ts`); never with the slow-camera message.
 - Dev: `?tier=` fixes the tier (fix it when comparing profiles, e.g. `?config=new&tier=medium` vs `baseline`); `?detectfps=N` caps detections per second for a heat A/B (not default until checked live).
 
 ## Gesture system
@@ -125,12 +127,12 @@ A new string is made only when **both hands pinch at the same time**; one-hand g
 
 **Instrument picker** (default): a palette of the six instruments at the screen edge (right on laptops, left on phones); point at a chip for 0.4 s or tap it; Guitar at start. Every string is that instrument, made by any single-finger pinch on both hands (the cards ask for index fingers, the most reliable). **Finger pairs** are under "Advanced: choose instrument by finger" (localStorage `taut.fingerMode`) and become the default again only at **90% correct instruments** in finger-pair Guided play. A decision log replays in its logged mode, a plain recording in the current one; live play returns to the player's choice.
 
-**Instrument preview and fixing:** before a string is made, the pinch ring and hand tag show the instrument, and a dot in the finger's colour marks the fingertip read as pinching. Tapping a pinned string's tag, or pointing at it for 0.5 s (then every 0.8 s), moves it to the next instrument, keeping note and length.
+**Instrument preview and fixing:** before a string is made, the pinch ring and hand tag show the instrument, and a dot in the finger's colour marks the fingertip read as pinching. Pointing at a pinned string's tag for 0.5 s (then every 0.8 s) moves it to the next instrument, keeping note and length; tapping it opens the string's menu (below). A tag sits 24 px below its string's middle, or where that would cover a string, note name or tag, elsewhere along the string, on its other side or beside its ends (`src/render/tagLayout.ts`), always inside the screen. If nothing fits it is not drawn; tapping the string still opens its menu. Its text is at least 4.5:1 on its colour.
 
 **String lifecycle**
 1. **Arm:** both hands pinch within **1.5 s** of each other ("Now pinch with your other hand" meanwhile); two anchors and a preview label ("Oud · Tremolo") appear. **Phantom guard:** the hands at least half each other's size, the pinch points 0.15+ palm lengths apart.
 2. **Stretch:** the string follows the hands; the note name updates live with a soft tick per note, like frets.
-3. **Pin:** an end whose hand lets go or is lost **slips**: the anchor blinks softly with an emptying ring (no blink with reduced motion), and the pinch ring empties as the fingers open. The same hand pinching within 1.5 palm lengths, or another of the player's hands within 1, **re-grabs** it (not a hand under half the end's palm size; own hand first, then nearest). It slips **up to 3 s while the other end is held** (so a one-hand slip never pins an unwanted length); once no end is held, both pin **200 ms** after the last hand opened (quick twang; a new pinch makes a new string) or **400 ms** after it was lost; with **both hands out of view**, no pin, cancelled after 0.5 s. An end pins **where the fingers were last closed** (the last frame in 1.2 s of history within 0.08 hand sizes of the smallest gap, never a coasting frame; else 250 ms before release). Pinned, the string locks instrument and style and snaps in with a twang.
+3. **Pin:** an end whose hand lets go or is lost **slips**: the anchor blinks softly with an emptying ring (no blink with reduced motion), and the pinch ring empties as the fingers open. The same hand pinching within 1.5 palm lengths, or another of the player's hands within 1, **re-grabs** it (not a hand under half the end's palm size; own hand first, then nearest). It slips **up to 3 s while the other end is held** (so a one-hand slip never pins an unwanted length); once no end is held, both pin **200 ms** after the last hand opened (quick twang; a new pinch makes a new string) or **400 ms** after it was lost; with **both hands out of view**, both ends pin after 0.5 s at the last steady length (a hand back within that re-grabs), but a string held under 300 ms or under 1 palm length long is dropped. An end pins **where the fingers were last closed** (the last frame in 1.2 s of history within 0.08 hand sizes of the smallest gap, never a coasting frame; else 250 ms before release). Pinned, the string locks instrument and style and snaps in with a twang.
 4. **Limit:** 6 strings; a 7th removes the oldest with a 450 ms fade.
 
 **Playing**
@@ -138,9 +140,27 @@ A new string is made only when **both hands pinch at the same time**; one-hand g
 - **Strum, not burst:** one hand's crossings of a string within 50 ms of each other are one pluck at the fastest strength; a string ignores plucks for 50 ms after one, and for 250 ms after it pins.
 - Under 1 palm length per second is silent (pass slowly, rest a palm to mute); the **pick** needs only 0.5.
 - A coasting hand plucks along its predicted path; a crossing straight back within 300 ms once tracking returns is silent. Pinching and fist hands never pluck; a hand about to pinch can.
-- **Bow** (violin and Drone; Phase 2): sliding a fingertip along a string bows it, louder when faster.
+- **Bow** (violin strings in Single style; `gestures/bow.ts`): pointing, slide the index fingertip along the string; louder and brighter when faster, and the bow may turn round. Strict, so nothing else starts it: the tip within 0.15 palm lengths of the string, moving one way for 0.4 s and 1.2 palm lengths, never under 2 palm lengths a second. It ends when the finger rests for 0.2 s, strays 0.4 palm lengths or stops pointing. While bowing, small crossings do not pluck; a real flick (2 palm lengths a second across) does, and lifts the bow. No recorded session (Guided play not used) starts one by accident.
 
-**One-hand tools** (Phase 1b): open palm on a ringing string mutes; fist on a string then move grabs (open to drop); grab and throw off screen deletes (fraying); a single pinch on an end then drag re-tunes, after waiting 300 ms in case the other hand starts a new string.
+**One-hand tools** (`src/gestures/tools.ts`; "Hand tools" in the More panel, remembered; **off by default**). Only the player's tracked hands; nothing while a string is being made, no mute or grab while any hand pinches; pinches and plucks are never changed.
+- **Mute:** an open palm brought to a ringing string (from 0.8 palm lengths away within the last second) and rested on it for 0.6 s. Not a hand that was already there, or that plucked it in the last 0.9 s.
+- **Grab:** a hand open at a string, then a fist there for 0.4 s, moves it; opening drops it. Carried or thrown out of the picture, it is deleted with the fade.
+- **Re-tune:** a single pinch within 0.35 palm lengths of an end, held 0.3 s in case the other hand joins, and moved 0.5. A new string always wins: if the other hand joins later and makes one, the first goes back as it was.
+- **By accident** (`npm run audit:tools`, every recording but Guided play, 24.6 min): never on the strings the recordings make, but they make few and pluck little. With six ringing strings always on screen: 0 grabs and 0 re-tunes outside the recording of a hand closing on purpose, and 5 mutes, all of a hand moved somewhere and held open. That is not zero, and there is no recording of real playing, so they stay off until Karim has tried them (`HAND_TOOLS_DEFAULT`, `src/ui/choiceStore.ts`).
+
+**Touch and mouse on a string** (`src/gestures/touch.ts` pure; `src/ui/stageInput.ts`, `stringMenu.ts`). Where a press starts decides what it does:
+- **Tap a string** (within 24 px; 12 with a mouse) or its tag: a menu beside it, never over it, with **Mute** (its sound stops), **Style**, **Instrument** and **Delete**. Tap elsewhere to close it.
+- **Drag its middle** to move it; **drag an end** (the last 32 px, at most 30% of the string) to re-tune it: the length and note change as when making a string, with the same hysteresis, a tick per note, never shorter than 0.5 palm lengths. A string keeps the palm length it was made with, so its notes stay where they were.
+- **Drag it off the edge of the picture** and let go to delete it; the message says "Drag off the edge to delete", then "Let go to delete", and the string fades. Until then both its ends stay in the picture. An end never goes past the edge.
+- Every edit is an action in the decision log. A string just put down ignores plucks for 250 ms.
+
+**Play by touch** (`src/gestures/touch.ts`, `touchPlay.ts`). "Play by touch" on the start card plays without a camera or hand tracking, and becomes the main offer when the camera is blocked, missing or in use, or hand tracking can't run or load. Touch works the same while the camera is on.
+- **Two fingers** on the screen draw a string between them; it is made when either lifts (not under 48 px). They draw even if one lands on a string, unless that string is already moving: making a new string wins.
+- **One finger** starting on empty space swipes: it plucks what it crosses, 1 to 30 palm lengths a second from silent to full. Starting on a string edits it (above).
+- **Mouse:** drag empty space to draw; drag a string to edit it; sweep across strings with no button down to play them, only without the camera (with it, a mouse on its way to a button would play).
+- There is no hand to measure by, so lengths use a fixed palm of 0.14 (camera space): the lowest note is about an upright phone's width. The picture has a camera's shape (3:4 upright, 16:9 otherwise), so strings stay in place when the camera is turned on ("Play with the camera" in More). The palette always chooses the instrument. Scrolling and zooming are blocked on the picture only.
+
+**Undo** (in `StringBoard`): a button with the controls, or Ctrl/Cmd+Z, takes back the last change to the pinned strings: made, deleted, cleared, moved, re-tuned, another instrument or style; up to 50 steps, one per drag. A string the limit removed comes back with the undo of the one that pushed it out. A string being stretched is left alone. A player switch forgets the steps, and the button is off when there are none.
 
 ## Instruments and playing styles
 
@@ -157,19 +177,21 @@ A new string is made only when **both hands pinch at the same time**; one-hand g
 
 Other pairs show a small "no instrument" hint.
 
-**Playing styles** (Phase 1b; fingers on each hand):
+**Playing styles.** Chosen on screen (`src/ui/stylePicker.ts`): one button with the current style's icon and name opens the seven, each with a line icon and a hint; tap, or point for 0.4 s (`dwell.ts`). Single by default, remembered on the device (localStorage `taut.style`). New strings take it, and their preview and tag say it ("Oud · Tremolo"; Single is not written out). Chosen on screen, every instrument can have every style. The list closes after a choice, on a tap elsewhere, or after 8 s unused. The style is an action in the decision log, so logs replay the same.
+
+**Counting fingers is not built:** there are no recordings of multi-finger pinches to test it with. The table's finger counts, and the rules under it, are for that later mode:
 
 | A | B | Style | Instrument from | Sound | Look |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 1 | Single | the finger pair | one note | one line |
 | 1 | 2 | Harmonic | the single finger (index guitar, middle violin, ring harp, pinky oud) | bell-like overtone an octave up | one line, still midpoint |
-| 1 | 3 | Arpeggio | the single finger | chord notes in turn, flick direction sets up or down | three lines lighting in turn |
+| 1 | 3 | Arpeggio | the single finger | chord notes in turn, flick direction sets up or down | three fanned lines lighting as their notes sound |
 | 1 | 4 | Tremolo | the single finger | fast re-picking for about 1.5 s | one shivering line |
 | 2 | 2 | Double course | selected instrument | two strings an octave apart, slightly detuned | two close lines |
 | 3 | 3 | Chord | selected instrument | three-note chord from the scale, strummed 10–25 ms apart | three fanned lines |
 | 4 | 4 | Drone | selected instrument | soft note sounding until muted | thick line, breathing glow |
 
-Unequal multi-finger counts: the smaller wins. The **selected instrument** is the last drawn with single-finger pinches (Guitar at start) or a tapped legend chip. Bass and sitar have no single-finger key, so they skip Harmonic, Arpeggio and Tremolo in the first release.
+Unequal multi-finger counts: the smaller wins. The **selected instrument** is the last drawn with single-finger pinches (Guitar at start) or a tapped legend chip. Bass and sitar have no single-finger key, so they skip Harmonic, Arpeggio and Tremolo when fingers are counted.
 
 **Why count fingers rather than name them:** ring and pinky are tracking's weak points (fingertip F1 98% for thumb and index vs 94% for ring and pinky, [ShadowTouch](https://www.mingmingfan.com/papers/UIST23-ShadowTouch.pdf); 20% error on thumb–ring contact, [GestureGPT](https://arxiv.org/html/2310.12821v4)), and natural multi-finger pinches close from the index first. Safeguards: the preview label, calibration, Simple mode. Fit: a violin chord is a triple stop; harp arpeggios and oud tremolo are traditional; a sitar drone imitates its drone strings.
 
@@ -185,11 +207,12 @@ A **longer string plays a lower note**, notes evenly spaced along the length lik
 - **Window:** a 2-octave window of each instrument's range (11 notes pentatonic, 25 chromatic); octave buttons move it. **Hysteresis:** a note changes once the length passes a boundary by 30% of a step. **Free mode:** pitch slides smoothly.
 - **Mapping:** length → pitch snapped to the scale; flick speed → volume and brightness; flick position → tone (warm mid, twangy near an end); direction → strum order and attack; screen position → pan; very hard flick → brief pitch rise; palm on string → mute; dragging an end → bend.
 - **Scales:** major pentatonic by default (everything sounds good together), chromatic, major, natural minor, free, maqam Hijaz for the oud.
-- **Synthesis:** [Extended Karplus–Strong](https://ccrma.stanford.edu/~jos/pasp/Extended_Karplus_Strong_Algorithm.html) in an AudioWorklet; pick-position comb ← flick position, pick-direction lowpass ← direction, dynamic-level lowpass ← strength (soft is darker), damping ← instrument decay, tuning allpass ← exact pitch.
-- **Voicing:** guitar, bass and oud differ in decay and body (oud short and woody); harp rings longest; sitar adds a light buzz; violin is pizzicato when flicked, bowed when slid along.
-- **Styles:** Harmonic = octave up, soft attack, pure tone; Arpeggio = three notes 90–120 ms apart; Tremolo = 12–16 re-plucks per second, fading; Double course = two voices an octave apart, about 3 cents detuned; Chord = three voices 10–25 ms apart; Drone = a continuously excited string, low level.
-- **Sympathetic resonance:** strings an octave or fifth away ring quietly, at most 2 extra voices per pluck.
-- **Limits:** 32 voices (quietest oldest dropped first); a master limiter keeps six ringing chord strings under −1 dBFS; a volume slider (Phase 3); the bass (down to 41 Hz) gets some upper harmonics for small speakers, and the app suggests headphones.
+- **Synthesis:** [Extended Karplus–Strong](https://ccrma.stanford.edu/~jos/pasp/Extended_Karplus_Strong_Algorithm.html) in an AudioWorklet (`src/audio/dsp.ts`): impulse plus noise → pick-direction and strength lowpass (soft is darker) → pick-position comb ← flick position; in the loop a lowpass solved from the decay wanted at the note and at 3 kHz, a quicker first stage of the decay, and a tuning allpass ← exact pitch. After the strings (`mixer.ts`): each instrument's body (2–4 resonances), a small stereo room (0.6 s) and the limiter.
+- **Voicing** (`voicing.ts`): guitar clear with a warm box; harp round, plucked near the middle, ringing longest; oud short and woody, each note a pair of strings 4 cents apart; bass round with added upper harmonics; sitar thin and bright with a buzz that sinks as the note rings and strings at C and G ringing underneath; violin pizzicato when flicked, a bowed tone with vibrato when slid along. About equally loud.
+- **Styles** (`playStyles.ts` lists the notes, `player.ts` and the mixer play them to the exact sample): Harmonic = octave up, soft attack, pure tone; Arpeggio = three notes 90–120 ms apart; Tremolo = 14 re-plucks per second, fading over 1.5 s; Double course = two voices an octave apart, 3 cents detuned; Chord = three voices 10–25 ms apart; Drone = a sustained note, low level. Arpeggio and Chord use notes of the major pentatonic that sound good with the string's own note (C: C E G; D: D A D; E: E G C; G: G C E; A: A C E), inside the instrument's range; a downward flick plays low to high. All are about as loud as Single, the drone softer. A new flick on a string replaces its notes still to come and damps what it was sounding.
+- **Drone on and off:** a flick starts it, the next flick stops it; for 0.6 s after either, the hand's swing back does not toggle it. It also stops when its string is removed or changed, and on Clear all, a new player, the player leaving, a hidden tab and leaving live play. `AudioEngine.droning` lists the strings sounding.
+- **Sympathetic resonance** (`sympathy.ts`): pinned strings an octave or fifth away ring quietly at the partial they share, octaves first, at most 2 extra voices per pluck.
+- **Limits:** 32 voices (quietest oldest dropped first, held notes last); a master limiter with 1 ms of look-ahead keeps six ringing chord strings under −1 dBFS; a volume slider (Phase 3); the app suggests headphones. All 32 voices take about 4–6% of one laptop core; the low tier plays 20, without the room, sympathetic strings and paired oud strings.
 - **iPhone silent switch:** `navigator.audioSession.type = "playback"` (Safari 16.4+) keeps Web Audio audible.
 - Recorded samples may come later if synthesis isn't realistic enough.
 
@@ -197,49 +220,53 @@ A **longer string plays a lower note**, notes evenly spaced along the length lik
 
 A string's motion is driven by the same numbers as its sound.
 
-**How a string is drawn:** four layers on one curve: Bloom 16 px, blur 11 (brightness follows amplitude); Glow 5 px, blur 2.6; Colour 2.2 px; Core 0.9 px #FFF8E7. The low tier draws a single halo without blur. A swinging string shows a faint lens of its swing width; anchors are a glowing dot with a white centre and a slowly pulsing ring; a spark runs along a string until it pins; pinned strings breathe (glow over about 4 s, a pixel of drift).
+**How a string is drawn** (`src/render/strings.ts`): four layers on one curve: Bloom 16 px, blur 11 (brightness follows the sound); Glow 5 px, blur 2.6; Colour 2.2 px; Core 0.9 px #FFF8E7. The low tier draws a single halo without blur. A style draws the glow, colour and core once per line and one bloom (`styleLines.ts`; the first line is the lowest note's; an arpeggio's lines rest at stepped brightness). Anchors are a glowing dot with a white centre; a gleam runs along a string until it pins; pinned strings breathe (glow over about 4 s, a pixel of drift). The note name stands still while the string swings.
 
-**How a plucked string moves:** fading standing waves
+**How a plucked string moves** (`src/model/vibration.ts`): fading standing waves
 
 ```latex
-y(x,t) = \sum_{n=1}^{6} A_n \sin\left(\frac{n \pi x}{L}\right) \cos(2 \pi f_n t) \, e^{-t/\tau}
+y(x,t) = \sum_{n=1}^{6} A_n \sin\left(\frac{n \pi x}{L}\right) \cos(2 \pi f_n t) \, e^{-t/\tau_n}
 ```
 
-Aₙ from the pluck position (near an end: a sharp kink; middle: a smooth arc), height from flick strength, τ from the instrument's decay; frequencies slowed to be visible, keeping their ratios.
+Aₙ from the pluck position (near an end: a sharp kink that runs along the string; middle: a smooth arc), height from flick strength, first swing the way the finger went; frequencies slowed to be visible, keeping their ratios. τₙ from the instrument's voicing (`decayTime`, `earlyLoss`, shared with the synthesis): a quick first drop, a long tail, upper harmonics fading sooner. Everything is a function of time, so the screen and a recording can draw the same moment.
+
+**Styles in motion** (`src/render/stringMotion.ts`, from the sound's own note list, `playStyles.ts`): each chord, arpeggio and double line starts when its note sounds and lights up then; tremolo is struck again with every stroke while its light only fades; harmonic swings in halves around a still middle; a drone moves for as long as `AudioEngine.droning` lists it; a bowed string keeps a small steady swing; strings ringing along shimmer in the harmonic they share.
 
 **Hand tracking overlay:** for every hand, 21 joint dots, lines along fingers and palm, fingertip rings (filled while pinching), corner brackets and a label ("HAND A · INDEX PINCH · 98%"); a setting can hide it for recordings.
 - **Pinch ring:** as a finger's score builds, a ring at the pinch point fills in the colour of the instrument it would make; one short pulse when it triggers (no growth with reduced motion). Main player's hands only (anyone's before there is one).
 - **The skeleton shows the instrument:** ink when not pinching; one hand pinching previews its same-finger instrument; both show the pair's instrument (or stay default, tagged "No instrument"); hands holding a string keep its colour, fading back after letting go; other people's hands faded grey. Changes cross-fade over about 150 ms from the current mix. A name tag above each pinching hand means colour is never the only cue.
 - **Debug view** (`?dev=1`): "Colour hands by source" (full frame cyan, re-find pink, pose seed orange, zoom violet, coasting grey, drawn 50 ms+ ahead yellow, with age) and "Raw MediaPipe only".
 
-**Effects** (Phase 2): hand found → skeleton; pinch locks → a small flash per anchor; stretching → slight sag, note above the middle; pin → one wobble and a soft glow burst; pluck → a wave, brighter glow, a few sparks; ringing → glow fades with the sound, faint afterimage; mute → stiffens and dims; delete → frays into particles.
+**Effects:** pinch locks → a small ring opens at that end; stretching → slight sag; pin → one wobble and a soft glow; pluck → a wave of light to both ends, a small flare and 3–7 sparks at the finger, a faint afterimage while it swings; mute → stiffens and dims, then comes back; delete → frays into dashes and dust; undo → just fades in or out. Effects on a string travel with it (`DrawableString.fx`, drawn by `drawStrings`); sparks and dust are one fixed pool of 96 (`particles.ts`, drawn by `drawEffects` in any canvas). The low tier has no particles, afterimage or strings ringing along.
 
 **Camera treatment:** mirrored, darkened to about 35%, slightly desaturated, on a display canvas (tracking gets the original frames). With segmentation: a faint outline glow, darker room.
 
-**Comfort:** no full-screen flashes; pluck flashes small and under three per second (WCAG 2.3.1). Reduced motion: no sparks, afterimages or blinking; smaller swings.
+**Comfort:** no full-screen flashes; small flashes at most twice a second in one area (`flashLimit.ts`), and a string's light stays up between fast flicks instead of flaring each time (WCAG 2.3.1: under three). Reduced motion: no sparks, dust, waves, flares, afterimages or blinking; swings at 35%; a tremolo is one fading stroke.
 
 ## UI layout
 
-The camera fills the window; controls float on thin bars, clear of the notch and home bar; buttons 44 px+ on phones, palette chips 40 px+. Controls fade to 30% after 3 s without mouse movement (Phase 3).
+The camera fills the window; controls float on thin bars, clear of the notch and home bar; buttons and palette chips 44 px+ on phones (chips 38 px on screens under 336 px high). Controls fade to 30% after 3 s without mouse movement (Phase 3).
 
 **Now (Phase 1a):**
 
-| Screen | Controls (counter n/6, **Clear all**, **Switch player** with 2+ people) | Palette | Dev tools (`?dev=1`) |
+| Screen | Controls (**More** (⋯), **Switch player** with 2+ people, counter n/6, **Undo**, **Clear all**) | Palette | Dev tools (`?dev=1`) |
 | --- | --- | --- | --- |
 | Laptop, tablet | bottom right | right edge | panel bottom left |
-| Phone, portrait | row at the bottom centre (thumb reach) | low on the left | pill top right |
+| Phone, portrait | row at the bottom centre (thumb reach), in the room below the image | low on the left, ending at the image's bottom edge | pill top right |
 | Phone, landscape | column on the right | left edge | readout beside the logo |
 
-Messages (distance, camera slowing down, notes like "Six strings is the limit — the oldest one faded away") stack under the top bar, below the debug readout. "Looking for your hands…" sits in the middle (lower in landscape), below the messages; the switch-player question is a small middle card. A two-line toggle **"Advanced: choose instrument by finger"** (`aria-pressed`) sits with the controls. Browser tests check at 390×844 and 844×390, with every hint shown, that nothing overlaps.
+**Style button:** on the camera image, because a pointing finger can't reach the room around it: under the palette on laptops, low on the right on upright phones (not at the very bottom, where the pointing hand would be out of view), beside the logo sideways. The list opens over the image and closes again.
 
-**Full HUD (Phase 3):** logo top left; camera picker, scale, octave, light/dark, settings and help top right; a round record button with timer bottom centre; the instrument legend (chips with finger pairs; tap to select; lit when its pinch is seen) and the style as finger-count dots bottom left; counter and Clear all bottom right. A skippable first-visit guide over the live camera (pinch → stretch → flick, then finger counts). A permission screen that explains video stays on the device before the browser asks; its Start button also enables sound. Problem screens with a next step: camera blocked, none, in use, model failed, browser too old, too dark, one hand visible, hand cut off at the edge.
+Messages (distance, camera slowing down, notes like "Six strings is the limit — the oldest one faded away") stack under the top bar, below the debug readout. "Looking for your hands…" sits just below the two dashed hand outlines (above them where there is no room), below the messages, never over the outlines or the palette (upright phones: beside the palette); the switch-player question is a small middle card, which closes by itself when the app settles the switch without it (a takeover after 8 s). The round **Record** button sits at the bottom centre (upright phones and tablets: above the controls row; upright phones with too little room under the image, such as an iPhone SE or Safari with its bars: a small button at the end of that row, `short-band`; sideways phones: bottom right, under the controls column); while recording it is a wider button with a red dot, the time and a stop square. Only one popover is open at a time (string menu, style list, More); starting a recording or choosing a camera closes More, which never covers Stop. **Keyboard:** the buttons work with it, but strings can't be drawn, played or selected by keyboard alone. Rarely needed controls are in the **More** panel (`src/ui/morePanel.ts`), so the row stays short: the toggle **"Advanced: choose instrument by finger"** and **"Hand tools"** (`aria-pressed`), the **Camera** list with 2+ cameras, and "Play with the camera" while playing by touch. On phones the messages stay between the palette and the controls column, wrapping rather than running under them; sideways they use the strip at the top, right of the style button, off the strings. "Looking for your hands…" and the outlines go once there is a string, or one is being drawn by touch. A selected chip's text is at least 4.5:1 on its colour (light mode: indigo #15132B on Guitar, Harp, Bass and Sitar, white on Violin and Oud). `tests/e2e/layout.spec.ts` checks nine sizes (iPhones with Safari's bars, a small Android phone, an upright tablet, a laptop): controls clear of each other, 44 px, Stop in reach; `TAUT_SHOTS=<folder>` saves pictures of the main ones. Browser tests check at 390×844 and 844×390, with every hint shown (the slow-tracking one too), that nothing overlaps, and the chip contrast in light and dark.
+
+**Full HUD (Phase 3):** logo top left; camera picker, scale, octave, light/dark, settings and help top right; the instrument legend (chips with finger pairs; tap to select; lit when its pinch is seen) and the style as finger-count dots bottom left; counter and Clear all bottom right. A skippable first-visit guide over the live camera (pinch → stretch → flick, then finger counts). A permission screen that explains video stays on the device before the browser asks; its Start button also enables sound. Problem screens with a next step: camera blocked, none, in use, model failed, browser too old, too dark, one hand visible, hand cut off at the edge.
 
 ## Phones and tablets
 
 Same web app in Safari (iPhone, iPad) and Chrome (Android).
-- **Prop the phone up** (both hands must be free; the guide says so). **Touch mode** (Phase 1b): two fingers on screen draw a string, a swipe plucks; also a testing tool.
-- **Portrait and landscape**, never locked. One video-to-screen transform, recalculated on every resize, covers video, hands, strings, tags and taps. **Strings live in camera space** (centred on the image, in units of its shorter side), so rotation keeps their place and pitch. Strings partly off screen are clipped at the edge (Liang–Barsky); wholly off, pulled in along the nearest edge; never deleted; plucking uses the visible part.
-- The model loads and the GPU warms up during the start screen, so the first hand is found fast. Wake Lock keeps the screen on; full height with `100dvh`.
+- **Prop the phone up** (both hands must be free; the guide says so). **Play by touch** needs no camera (Gesture system).
+- **Portrait and landscape**, never locked. One video-to-screen transform (`viewTransform`, `src/tracking/coords.ts`), recalculated on every resize, covers video, hands, strings, tags, taps, plucks and the gesture pipeline. **Upright** (screen taller than wide) the camera image fits the screen's width, so none of its sides is cut and both hands fit at a comfortable distance; the room above and below is the Memphis background (indigo or Paper, an outline along the image's edge, the confetti) and holds the logo, messages and controls. Where covering cuts at most a tenth (iPad upright), it covers. A landscape image on an upright screen (a webcam in a narrow window) shows as a centred square with its sides cut, never a thin strip. **Sideways and on laptops** the image covers the screen as before. `?dev=1` shows the camera size delivered and the share of the image on screen ("960×1280 … · 100% shown"). **Strings live in camera space** (centred on the image, in units of its shorter side), so rotation keeps their place and pitch. Strings partly off screen are clipped at the edge of the screen, or of the image where it is smaller (upright: the room above and below is out of reach) (Liang–Barsky); wholly off, pulled in along the nearest edge; never deleted; plucking uses the visible part.
+- The model loads and the GPU warms up during the start screen, so the first hand is found fast. The Screen Wake Lock keeps the screen on while playing (where offered: Chrome and Edge 84+, Safari 16.4+, Firefox 126+), asked for at the Start tap (Safari grants it only there) and again when the page comes back (`src/ui/wakeLock.ts`); full height with `100dvh`.
 
 ## Latency and performance
 
@@ -259,12 +286,14 @@ Target: **under 100 ms from flick to sound** (the usual real-time limit; a webca
 
 ## Recording (Phase 4)
 
-Saves a video of what the canvas shows, with the sound; nothing is uploaded.
-- A fixed 1920×1080 or 1080×1920 canvas (cropped around you): a Retina canvas would overload the encoder.
-- The original camera image without the dark or colour filter, with strings, plucks, effects (optionally the skeleton), note labels and a "made with Taut" mark drawn in; buttons stay out. The glow may need a stronger outline on bright video.
-- Audio from the master output via a `MediaStreamDestination`; microphone off by default (on iPhone it lowers playback, WebKit bug 236219).
-- Format via `MediaRecorder.isTypeSupported()`, MP4 preferred: Chrome/Edge 126+ MP4 or WebM; Safari 14+ / iOS 14.3+ MP4 (WebM from 18.4); Firefox WebM. Chrome and Safari write fragmented MP4; WebM lacks a duration, patched before download. Test Safari early (blank-video bugs, WebKit bug 229611).
-- Record → 3-2-1 → red dot and timer → stop → preview (Play, Download, Discard); 60 s limit by default.
+The round **Record** button (`src/record/`, not the dev tools' landmark recorder) shows while playing live, where the browser can record. Press → 3-2-1 (press again to cancel) → red dot and time → press to stop, or 60 s → preview card: play, **Save**, **Share** (where the browser can share files; on iPhone the way into Photos, and the card says so), **Discard** (asks once more unless saved or shared). Nothing is uploaded, and the card says that too. Play waits while the card is open.
+- **Picture** (`compositor.ts`): the camera image as it is, mirrored, without the dark or colour filter; strings, plucks and note names with a dark edge so they read on a bright picture; a small "made with Taut" mark. Always the dark mode's bright string colours. Buttons, messages and instrument tags stay out. Hand lines are an option on the preview card for the next video (off by default; localStorage `taut.videoHands`).
+- **Size** (`layout.ts`): 1080×1920 when the camera image is upright, else 1920×1080 (720p in the low tier), fixed until the end even if the phone turns. The whole camera image always shows, so no string end is cut: a 16:9 image fills the video; an upright 3:4 one has indigo Memphis bands above and below (filling 9:16 would cut a quarter of its width, where the hands are).
+- **Cost:** drawn only while recording, at 30 fps, or less often when a frame takes over 11 ms to draw (never more than a third of the time, at least 10 fps), so hand tracking keeps its pace.
+- **Sound:** `AudioEngine.recordingStream()`; no microphone (on iPhone it lowers playback, WebKit bug 236219).
+- **Format** (`format.ts`): MP4 with H.264 and AAC where `MediaRecorder.isTypeSupported` says so, else WebM; 8 Mbit/s (4.5 at 720p). WebM comes without a length, so it is written in before saving (`webm.ts`); fragmented MP4 needs nothing. Files are named `Taut-2026-12-23-0148.mp4`.
+- **Interruptions:** camera stopped, page hidden, recorder error: what was recorded is kept and the card says why. Under half a second is dropped.
+- **Safari** (from WebKit's bug list; needs a check on a real iPhone): the canvas stays in the page, opaque, and is drawn before the start and on every frame (bugs 181663, 229611); data comes once a second (Safari 26 gave empty pieces for shorter times, bug 301507); a missing "stop" event is not waited for longer than 4 s. iOS 26.0 and 26.1 could lose part of an MP4 (bug 299164, fixed in 26.2).
 
 ## Testing and quality checks
 
@@ -281,7 +310,7 @@ Claude Code can't see a camera or hear sound; the app is checked through recordi
 
 **Automated tests**
 1. **Vitest:** fixtures through the gesture engine and string model; every gesture or sound change comes with fixture or `OfflineAudioContext` tests. `tests/unit/pureLogic.test.ts` fails if `src/gestures` or `src/model` uses the DOM, camera, canvas or audio.
-2. **Audio:** offline-rendered notes within ±5 cents; six ringing chord strings never above −1 dBFS.
+2. **Audio:** offline-rendered notes within ±5 cents (every note of every window, every style, the bow); loudness between instruments and styles within a few dB; no clicks at start or stop, silence at the end; six ringing chord strings never above −1 dBFS.
 3. **Playwright:** Chromium and Firefox with their fake cameras; WebKit (no fake camera) runs replay, page-load and sound tests only. Dev builds expose app state to tests. App tests open `/play/`; `landing.spec.ts` checks the landing page at ten screen sizes.
 4. **CI** on every pull request: unit tests, then Chromium and Firefox (blocks merging; aim under 12 minutes); WebKit in a separate, non-blocking job.
 5. **Firefox on GitHub's machine has no WebGL**, so hand tracking cannot start there (MediaPipe reads every image through WebGL, even on the CPU). A CI step (`scripts/ci/firefox-webgl.mjs`) checks and prints it; without WebGL, the Firefox tests tagged `@tracker` are left out and the others run (landing page, page load, the no-WebGL message, replays that need no tracker). **Not checked automatically in Firefox there:** live hand tracking on the fake camera (worker and main thread, 2 and 6 hands, far-hands zoom, One Euro sliders, confidence), and everything after the tracker is ready: strings and pinning, plucking render time, pinch rings, pointing, the instrument picker and string tags, finger-pair mode, live-vs-replay parity, guided play, the Pinch and Angles tests, calibration, the "Come closer" and side-on hints, several people, and the phone layouts. Chromium checks all of these on CI; Firefox runs them locally (`npx playwright test --project=firefox`) and wherever it has WebGL. Check Firefox by hand before a release.
@@ -297,7 +326,7 @@ Claude Code can't see a camera or hear sound; the app is checked through recordi
 | Firefox for Android | untested | expected like desktop Firefox |
 | WebGL off or unavailable (hardware acceleration off, blocked graphics driver) | no | "Hand tracking needs WebGL … turn on hardware acceleration … or try another browser", on the start card at once |
 | plain http (not localhost) | no | "Please open Taut with https://" (the camera needs a secure page) |
-| no camera API | no | "This browser does not let pages use the camera"; touch mode later |
+| no camera API | no | "This browser does not let pages use the camera"; Play by touch is offered |
 
 **By hand before each release:** laptop camera in Chrome, Safari or Edge, and Firefox (all gestures and styles; MP4 and WebM recording); laptop with a USB webcam (switching cameras while playing); iPhone propped up in Safari (silent switch on; recording; speed after 10 minutes); Android propped up in Chrome (speed; recording). Also a dim room, a bright window behind you, long sleeves, a second person walking in.
 
@@ -306,20 +335,20 @@ Claude Code can't see a camera or hear sound; the app is checked through recordi
 Seven phases, each ending in a working app on laptops and phones; one phase per pull request.
 
 0. **Foundations:** done.
-1. **Gestures with basic sound.** 1a done (strings, pinning, plucking, six instruments, Simple mode, length-to-pitch, coloured skeleton, portrait and landscape, main player, phone basics). The recognition audit (rounds 1–3, two QA rounds; see history) is in review; next, record Guided play on laptop and phone. **1b:** multi-finger pinches and the seven styles, mute, grab, delete, re-tune, touch mode, the camera picker.
-2. **Sound and motion:** full voicing, style recipes, bowing, sympathetic resonance, standing-wave animation and effects.
+1. **Gestures with basic sound.** 1a done (strings, pinning, plucking, six instruments, Simple mode, length-to-pitch, coloured skeleton, portrait and landscape, main player, phone basics). The recognition audit (rounds 1–3, two QA rounds; see history) is in review; next, record Guided play on laptop and phone. **1b** built: the seven styles chosen on screen, editing strings by touch or mouse, undo, hand tools (off by default), play by touch, switching cameras. Left: counting fingers (needs recordings of multi-finger pinches), and trying the hand tools with real hands before turning them on for everyone.
+2. **Sound and motion:** voicing, style recipes, bowing and sympathetic resonance built (need a listening check); standing-wave animation and effects.
 3. **Brand and UI:** full HUD and legend in light and dark, onboarding, settings (scale, octave, volume, Simple mode, calibration), problem screens, reduced motion.
-4. **Recording.**
+4. **Recording.** Done; needs a check on a real iPhone.
 5. **Polish:** latency tuning, optional predictive plucking, more maqam scales, optional samples, an offline version; **1080p when the player is far** (hands under about 15% of the frame), only on cameras that give 25 fps or more there.
 6. **Cleanup:** remove dead code, unused files, duplicate fixtures, unused dependencies and models, dev leftovers, old screenshots, temporary scripts; report repo, site and local folder sizes before and after.
 
-**Still to build or decide:** a pose-based palm/back check (flipped skeletons); close range beyond the message; a default detection cap on phones (needs the `?detectfps` heat test); whether both hands leaving should pin rather than cancel; an undo button; a live length bar; a frame watchdog only if Safari still shows no frames.
+**Still to build or decide:** a pose-based palm/back check (flipped skeletons); close range beyond the message; a default detection cap on phones (needs the `?detectfps` heat test); on slow devices, comparing GPU and CPU once and keeping the faster one per device (left out of the phone-view PR: it needs a second model loaded and a live tracker swap, checked on a real slow device); a live length bar; a frame watchdog only if Safari still shows no frames.
 
 **Decisions**
 - Name: Taut. Longer string = lower note, evenly spaced (every note equally easy to hit).
 - Phones are supported from the first release.
 - Picker mode stays the default until finger pairs reach 90% correct instruments in Guided play.
-- Styles: a single finger on one hand picks the instrument for Harmonic, Arpeggio and Tremolo; multi-finger strings use the selected instrument. Bass and sitar skip those three for now.
+- Styles are chosen on screen first; finger counts wait for recordings of multi-finger pinches. With finger counts: a single finger on one hand picks the instrument for Harmonic, Arpeggio and Tremolo; multi-finger strings use the selected instrument. Bass and sitar skip those three for now.
 - Simple mode is the default for first-time users; the guide unlocks the other styles.
 - Tracking starts from MediaPipe's own settings and adds a mechanism only when measured to help without costing smoothness (`new`).
 - The left/right label never decides alone (only ties, and palm vs back).

@@ -93,12 +93,19 @@ export interface ScreenInfo {
  * after a rotation part of one can fall outside the screen. It is then
  * clipped to the screen edge (never deleted); one that is entirely off-screen
  * is pulled in to lie along the nearest edge. Null when nothing is left.
+ * The edge is the screen's, or the camera image's where the image is smaller
+ * (upright phones: the bands above and below the image are out of reach).
  */
 export function screenSegment(s: { a: Pt; b: Pt }, size: Size, view: ViewTransform, screen: ScreenInfo): [Pt, Pt] | null {
   const a = spaceToCanvas(s.a, size, view);
   const b = spaceToCanvas(s.b, size, view);
   const m = screen.margin;
-  const rect = { x0: m, y0: m, x1: screen.width - m, y1: screen.height - m };
+  const rect = {
+    x0: Math.max(m, view.offsetX + m),
+    y0: Math.max(m, view.offsetY + m),
+    x1: Math.min(screen.width - m, view.offsetX + view.drawWidth - m),
+    y1: Math.min(screen.height - m, view.offsetY + view.drawHeight - m),
+  };
   const clipped = clipSegment(a, b, rect);
   if (clipped) return clipped;
   const clamp = (p: Pt) => ({ x: Math.min(rect.x1, Math.max(rect.x0, p.x)), y: Math.min(rect.y1, Math.max(rect.y0, p.y)) });

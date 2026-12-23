@@ -39,7 +39,7 @@ scope.onmessage = async (e: MessageEvent<ToPoseWorker>) => {
     try {
       await load();
       if (!pose) {
-        post({ type: 'pose-result', id: msg.id, poses: null, poseMs: 0, error: failed || 'pose unavailable' });
+        post({ type: 'pose-result', id: msg.id, poses: null, poseMs: 0, error: failed || 'pose unavailable', loadFailed: true });
         return;
       }
       const t0 = performance.now();

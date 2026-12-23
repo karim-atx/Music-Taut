@@ -24,6 +24,8 @@ interface State {
   people: { id: number; hands: number; screen: { x: number; y: number } }[];
   drawMs: number;
   looking: boolean;
+  /** Sparks and dust in the air. */
+  particles: number;
 }
 
 const state = (page: Page): Promise<State> => page.evaluate(() => (window as unknown as { __taut: { state(): State } }).__taut.state());
@@ -74,12 +76,18 @@ test('replay: both hands pinch → a string appears, the skeleton takes its colo
 test('sound: every instrument is in tune (within 5 cents) and 40 notes at once stay under −1 dBFS (OfflineAudioContext)', async ({ page }) => {
   await page.goto('./?dev');
   const r = await page.evaluate(() =>
-    (window as unknown as { __taut: { audioSelfTest(): Promise<{ pitches: { instrument: string; midi: number; cents: number }[]; polyphony: { peakDb: number; peak: number } }> } }).__taut.audioSelfTest(),
+    (window as unknown as { __taut: { audioSelfTest(): Promise<{ pitches: { instrument: string; midi: number; cents: number }[]; polyphony: { peakDb: number; peak: number }; styles: { style: string; peak: number; endPeak: number }[] }> } }).__taut.audioSelfTest(),
   );
   expect(r.pitches).toHaveLength(12);
   for (const p of r.pitches) expect(Math.abs(p.cents), `${p.instrument} ${p.midi}: ${p.cents} cents`).toBeLessThan(5);
   expect(r.polyphony.peakDb).toBeLessThanOrEqual(-1 + 1e-3);
   expect(r.polyphony.peak).toBeGreaterThan(0.3);
+  expect(r.styles).toHaveLength(7);
+  for (const s of r.styles) {
+    expect(s.peak, s.style).toBeGreaterThan(0.02);
+    if (s.style === 'drone') expect(s.endPeak, s.style).toBeGreaterThan(0.01);
+    else expect(s.endPeak, s.style).toBeLessThan(0.01);
+  }
   console.log('audio self-test', JSON.stringify(r));
 });
 
@@ -99,6 +107,50 @@ test('six strings vibrating with two coloured hands: render time', { tag: '@trac
   expect(Math.max(...samples)).toBeLessThan(16);
 });
 
+type Api = { __taut: { state(): State; pluckAll(): void } };
+
+test('effects: plucks and deleting give a few particles, never more than the pool, and they are gone soon after', { tag: '@tracker' }, async ({ page }) => {
+  await replay(page, 'six.json', sixStringsScenario(20000));
+  await expect.poll(async () => (await state(page)).strings.filter((s) => s.state === 'pinned').length, { timeout: 15000 }).toBe(6);
+  const seen = await page.evaluate(async () => {
+    const { state, pluckAll } = (window as unknown as Api).__taut;
+    let most = 0;
+    // Ten flicks of every string in a second.
+    for (let i = 0; i < 10; i++) {
+      pluckAll();
+      await new Promise((r) => setTimeout(r, 100));
+      most = Math.max(most, state().particles);
+    }
+    return most;
+  });
+  expect(seen).toBeGreaterThan(0);
+  expect(seen).toBeLessThanOrEqual(96);
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  const dust = (await state(page)).particles;
+  expect(dust).toBeGreaterThan(6);
+  expect(dust).toBeLessThanOrEqual(96);
+  await expect.poll(async () => (await state(page)).particles, { timeout: 5000 }).toBe(0);
+});
+
+test('reduced motion: strings still answer a flick, with no particles', { tag: '@tracker' }, async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await replay(page, 'six.json', sixStringsScenario(20000));
+  await expect.poll(async () => (await state(page)).strings.filter((s) => s.state === 'pinned').length, { timeout: 15000 }).toBe(6);
+  const seen = await page.evaluate(async () => {
+    const { state, pluckAll } = (window as unknown as Api).__taut;
+    pluckAll();
+    let most = state().particles;
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      most = Math.max(most, state().particles);
+    }
+    return most;
+  });
+  expect(seen).toBe(0);
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  expect((await state(page)).particles).toBe(0);
+});
+
 for (const [w, h, name] of [
   [390, 844, 'portrait'],
   [844, 390, 'landscape'],
@@ -107,7 +159,7 @@ for (const [w, h, name] of [
     // bypassCSP: lets the test add a style that forces normally-hidden pieces into view.
     test.use({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, bypassCSP: true });
 
-    test('UI pieces never overlap (logo, readout, hints, message, Looking…, controls, dev tools)', { tag: '@tracker' }, async ({ page }) => {
+    test('UI pieces never overlap (logo, readout, hints, slow-tracking message, Looking…, controls, palette, dev tools)', { tag: '@tracker' }, async ({ page }) => {
       await page.goto('./?dev=1');
       await page.getByRole('button', { name: 'Start camera' }).click();
       await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
@@ -115,7 +167,7 @@ for (const [w, h, name] of [
       await expect(page.locator('#looking')).toBeVisible();
       await page.evaluate(() => (window as unknown as { __taut: { toast(t: string): void } }).__taut.toast('Six strings is the limit — the oldest one faded away'));
       // Show the distance hint and the Switch player button too (the app hides them each frame when not needed).
-      await page.addStyleTag({ content: '#distance-hint[hidden], #toast[hidden], #camera-fps-hint[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
+      await page.addStyleTag({ content: '#distance-hint[hidden], #toast[hidden], #camera-fps-hint[hidden], #slow-hint[hidden] { display: block !important } #switch-button[hidden] { display: inline-block !important }' });
       await expect(page.locator('#distance-hint')).toBeVisible();
       await expect(page.locator('#switch-button')).toBeVisible();
       await expect(page.locator('#hud')).toBeVisible();
@@ -124,7 +176,9 @@ for (const [w, h, name] of [
       // The instrument palette is shown by default (picker mode).
       await expect(page.locator('#palette')).toBeVisible();
       // All three hints at once (the slow-camera one too): the worst case for the middle of a phone screen.
-      const ids = ['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette'];
+      // The slow-tracking message is the longest; the app never shows it with the slow-camera one, but both at once is
+      // the worst case.
+      const ids = ['video-button', 'topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'slow-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette', 'style-button'];
       const boxes: { id: string; x: number; y: number; width: number; height: number }[] = [];
       for (const id of ids) {
         const el = page.locator(`#${id}, .${id}`).first();
@@ -132,7 +186,7 @@ for (const [w, h, name] of [
         const b = await el.boundingBox();
         if (b) boxes.push({ id, ...b });
       }
-      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette']));
+      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['video-button', 'topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'slow-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette', 'style-button']));
       const overlaps: string[] = [];
       for (let i = 0; i < boxes.length; i++)
         for (let j = i + 1; j < boxes.length; j++) {
@@ -183,6 +237,16 @@ test.describe('several people', () => {
     const after = await state(page);
     expect(after.mainPlayer).not.toBe(before.mainPlayer);
     await expect(page.locator('#toast')).toContainText('strings cleared');
+  });
+
+  test('the switch question closes when the app settles it by itself', { tag: '@tracker' }, async ({ page }) => {
+    await replay(page, 'two-people.json', twoPeopleScenario(20000));
+    await expect.poll(async () => (await state(page)).strings.filter((x) => x.state === 'pinned').length, { timeout: 5000 }).toBe(1);
+    await page.locator('#switch-button').click();
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    // Settled without its buttons (as when a takeover confirms itself after 8 s): the box must not stay open.
+    await page.evaluate(() => (window as unknown as { __taut: { act(a: unknown): void } }).__taut.act({ type: 'confirm', accept: true }));
+    await expect(page.getByRole('alertdialog')).toBeHidden();
   });
 
   test('tapping on another person switches to them (no strings: no question)', { tag: '@tracker' }, async ({ page }) => {

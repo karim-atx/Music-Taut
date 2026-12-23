@@ -21,6 +21,7 @@
  * (the same code the app runs live) and `compareDecisions` checks that every
  * decision matches. Any mismatch is a bug: live and replay must agree.
  */
+import type { StyleId } from '../model/styles';
 import { FINGERS, type Finger, type InstrumentId } from '../model/instruments';
 import type { EngineOutput } from '../gestures/engine';
 import { PlayPipeline, type PlayAction } from '../gestures/pipeline';
@@ -46,7 +47,8 @@ export interface HandDecision {
 }
 
 export type StringDecision =
-  | { type: 'created'; id: number; instrument: InstrumentId; fingers: [Finger, Finger]; hands: [number | null, number | null]; chosenBy: string }
+  /** `style`: only when it is not Single (logs from before the styles have none). */
+  | { type: 'created'; id: number; instrument: InstrumentId; fingers: [Finger, Finger]; hands: [number | null, number | null]; chosenBy: string; style?: StyleId }
   /** `maxLengthPalms`: the longest it was while live; pinned well under it means it was let go too soon (Round 3). */
   | { type: 'pinned'; id: number; instrument: InstrumentId; note: number; lengthPalms?: number; maxLengthPalms?: number }
   /** An end of the live string slipped (why), was re-grabbed (by which hand, after how long) or pinned after its grace (Round 3). */
@@ -55,6 +57,10 @@ export type StringDecision =
   | { type: 'cancelled'; id: number }
   | { type: 'removed'; id: number; reason: string }
   | { type: 'instrument'; id: number; instrument: InstrumentId; from: InstrumentId }
+  | { type: 'style'; id: number; style: StyleId; from: StyleId }
+  | { type: 'edited'; id: number; what: 'move' | 'retune'; note: number }
+  | { type: 'muted'; id: number }
+  | { type: 'undone'; what: string; changed: number[] }
   | { type: 'no-instrument'; fingers: [Finger, Finger] };
 
 export interface FrameDecision {
@@ -124,7 +130,7 @@ export function stringDecisions(events: EngineOutput['strings']): StringDecision
   return events.map((e): StringDecision => {
     switch (e.type) {
       case 'created':
-        return { type: 'created', id: e.string.id, instrument: e.string.instrument, fingers: [...e.string.fingers], hands: [e.string.aHand, e.string.bHand], chosenBy: e.string.chosenBy };
+        return { type: 'created', id: e.string.id, instrument: e.string.instrument, fingers: [...e.string.fingers], hands: [e.string.aHand, e.string.bHand], chosenBy: e.string.chosenBy, ...(e.string.style !== 'single' ? { style: e.string.style } : {}) };
       case 'pinned':
         return { type: 'pinned', id: e.string.id, instrument: e.string.instrument, note: e.string.note, lengthPalms: r5(e.string.lengthPalms), maxLengthPalms: r5(e.string.maxLengthPalms) };
       case 'end': {
@@ -141,6 +147,14 @@ export function stringDecisions(events: EngineOutput['strings']): StringDecision
         return { type: 'removed', id: e.id, reason: e.reason };
       case 'instrument':
         return { type: 'instrument', id: e.string.id, instrument: e.string.instrument, from: e.from };
+      case 'style':
+        return { type: 'style', id: e.string.id, style: e.string.style, from: e.from };
+      case 'edited':
+        return { type: 'edited', id: e.string.id, what: e.what, note: e.string.note };
+      case 'muted':
+        return { type: 'muted', id: e.string.id };
+      case 'undone':
+        return { type: 'undone', what: e.what, changed: [...e.changed] };
       case 'no-instrument':
         return { type: 'no-instrument', fingers: [...e.fingers] };
     }

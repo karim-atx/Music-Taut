@@ -141,7 +141,7 @@ describe('making a string', () => {
     expect(board.strings[0]!.b.x).toBeCloseTo(0.2, 9);
   });
 
-  it('one hand lost: its end slips and pins (the other hand keeps holding); both hands lost for over 500 ms cancels', () => {
+  it('one hand lost: its end slips and pins (the other hand keeps holding); both hands lost: pins at its last steady length after 500 ms', () => {
     const board = new StringBoard();
     for (let t = 0; t <= 300; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
     const ev: StringEvent[] = [];
@@ -152,10 +152,45 @@ describe('making a string', () => {
 
     const gone = new StringBoard();
     for (let t = 0; t <= 300; t += 33) gone.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
+    const note = gone.strings[0]!.note;
     const ev2: StringEvent[] = [];
-    for (let t = 333; t <= 1000; t += 33) ev2.push(...gone.update([], t));
-    expect(ev2.some((e) => e.type === 'cancelled')).toBe(true);
-    expect(gone.strings).toHaveLength(0);
+    // Still in time: nothing pinned yet.
+    for (let t = 333; t <= 333 + 400; t += 33) ev2.push(...gone.update([], t));
+    expect(ev2.some((e) => e.type === 'pinned')).toBe(false);
+    for (let t = 766; t <= 1000; t += 33) ev2.push(...gone.update([], t));
+    expect(ev2.some((e) => e.type === 'cancelled')).toBe(false);
+    expect(ev2.some((e) => e.type === 'pinned')).toBe(true);
+    expect(gone.strings).toHaveLength(1);
+    const s = gone.strings[0]!;
+    expect(s.state).toBe('pinned');
+    // Where the fingers last were: same length, same note.
+    expect(s.a.x).toBeCloseTo(-0.2, 9);
+    expect(s.b.x).toBeCloseTo(0.2, 9);
+    expect(s.note).toBe(note);
+  });
+
+  it('both hands gone from a string not meant (just started, or never pulled out): dropped, nothing pinned', () => {
+    for (const [heldMs, half] of [[132, 0.2], [600, 0.03]] as const) {
+      const board = new StringBoard();
+      const ev: StringEvent[] = [];
+      for (let t = 0; t <= heldMs; t += 33) ev.push(...board.update([hand(1, -half, 'index', 1, 0), hand(2, half, 'index', 1, 0)], t));
+      expect(board.live).not.toBeNull();
+      for (let t = heldMs + 33; t <= heldMs + 900; t += 33) ev.push(...board.update([], t));
+      expect(ev.at(-1)!.type).toBe('cancelled');
+      expect(board.strings).toHaveLength(0);
+      // And the next string starts as usual.
+      expect(makeString(board, ['index', 'index'], 3000, 0.2, 0, 2).at(-1)!.type).toBe('pinned');
+    }
+  });
+
+  it('both hands lost, one back within 500 ms: it picks its end up again and the string goes on', () => {
+    const board = new StringBoard();
+    for (let t = 0; t <= 300; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
+    for (let t = 333; t <= 600; t += 33) board.update([], t);
+    const ev: StringEvent[] = [];
+    for (let t = 633; t <= 700; t += 33) ev.push(...board.update([hand(1, -0.21, 'index', 3, 633)], t));
+    expect(ev).toContainEqual(expect.objectContaining({ type: 'end', end: 'a', what: 'regrab' }));
+    expect(board.strings[0]!.state).toBe('live');
   });
 
   it(`QA round 2: one hand slips while the other still holds: its end waits (${slipHeldMs} ms), so a re-pinch 900 ms later still continues the string`, () => {

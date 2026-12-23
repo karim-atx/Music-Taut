@@ -264,10 +264,15 @@ export const GESTURES = {
     pinHistoryMs: 1200,
     pinRewindMs: 250,
     /**
-     * A stretching string is cancelled if both its hands are out of view this long (one lost hand: its end slips and
-     * pins after `regrabMs`; both lost: no pin, the cancel decides).
+     * Both hands out of view mid-stretch: the string pins at its last steady length (each end where its fingers were
+     * last closed) after this long, unless a hand comes back first. Before, it was cancelled; on slow devices hands
+     * that left the frame lost the string. (One lost hand: its end slips and pins after `regrabMs`.)
      */
-    cancelAfterMs: 500,
+    bothGoneMs: 500,
+    /** …but only a string the player meant: held at least this long and pulled at least this many palm lengths apart.
+     * Otherwise (a brush of two pinches while walking off) it is dropped. */
+    bothGoneMinHeldMs: 300,
+    bothGoneMinPalms: 1,
     /** Up to this many strings; a 7th removes the oldest with a fade. */
     maxStrings: 6,
     /** Fade-out time of a removed string. */
@@ -304,6 +309,29 @@ export const GESTURES = {
     correctionMs: 300,
     /** Frames further apart than this are not joined into one path (coasting frames keep paths joined), ms. */
     maxGapMs: 300,
+  },
+  bow: {
+    /** The fingertip at most this far from the string to start, palm lengths … */
+    startPalms: 0.15,
+    /** … moving one way along it for this long, ms … */
+    startMs: 400,
+    /** … this far, palm lengths … */
+    startTravel: 1.2,
+    /** … and never slower than this, palm lengths per second. */
+    startSpeed: 2,
+    /** Once bowing, it may stray this far, palm lengths. */
+    keepPalms: 0.4,
+    /** Slower than this (palm lengths per second) for `restMs`, the bow stops. */
+    restSpeed: 0.5,
+    restMs: 200,
+    /** Longest gap in tracking a bow survives, ms. */
+    lostMs: 150,
+    /** Smoothing of the speed, ms. */
+    smoothMs: 80,
+    /** Speed along the string that gives full strength, palm lengths per second. */
+    fullSpeed: 7,
+    /** A crossing at least this fast is a flick, not the fingertip wobbling, palm lengths per second. */
+    flickSpeed: 2,
   },
   player: {
     /** The main player is released after being out of view this long (strings are kept). */

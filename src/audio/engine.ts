@@ -7,7 +7,7 @@
  * (PLAN.md, Phones and tablets).
  */
 import workletUrl from './string.worklet.ts?worker&url';
-import type { NoteMessage, ToWorklet, WorkletOptions } from './protocol';
+import type { BowMessage, FromWorklet, NoteMessage, ToWorklet, WorkletOptions } from './protocol';
 
 export { workletUrl };
 
@@ -43,27 +43,80 @@ export class AudioEngine {
   constructor() {
     this.silentSwitchFix = setPlaybackAudioSession();
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
-    void this.ctx.resume();
+    this.resume();
     this.ready = createStringNode(this.ctx).then((node) => {
       node.connect(this.ctx.destination);
+      node.port.onmessage = (e: MessageEvent<FromWorklet>) => {
+        if (e.data.type === 'droning') this.droningNow = new Set(e.data.ids);
+      };
       this.node = node;
+      if (this.light) this.setLight(true);
     });
+    // Nobody is playing a hidden page: nothing may go on sounding there, least of all a drone.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this.stop(80);
+    });
+    window.addEventListener('pagehide', () => this.stop(80));
   }
 
-  /** Call from later taps too: phones suspend the context when the tab is hidden. */
+  private droningNow: ReadonlySet<number> = new Set();
+
+  /** The strings (ids) whose drone is sounding now. */
+  get droning(): ReadonlySet<number> {
+    return this.droningNow;
+  }
+
+  /**
+   * Call from later taps too: phones suspend the context when the tab is hidden (iPhone also: 'interrupted', by a
+   * call or Siri). Refused outside a tap, or during the call: no error, the next tap tries again.
+   */
   resume(): void {
-    if (this.ctx.state !== 'running') void this.ctx.resume();
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
 
   get running(): boolean {
     return this.ctx.state === 'running' && this.node !== null;
   }
 
+  private tapNode: MediaStreamAudioDestinationNode | null = null;
+
+  /** Everything the player hears as a stream, for recording. Null until the sound is ready. */
+  recordingStream(): MediaStream | null {
+    if (!this.node) return null;
+    if (!this.tapNode) {
+      this.tapNode = this.ctx.createMediaStreamDestination();
+      this.node.connect(this.tapNode);
+    }
+    return this.tapNode.stream;
+  }
+
+  /** Plays a flick in the string's style. A flick on a droning string stops the drone (player.ts). */
   play(note: Omit<NoteMessage, 'type'>): void {
+    // While the sound is paused (a call), notes would pile up and all play at once afterwards.
+    if (this.ctx.state !== 'running') return;
     this.send({ type: 'pluck', ...note });
   }
 
-  /** Fades every sound (or one string's) out over `fadeMs`: no click. */
+  /** A bow on a string: call it every frame while it moves (`speed` 0..1). The first call starts the note. */
+  bow(bow: Omit<BowMessage, 'type'>): void {
+    if (this.ctx.state !== 'running') return;
+    this.send({ type: 'bow', ...bow });
+  }
+
+  /** The bow leaves the string. */
+  bowEnd(stringId: number): void {
+    this.send({ type: 'bowEnd', stringId });
+  }
+
+  private light = false;
+
+  /** Cheaper sound for slow devices (the low tier). */
+  setLight(on: boolean): void {
+    this.light = on;
+    this.send({ type: 'light', on });
+  }
+
+  /** Fades every sound (or one string's) out over `fadeMs`, with its notes to come and its drone: no click. */
   stop(fadeMs = 120, stringId?: number): void {
     const m: ToWorklet = stringId === undefined ? { type: 'stop', fadeMs } : { type: 'stop', fadeMs, stringId };
     this.send(m);
