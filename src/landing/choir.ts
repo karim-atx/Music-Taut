@@ -15,16 +15,34 @@ const SINGERS: { id: InstrumentId; midi: number; y: number; head: string }[] = [
   { id: 'harp', midi: 72, y: 0.36, head: '<path d="M0-48 48 38H-48Z" fill="var(--string)" transform="translate(0 -2)"/>' },
 ];
 
-export function startChoir(root: HTMLElement, calm: boolean): void {
+/** One singer, for the journey (journey.ts) to bring on and off. */
+export interface Singer {
+  el: HTMLElement;
+  id: InstrumentId;
+  /** Where the face is along its string: 0 above the top, 1 in place. */
+  drop: number;
+  /** Plucks it without a sound. */
+  shake(strength: number): void;
+}
+export interface Choir {
+  singers: readonly Singer[];
+  /** The hello when they first come into view. */
+  hello(): void;
+  /** Drawn and moving or not. */
+  run(on: boolean): void;
+}
+
+export function startChoir(root: HTMLElement, calm: boolean): Choir {
   root.innerHTML = SINGERS.map((s) => {
     const drop = s.id === 'harp' ? 8 : 0;
-    return `<button type="button" class="singer" data-instrument="${s.id}"><svg aria-hidden="true"><path class="edge"/><path class="core"/><g class="head"><g class="shape">${s.head}</g><g transform="translate(0 ${drop})"><circle class="white" cx="-14" cy="-9" r="10"/><circle class="white" cx="14" cy="-9" r="10"/><g class="pupils"><circle cx="-14" cy="-9" r="4.6"/><circle cx="14" cy="-9" r="4.6"/></g><path class="smile" d="M-9 10Q0 21 9 10"/><ellipse class="mouth" cx="0" cy="15" rx="7" ry="2"/></g></g></svg><span>${instrument(s.id).name}</span></button>`;
+    return `<button type="button" class="singer" data-instrument="${s.id}"><i class="field"></i><svg aria-hidden="true"><path class="edge"/><path class="core"/><g class="head"><g class="shape">${s.head}</g><g transform="translate(0 ${drop})"><circle class="white" cx="-14" cy="-9" r="10"/><circle class="white" cx="14" cy="-9" r="10"/><g class="pupils"><circle cx="-14" cy="-9" r="4.6"/><circle cx="14" cy="-9" r="4.6"/></g><path class="smile" d="M-9 10Q0 21 9 10"/><ellipse class="mouth" cx="0" cy="15" rx="7" ry="2"/></g></g></svg><span>${instrument(s.id).name}</span></button>`;
   }).join('');
 
   const rows = [...root.children].map((el, i) => {
     const s = SINGERS[i]!;
     const q = (c: string) => el.querySelector(c)!;
-    return { ...s, el: el as HTMLElement, lines: [...el.querySelectorAll('svg > path')], head: q('.head'), pupils: q('.pupils'), mouth: q('.mouth'), smile: q('.smile'), vib: new Vibration(visibleFrequency(hz(s.midi)) * 0.8, tauFromT60(Math.max(1.6, VOICING[s.id].t60))), blink: 1000 + i * 700 };
+    const vib = new Vibration(visibleFrequency(hz(s.midi)) * 0.8, tauFromT60(Math.max(1.6, VOICING[s.id].t60)));
+    return { ...s, el: el as HTMLElement, lines: [...el.querySelectorAll('svg > path')], head: q('.head'), pupils: q('.pupils'), mouth: q('.mouth'), smile: q('.smile'), vib, blink: 1000 + i * 700, drop: 1, shake: (strength: number) => vib.excite(performance.now(), strength, 0.4) };
   });
   let cell = 0;
   let h = 0;
@@ -32,6 +50,7 @@ export function startChoir(root: HTMLElement, calm: boolean): void {
   const eye = { x: 0, y: 0 };
   let visible = false;
   let shown = false;
+  let running = true;
   /** New size: drawn once even while out of view, so the faces are never seen out of place. */
   let moved = false;
 
@@ -77,16 +96,19 @@ export function startChoir(root: HTMLElement, calm: boolean): void {
   }).observe(root);
   new IntersectionObserver(([entry]) => {
     visible = entry!.isIntersecting;
-    // A little hello the first time they come into view.
-    if (entry!.intersectionRatio > 0.5 && !shown && !calm) {
-      shown = true;
-      rows.forEach((_, i) => sing(i, 0.5, 0.4, i * 0.09));
-    }
+    if (entry!.intersectionRatio > 0.5 && running) hello();
   }, { threshold: [0, 0.55] }).observe(root);
+
+  /** A little hello the first time they come into view. */
+  const hello = () => {
+    if (shown || calm) return;
+    shown = true;
+    rows.forEach((_, i) => sing(i, 0.5, 0.4, i * 0.09));
+  };
 
   const frame = (now: number) => {
     requestAnimationFrame(frame);
-    if (!visible && !moved) return;
+    if (!(visible && running) && !moved) return;
     moved = false;
     const box = root.getBoundingClientRect();
     const size = Math.min(1.35 * unit, cell / 108, h / 250);
@@ -98,7 +120,7 @@ export function startChoir(root: HTMLElement, calm: boolean): void {
       for (let k = 0; k <= 36; k++) d += `${k ? 'L' : 'M'}${x(k / 36).toFixed(1)} ${((k / 36) * h).toFixed(1)}`;
       for (const l of r.lines) l.setAttribute('d', d);
       const amp = r.vib.amplitude(now);
-      const cy = r.y * h;
+      const cy = r.y * h * r.drop - (1 - r.drop) * 90 * size;
       const cx = x(r.y);
       const bob = calm ? 0 : Math.sin(now / 700 + i) * 3;
       r.head.setAttribute('transform', `translate(${cx} ${cy + bob}) rotate(${((cx - cell / 2) * 0.5).toFixed(1)}) scale(${(size * (1 + amp * 0.1)).toFixed(3)})`);
@@ -116,4 +138,12 @@ export function startChoir(root: HTMLElement, calm: boolean): void {
     });
   };
   requestAnimationFrame(frame);
+  return {
+    singers: rows,
+    hello,
+    run(on) {
+      moved ||= on !== running;
+      running = on;
+    },
+  };
 }

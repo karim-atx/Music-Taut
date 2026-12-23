@@ -46,9 +46,9 @@ h1 { max-width: 13ch; margin: 0 auto; font-size: clamp(2.75rem, min(8vw, 12.5vh)
 .hand { position: absolute; left: 0; top: 0; max-width: none; pointer-events: none; will-change: transform; }
 .string { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .string path, .singer path.edge, .singer path.core { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.edge { stroke: var(--ink); stroke-width: 13; }
-.glow { stroke: var(--string); stroke-width: 8; transition: stroke 0.35s; }
-.string .core { stroke: #fff8e7; stroke-width: 1.6; }
+.edge { stroke: var(--ink); stroke-width: 0.8125rem; }
+.glow { stroke: var(--string); stroke-width: 0.5rem; transition: stroke 0.35s; }
+.string .core { stroke: #fff8e7; stroke-width: 0.1rem; }
 #confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #band { position: absolute; padding: 0; border: 0; background: none; touch-action: none; cursor: pointer; }
 .grip { position: absolute; left: -3rem; top: -3rem; width: 6rem; height: 6rem; border-radius: 50%; touch-action: none; cursor: grab; }
@@ -78,19 +78,58 @@ h1 { max-width: 13ch; margin: 0 auto; font-size: clamp(2.75rem, min(8vw, 12.5vh)
 .say { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0.875rem 2.5rem; max-width: 82.5rem; margin: 0 auto; padding: clamp(3.75rem, 9vw, 7.5rem) clamp(1.25rem, 4vw, 3rem) clamp(1.75rem, 4vw, 3rem); }
 .say p { max-width: 34ch; font-size: 1.125rem; }
 .singers { --plate: 3.75rem; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); height: clamp(17rem, 72svh, 48rem); border-block: 0.25rem solid var(--ink); touch-action: pan-y; }
-.singer { position: relative; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--field); color: var(--ink); cursor: pointer; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.singer { position: relative; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--ink); cursor: pointer; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.field { position: absolute; inset: 0; background: var(--field); }
 .singer:focus-visible { outline-offset: -0.625rem; }
 .singer svg { position: absolute; inset: 0 0 auto; width: 100%; height: calc(100% - var(--plate)); overflow: visible; pointer-events: none; }
-.singer .edge { stroke-width: 11; }
-.singer path.core { stroke: var(--string); stroke-width: 6; }
+.singer .edge { stroke-width: 0.6875rem; }
+.singer path.core { stroke: var(--string); stroke-width: 0.375rem; }
 .shape > * { stroke: var(--ink); stroke-width: 4.5; stroke-linejoin: round; }
 .white { fill: #fff; stroke: var(--ink); stroke-width: 3; }
 .pupils, .mouth { fill: var(--ink); }
 .singer path.smile { fill: none; stroke: var(--ink); stroke-width: 4; stroke-linecap: round; }
 .singer span { position: absolute; inset: auto 0 0; display: grid; place-items: center; height: var(--plate); border-top: 0.25rem solid var(--ink); background: var(--string); font: 700 clamp(0.875rem, 1.7vw, 1.375rem)/1 var(--display); }
 
+/* ---- The journey (journey.ts): one string carries the page from section to section ---- */
+/* The page is as tall as the journey is long; its window (#view) stays put while scrolling moves the scenes in it. The
+   window covers the space behind a phone's address bar too (lvh); what must be seen keeps to the part above it (svh). */
+#thread, #lens, #sheet, #grab { display: none; }
+.journey #view { position: sticky; top: 0; height: 100vh; height: 100lvh; overflow: hidden; overflow: clip; isolation: isolate; background: var(--ground); }
+.journey #view > * { position: absolute; inset: 0; border: 0; }
+.journey #thread { z-index: 1; }
+.journey .moves { z-index: 2; }
+.journey .choir { z-index: 3; }
+.journey .yours { z-index: 4; }
+.journey #lens { z-index: 5; }
+.journey footer { z-index: 6; }
+.measuring #view * { translate: none !important; rotate: none !important; }
+.journey #view > :not(.on) { opacity: 0; }
+.journey #view > :not(.live), .journey #view > :not(.live) * { pointer-events: none !important; }
+.journey .stage { height: 100vh; height: 100lvh; padding-bottom: calc(100lvh - 100svh); min-height: 0; }
+.journey #thread, .journey #lens { display: block; overflow: hidden; }
+.journey .choir { display: flex; flex-direction: column; padding-bottom: calc(100lvh - 100svh); }
+.journey .say { position: relative; width: 100%; max-width: none; padding: clamp(1rem, 4svh, 3rem) max(clamp(1.25rem, 4vw, 3rem), (100% - 82.5rem) / 2) clamp(0.875rem, 3svh, 2rem); background: var(--ground); border-bottom: 0.25rem solid var(--ink); }
+.journey .singers { flex: 1; height: auto; min-height: 0; border: 0; }
+.journey .singer { overflow: visible; }
+.journey .singer svg { overflow: hidden; }
+.journey .moves, .journey .yours, .journey footer { display: grid; grid-template-rows: 100%; align-items: center; height: 100svh; }
+.journey .yours, .journey footer { height: 100vh; height: 100lvh; padding-bottom: calc(100lvh - 100svh); }
+.journey .moves .inner, .journey .yours .inner { width: 100%; padding-block: clamp(1rem, 4svh, 4rem); }
+.journey .moves ol { width: min(100%, 146svh); margin: clamp(2.5rem, 8svh, 5rem) auto 0; }
+.journey .moves li { position: relative; transform-origin: 50% -1rem; }
+.journey .moves img, .journey .yours img { -webkit-user-drag: none; }
+.blade { stroke: var(--ink); stroke-width: 0.25rem; }
+.peg { position: absolute; left: 50%; top: -1.9rem; z-index: 1; width: 1.125rem; height: 3.1rem; margin-left: -0.5625rem; border: 0.1875rem solid var(--ink); border-radius: 0.375rem; background: linear-gradient(var(--ink) 0 0) 50% 58% / 100% 0.1875rem no-repeat var(--memphis); }
+.journey footer { background: none; }
+.journey #sheet { display: block; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: #ff8fb8; stroke: var(--ink); stroke-width: 0.25rem; }
+.journey #grab { display: block; position: absolute; inset: 0; pointer-events: none; }
+#grab canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.journey footer .inner { position: relative; width: 100%; padding: 36svh 1.25rem 1rem; gap: clamp(1rem, 3.4svh, 2.125rem); }
+.journey footer h2 { font-size: clamp(2.5rem, min(9vw, 14svh), 8rem); }
+.journey footer nav { margin-top: clamp(0rem, 2svh, 2rem); }
+
 /* ---- Three moves ---- */
-.moves { max-width: 82.5rem; margin: 0 auto; padding: clamp(4.5rem, 10vw, 8.75rem) clamp(1.25rem, 4vw, 3rem); }
+.moves .inner { max-width: 82.5rem; margin: 0 auto; padding: clamp(4.5rem, 10vw, 8.75rem) clamp(1.25rem, 4vw, 3rem); }
 .moves ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.25rem, 3vw, 2.75rem); margin: clamp(2rem, 5vw, 3.75rem) 0 0; padding: 0; list-style: none; }
 .moves button { display: block; width: 100%; padding: 0; border: 0.1875rem solid #1d1b3a; border-radius: 1.75rem; overflow: hidden; background: #ffc93c; cursor: pointer; aspect-ratio: 1; }
 .moves img { display: block; width: 100%; height: 100%; object-fit: cover; transition: scale 0.25s; }
@@ -100,11 +139,13 @@ h1 { max-width: 13ch; margin: 0 auto; font-size: clamp(2.75rem, min(8vw, 12.5vh)
 @keyframes wobble { 20% { rotate: -3deg; } 45% { rotate: 3deg; } 70% { rotate: -1.5deg; } }
 
 /* ---- Privacy ---- */
-.yours { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: clamp(1.75rem, 5vw, 5rem); padding: clamp(3.5rem, 7vw, 6rem) max(clamp(1.25rem, 4vw, 4rem), (100% - 92rem) / 2); background: #fdf0e0; color: var(--ink); border-top: 0.25rem solid var(--ink); }
+.yours { background: #fdf0e0; color: var(--ink); border-top: 0.25rem solid var(--ink); }
+.yours .inner { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: clamp(1.75rem, 5vw, 5rem); padding: clamp(3.5rem, 7vw, 6rem) max(clamp(1.25rem, 4vw, 4rem), (100% - 92rem) / 2); }
 .yours p { max-width: 46ch; margin-top: 1.25rem; font-size: 1.125rem; }
 .yours img { display: block; width: 100%; height: auto; }
 
-footer { display: grid; justify-items: center; gap: 2.125rem; padding: clamp(5rem, 12vw, 10rem) 1.25rem 2.25rem; background: #ff8fb8; color: var(--ink); text-align: center; border-top: 0.25rem solid var(--ink); }
+footer { background: #ff8fb8; color: var(--ink); text-align: center; border-top: 0.25rem solid var(--ink); }
+footer .inner { display: grid; justify-items: center; gap: 2.125rem; padding: clamp(5rem, 12vw, 10rem) 1.25rem 2.25rem; }
 footer h2 { font-size: clamp(2.875rem, 9vw, 8rem); line-height: 0.94; letter-spacing: -0.05em; }
 .buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.25rem; }
 .go.coffee { background: #ffc93c; }
@@ -116,7 +157,10 @@ footer nav a { padding: 0.625rem 0; font-weight: 600; text-underline-offset: 0.2
   .moves li { display: grid; grid-template-columns: 7.375rem minmax(0, 1fr); column-gap: 1.25rem; }
   .moves button { grid-row: span 2; border-radius: 1.375rem; }
   .moves h3 { align-self: end; margin: 0 0 0.25rem; }
-  .yours { grid-template-columns: 1fr; }
+  .yours .inner { grid-template-columns: 1fr; }
+  .journey .moves ol { width: 100%; margin-top: clamp(1.25rem, 4svh, 2.5rem); }
+  .journey .moves li { transform-origin: 3.6875rem 50%; }
+  .peg { display: none; }
   .picker { gap: 0.375rem; }
   .picker button { padding: 0 0.8125rem; }
 
@@ -158,5 +202,16 @@ footer nav a { padding: 0.625rem 0; font-weight: 600; text-underline-offset: 0.2
   .shapes .sun { left: 70%; bottom: -30%; top: auto; width: 58vw; }
   .singers { --plate: 44px; height: min(17rem, 82svh); }
   .say { padding-block: 40px 20px; }
+}
+/* A phone on its side: each section of the journey fits its little height. */
+@media (min-width: 761px) and (max-height: 540px) {
+  .journey .moves h2, .journey .yours h2 { font-size: 2rem; }
+  .journey .moves .inner, .journey .yours .inner { padding-block: 0.75rem; }
+  .journey .moves ol { width: min(100%, 44rem); margin-top: 2.25rem; }
+  .journey .moves button { aspect-ratio: 3 / 2; border-radius: 1.125rem; }
+  .journey .moves h3 { margin: 0.5rem 0 0.125rem; font-size: 1.25rem; }
+  .journey .moves li p { font-size: 0.875rem; line-height: 1.4; }
+  .journey .yours p { margin-top: 0.625rem; font-size: 0.9375rem; line-height: 1.45; }
+  .journey footer h2 { font-size: 2.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

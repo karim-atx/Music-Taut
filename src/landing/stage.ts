@@ -12,11 +12,11 @@ import { hz, pluck } from './sound';
 
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 /** The pinch point inside hand-left.svg, as a share of the picture (viewBox -1700 230 2760 2560). */
-const PINCH = { x: (936 + 1700) / 2760, y: (543 - 230) / 2560 };
+export const PINCH = { x: (936 + 1700) / 2760, y: (543 - 230) / 2560 };
 /** Picture width for a hand drawn at 1 px per drawing unit. */
-const ART_W = 2760;
+export const ART_W = 2760;
 
-interface Pt { x: number; y: number }
+export interface Pt { x: number; y: number }
 type Side = 'left' | 'right';
 
 const $ = <T extends Element>(id: string) => document.getElementById(id) as unknown as T;
@@ -24,7 +24,17 @@ const $ = <T extends Element>(id: string) => document.getElementById(id) as unkn
 /** How much larger than normal the page is drawn (see the root font size in landing.css). */
 export const rootUnit = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
 
-export function startStage(calm: boolean): { select(id: InstrumentId, sound?: boolean): void } {
+/** What the journey (journey.ts) needs to take the string over from the hands. */
+export interface HeroString {
+  /** The string's two ends and its colour, in the play area. */
+  line(): { a: Pt; b: Pt; colour: string };
+  /** How far the string swings at `t` (0..1) along it, in px. */
+  offset(t: number, now: number): number;
+  /** Off: nothing moves or is drawn (out of sight). */
+  run(on: boolean): void;
+}
+
+export function startStage(calm: boolean): { select(id: InstrumentId, sound?: boolean): void } & HeroString {
   const stage = $<HTMLElement>('stage');
   const play = $<HTMLElement>('play');
   const band = $<HTMLButtonElement>('band');
@@ -36,7 +46,6 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
 
   let w = 0;
   let h = 0;
-  let top = 0;
   let scale = 0.26;
   /** Root text size over 16 px: 1 on ordinary screens, up to 2.5 on very large ones. */
   let unit = 1;
@@ -59,7 +68,6 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
     const r = play.getBoundingClientRect();
     w = r.width;
     h = r.height;
-    top = r.top;
     unit = rootUnit();
     scale = Math.max(0.12, Math.min(0.27 * unit, (w / unit / 5200 + 0.06) * unit, h / 1150));
     for (const s of ['left', 'right'] as const) hands[s].style.width = `${ART_W * scale}px`;
@@ -215,20 +223,23 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
   }
 
   // ---- Drawing ----
+  let running = true;
+  let ends: Record<Side, Pt> = { left: { x: 0, y: 0 }, right: { x: 0, y: 0 } };
+  const swingPx = () => Math.min(44 * unit, Math.hypot(ends.right.x - ends.left.x, ends.right.y - ends.left.y) * 0.09) * (calm ? 0.3 : 1);
   let before = performance.now();
   let nextShow = before + 1400;
   function frame(now: number): void {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - before) / 1000);
     before = now;
-    if (top + scrollY + h < scrollY || document.hidden) return;
+    if (!running || document.hidden) return;
     // Until someone plays, the string plucks itself now and then.
     if (!touched && !calm && now > nextShow) {
       nextShow = now + 3400;
       flick(0.3 + Math.random() * 0.4, 0.6, false);
     }
     const sway = calm ? 0 : 1;
-    const ends = {} as Record<Side, Pt>;
+    ends = { left: px('left'), right: px('right') };
     for (const s of ['left', 'right'] as const) {
       kick[s] *= Math.exp(-dt * 6);
       const p = px(s);
@@ -245,7 +256,7 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     const nx = -(b.y - a.y) / len;
     const ny = (b.x - a.x) / len;
-    const swing = Math.min(44 * unit, len * 0.09) * (calm ? 0.3 : 1);
+    const swing = swingPx();
     vib.prune(now);
     let d = '';
     let mid = a;
@@ -268,7 +279,12 @@ export function startStage(calm: boolean): { select(id: InstrumentId, sound?: bo
   measure();
   select('guitar', false);
   requestAnimationFrame(frame);
-  return { select };
+  return {
+    select,
+    line: () => ({ a: ends.left, b: ends.right, colour: getComputedStyle(stage).getPropertyValue('--string').trim() }),
+    offset: (t, now) => vib.offset(t, now) * swingPx(),
+    run: (on) => (running = on),
+  };
 }
 
 export const PICKER = INSTRUMENTS;
