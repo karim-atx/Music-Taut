@@ -6,7 +6,7 @@
  * Dev tools show in `npm run dev`, or on any build with `?dev` (or `?dev=1`)
  * in the URL. The D key shows or hides the debug readout on any build.
  */
-import './styles/fonts';
+import './styles/fonts.css';
 import './styles/app.css';
 import { CameraError, checkFrameRate, onEachVideoFrame, prefersLowFrameRate, screenIsPortrait, startCamera, type CameraSession } from './camera';
 import { applyBlurSettings, measureLuma } from './camera/blur';

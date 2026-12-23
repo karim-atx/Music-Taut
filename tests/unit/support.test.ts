@@ -11,6 +11,8 @@ describe('browser support check (Round 3)', () => {
     const s = checkSupport({ wasm: noSimd, secure: true, camera: true });
     expect(s.ok).toBe(false);
     expect(s.message).toMatch(/update/);
+    // Cannot unpack the models (Firefox before 113): the same.
+    expect(checkTracking({ unpack: false }).message).toBe(s.message);
   });
 
   it('no WebAssembly, an insecure page, no camera API: each says what to do', () => {

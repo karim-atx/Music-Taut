@@ -53,7 +53,7 @@ async function createMainThreadTracker(maxHands: number, fixedHands: boolean, cp
   const t0 = performance.now();
   // Only when the worker cannot be used: MediaPipe's code is then loaded a second time, for this thread.
   const { createLandmarker, increasingTimestamps, toHandFrames, warmUp } = await import('./landmarker');
-  const { landmarker, delegate } = await createLandmarker(false, maxHands, undefined, cpuOnly);
+  const { landmarker, delegate } = await createLandmarker(maxHands, undefined, cpuOnly);
   const loadMs = performance.now() - t0;
   const nextTs = increasingTimestamps();
   const warmupMs = typeof OffscreenCanvas === 'function' ? warmUp(landmarker, nextTs(0)) : 0;

@@ -90,7 +90,7 @@ function landingAtRoot(): Plugin {
   };
 }
 
-const WASM = ['wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm', 'wasm/vision_wasm_module_internal.js', 'wasm/vision_wasm_module_internal.wasm'];
+const WASM = ['wasm/vision_wasm_module_internal.js', 'wasm/vision_wasm_module_internal.wasm'];
 const MODELS = ['models/hand_landmarker.task', 'models/pose_landmarker_lite.task'];
 
 /** File → short hash of its content, for its address (src/tracking/files.ts). */
@@ -99,7 +99,7 @@ function bigFileHashes(): Record<string, string> {
 }
 
 /**
- * After the build: the models gzipped beside the originals, and the service worker (src/offline/sw.js) with the list
+ * After the build: the models gzipped instead of as they are (src/tracking/files.ts), and the service worker (src/offline/sw.js) with the list
  * of what playing offline needs. Runs after landingAtRoot.
  */
 function offlineCopy(): Plugin {
@@ -113,19 +113,19 @@ function offlineCopy(): Plugin {
     closeBundle() {
       const hashes = bigFileHashes();
       const versioned = (f: string, ending = '') => `${f}${ending}?v=${hashes[f]}`;
-      for (const f of MODELS) writeFileSync(`dist/${f}.gz`, gzipSync(readFileSync(`dist/${f}`), { level: 9 }));
+      for (const f of MODELS) {
+        writeFileSync(`dist/${f}.gz`, gzipSync(readFileSync(`dist/${f}`), { level: 9 }));
+        rmSync(`dist/${f}`);
+      }
       const assets = readdirSync('dist/assets');
-      // Not the .woff fonts (browsers without .woff2 cannot run hand tracking either), nor what only the main-thread
-      // fallback and the dev tools load.
-      const forever = [...assets.filter((f) => !f.endsWith('.woff') && !/^(landmarker|selfTest)-/.test(f)).map((f) => `assets/${f}`), ...WASM.filter((f) => f.includes('module')).map((f) => versioned(f))];
+      // Not what only the main-thread fallback and the dev tools load.
+      const forever = [...assets.filter((f) => !/^(landmarker|selfTest)-/.test(f)).map((f) => `assets/${f}`), ...WASM.map((f) => versioned(f)), ...MODELS.map((f) => versioned(f, '.gz'))];
       // Pictures and icons that the pages, styles or scripts mention.
       const text = ['dist/index.html', 'dist/play/index.html', 'dist/site.webmanifest', ...assets.filter((f) => /\.(js|css)$/.test(f)).map((f) => `dist/assets/${f}`)].map((f) => readFileSync(f, 'utf8')).join('\n');
       const pictures = ['', 'illustrations/', 'landing/'].flatMap((d) => (existsSync(`dist/${d}`) ? readdirSync(`dist/${d}`) : []).filter((f) => /\.(svg|png|webp|ico|webmanifest)$/.test(f) && f !== 'share.png' && text.includes(`${d}${f}`)).map((f) => `${d}${f}`));
       const fill: Record<string, string> = {
         "'__BASE__'": JSON.stringify(base),
         __FOREVER__: JSON.stringify(forever),
-        __MODELS_GZ__: JSON.stringify(MODELS.map((f) => versioned(f, '.gz'))),
-        __MODELS__: JSON.stringify(MODELS.map((f) => versioned(f))),
         __OTHER__: JSON.stringify(pictures),
       };
       const sw = readFileSync('src/offline/sw.js', 'utf8');

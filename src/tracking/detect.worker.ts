@@ -14,7 +14,7 @@
  *   2 for one person, so MediaPipe keeps following both hands from frame to
  *   frame and skips its palm detector; more once a second body is seen.
  */
-import { setUpMediaPipeWorker } from './workerSetup';
+import { installNetworkGuard } from './networkGuard';
 import { createLandmarker, increasingTimestamps, toHandFrames, warmUp } from './landmarker';
 import { ZoomPlanner, cropPixels, fromCrop, mergeHands, squareRect, type ZoomRect } from './zoom';
 import { REFIND, RefindPlanner, addRefound, fromRefindCrop } from './refind';
@@ -22,7 +22,7 @@ import type { FromWorker, PoseFrame, ToWorker } from './workerProtocol';
 import type { HandFrame } from './types';
 import type { HandLandmarker } from '@mediapipe/tasks-vision';
 
-setUpMediaPipeWorker();
+installNetworkGuard();
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const post = (msg: FromWorker) => scope.postMessage(msg);
@@ -51,7 +51,7 @@ let freshPoses: PoseFrame[] | null = null;
 function loadZoom(): void {
   if (zoomLm || zoomLoading || zoomFailed) return;
   // Stricter than the full-frame tracker: a phantom hand in the crop must not persist (Round 2 recordings).
-  zoomLoading = createLandmarker(true, 2, { minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5 }, cpuOnly).then(
+  zoomLoading = createLandmarker(2, { minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5 }, cpuOnly).then(
     (m) => {
       zoomLm = m.landmarker;
     },
@@ -69,7 +69,7 @@ function loadZoom(): void {
  */
 function loadRefind(): void {
   if (refindLm || refindLoading || refindFailed) return;
-  refindLoading = createLandmarker(true, 1, { minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 }, cpuOnly, 'IMAGE').then(
+  refindLoading = createLandmarker(1, { minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 }, cpuOnly, 'IMAGE').then(
     (m) => {
       refindLm = m.landmarker;
     },
@@ -101,7 +101,7 @@ scope.onmessage = async (e: MessageEvent<ToWorker>) => {
     if (msg.crops) crops = msg.crops;
     try {
       const t0 = performance.now();
-      const made = await createLandmarker(true, msg.maxHands, msg.confidence, cpuOnly);
+      const made = await createLandmarker(msg.maxHands, msg.confidence, cpuOnly);
       landmarker = made.landmarker;
       const loadMs = performance.now() - t0;
       const warmupMs = warmUp(landmarker, nextTs(0));

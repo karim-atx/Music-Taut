@@ -13,7 +13,7 @@ async function files(hashes: Record<string, string>, answer: (url: string) => Re
 }
 afterEach(() => vi.unstubAllGlobals());
 
-const HASHED = { 'models/hand_landmarker.task': 'abc', 'wasm/vision_wasm_module_internal.wasm': 'def' };
+const HASHED = { 'models/hand_landmarker.task': 'abc' };
 
 describe('big files', () => {
   it('in a build: the packed model under its hash, unpacked here, or already unpacked by the host', async () => {
@@ -21,18 +21,13 @@ describe('big files', () => {
       const f = await files(HASHED, () => new Response(new Uint8Array(body)));
       expect(await f.modelBytes('hand_landmarker')).toEqual(MODEL);
       expect(f.asked).toEqual([expect.stringMatching(/models\/hand_landmarker\.task\.gz\?v=abc$/)]);
-      expect(f.wasmFiles(true).wasmBinaryPath).toMatch(/vision_wasm_module_internal\.wasm\?v=def$/);
     }
   });
 
-  it('in dev, or where the browser cannot unpack: the plain model', async () => {
+  it('in dev: the plain model', async () => {
     const dev = await files({}, () => new Response(MODEL));
     expect(await dev.modelBytes('hand_landmarker')).toEqual(MODEL);
     expect(dev.asked[0]).toMatch(/hand_landmarker\.task$/);
-    const old = await files(HASHED, () => new Response(MODEL));
-    vi.stubGlobal('DecompressionStream', undefined);
-    expect(await old.modelBytes('hand_landmarker')).toEqual(MODEL);
-    expect(old.asked[0]).toMatch(/hand_landmarker\.task\?v=abc$/);
   });
 
   it('missing, or a web page instead: an error, also for MediaPipe waiting for it', async () => {

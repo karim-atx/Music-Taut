@@ -12,12 +12,8 @@ import type { HandFrame } from './types';
 /** Confidence thresholds: see TRACKING.confidence in config.ts. */
 export const HAND_CONFIDENCE = TRACKING.confidence;
 
-/**
- * `useModule`: the worker is an ES module worker, where MediaPipe loads its
- * wasm glue with import(), so it needs the ES-module build of that file.
- */
-async function create(model: Promise<Uint8Array>, delegate: Delegate, useModule: boolean, maxHands: number, confidence: typeof HAND_CONFIDENCE, runningMode: 'VIDEO' | 'IMAGE'): Promise<HandLandmarker> {
-  return HandLandmarker.createFromOptions(wasmFiles(useModule), {
+async function create(model: Promise<Uint8Array>, delegate: Delegate, maxHands: number, confidence: typeof HAND_CONFIDENCE, runningMode: 'VIDEO' | 'IMAGE'): Promise<HandLandmarker> {
+  return HandLandmarker.createFromOptions(await wasmFiles(), {
     baseOptions: { modelAssetBuffer: whenLoaded(model), delegate },
     runningMode,
     numHands: maxHands,
@@ -32,19 +28,18 @@ async function create(model: Promise<Uint8Array>, delegate: Delegate, useModule:
  * every frame).
  */
 export async function createLandmarker(
-  useModule: boolean,
   maxHands = TRACKING.maxHands,
   confidence = HAND_CONFIDENCE,
   cpuOnly = false,
   runningMode: 'VIDEO' | 'IMAGE' = 'VIDEO',
 ): Promise<{ landmarker: HandLandmarker; delegate: Delegate }> {
   const model = modelBytes('hand_landmarker');
-  if (cpuOnly) return { landmarker: await create(model, 'CPU', useModule, maxHands, confidence, runningMode), delegate: 'CPU' };
+  if (cpuOnly) return { landmarker: await create(model, 'CPU', maxHands, confidence, runningMode), delegate: 'CPU' };
   try {
-    return { landmarker: await create(model, 'GPU', useModule, maxHands, confidence, runningMode), delegate: 'GPU' };
+    return { landmarker: await create(model, 'GPU', maxHands, confidence, runningMode), delegate: 'GPU' };
   } catch (err) {
     console.warn('GPU hand tracking unavailable, using CPU.', err);
-    return { landmarker: await create(model, 'CPU', useModule, maxHands, confidence, runningMode), delegate: 'CPU' };
+    return { landmarker: await create(model, 'CPU', maxHands, confidence, runningMode), delegate: 'CPU' };
   }
 }
 

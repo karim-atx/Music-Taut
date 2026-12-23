@@ -11,7 +11,7 @@
 // Runs automatically before `npm run dev`, `npm run build` and `npm run test:e2e`.
 
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,14 +19,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const WASM_SRC = join(root, 'node_modules/@mediapipe/tasks-vision/wasm');
 const WASM_DEST = join(root, 'public/wasm');
-// The plain build is for the main thread (loaded with a <script> tag); the ES
-// module build is for the detection worker (loaded with import()).
-const WASM_FILES = [
-  'vision_wasm_internal.js',
-  'vision_wasm_internal.wasm',
-  'vision_wasm_module_internal.js',
-  'vision_wasm_module_internal.wasm',
-];
+// Only the ES module build: src/tracking/files.ts loads it with import(), in the workers and on the page.
+const WASM_FILES = ['vision_wasm_module_internal.js', 'vision_wasm_module_internal.wasm'];
 
 // Both models are committed to the repo (not part of the npm package). This
 // script checks their checksums, and downloads a missing one from Google's
@@ -49,6 +43,8 @@ function sha256(buf) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
+// (Empty first: an older checkout had other files here, which would end up in the site.)
+rmSync(WASM_DEST, { recursive: true, force: true });
 mkdirSync(WASM_DEST, { recursive: true });
 for (const file of WASM_FILES) {
   const src = join(WASM_SRC, file);

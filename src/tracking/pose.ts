@@ -10,8 +10,8 @@ import type { Delegate, PoseFrame } from './workerProtocol';
 
 const VISIBLE = 0.3;
 
-async function create(model: Promise<Uint8Array>, delegate: Delegate, useModule: boolean): Promise<PoseLandmarker> {
-  return PoseLandmarker.createFromOptions(wasmFiles(useModule), {
+async function create(model: Promise<Uint8Array>, delegate: Delegate): Promise<PoseLandmarker> {
+  return PoseLandmarker.createFromOptions(await wasmFiles(), {
     baseOptions: { modelAssetBuffer: whenLoaded(model), delegate },
     runningMode: 'VIDEO',
     // Up to 3 people (6 hands).
@@ -19,12 +19,12 @@ async function create(model: Promise<Uint8Array>, delegate: Delegate, useModule:
   });
 }
 
-export async function createPoseLandmarker(useModule: boolean): Promise<PoseLandmarker> {
+export async function createPoseLandmarker(): Promise<PoseLandmarker> {
   const model = modelBytes('pose_landmarker_lite');
   try {
-    return await create(model, 'GPU', useModule);
+    return await create(model, 'GPU');
   } catch {
-    return create(model, 'CPU', useModule);
+    return create(model, 'CPU');
   }
 }
 
