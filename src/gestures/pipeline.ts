@@ -17,6 +17,7 @@
 import type { InstrumentId } from '../model/instruments';
 import type { PlayerEvent } from '../model/players';
 import type { StringEvent, StringPart, TautString } from '../model/strings';
+import type { ScaleId } from '../model/scales';
 import type { StyleId } from '../model/styles';
 import { HandPersistence, type TrackedHand } from '../tracking/coasting';
 import { viewTransform, type ViewTransform } from '../tracking/coords';
@@ -47,6 +48,9 @@ export type PlayAction =
   | { type: 'picker'; instrument: InstrumentId | null }
   /** The style every new string gets. */
   | { type: 'style'; style: StyleId }
+  /** The scale new and re-tuned strings take their notes from, and an instrument's octave shift for new strings. */
+  | { type: 'scale'; scale: ScaleId }
+  | { type: 'octave'; instrument: InstrumentId; octave: number }
   | { type: 'set-instrument'; stringId: number; instrument: InstrumentId }
   | { type: 'set-style'; stringId: number; style: StyleId }
   /** Moving a string, or one end of it, by touch or mouse (camera space). */
@@ -63,7 +67,7 @@ export type PlayAction =
   | { type: 'pluck'; stringId: number; strength: number; position: number; direction: 1 | -1 };
 
 /** Who holds a string moved by touch or mouse (StringBoard.grab); hands have their own names (tools.ts). */
-export const TOUCH_HOLDER = 'touch';
+const TOUCH_HOLDER = 'touch';
 
 export interface ActionResult {
   strings: StringEvent[];
@@ -124,6 +128,12 @@ export class PlayPipeline {
       case 'style':
         this.engine.board.setStyle(a.style);
         return { strings: [], player: [] };
+      case 'scale':
+        board.scale = a.scale;
+        return strings([]);
+      case 'octave':
+        board.setOctave(a.instrument, a.octave);
+        return strings([]);
       case 'set-instrument': {
         const e = this.engine.board.setInstrument(a.stringId, a.instrument);
         return { strings: e ? [e] : [], player: [] };

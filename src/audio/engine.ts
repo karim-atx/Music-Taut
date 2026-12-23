@@ -9,10 +9,8 @@
 import workletUrl from './string.worklet.ts?worker&url';
 import type { BowMessage, FromWorklet, NoteMessage, ToWorklet, WorkletOptions } from './protocol';
 
-export { workletUrl };
-
 /** Safari 16.4+: play with the silent switch on. Must run before the AudioContext starts. */
-export function setPlaybackAudioSession(): boolean {
+function setPlaybackAudioSession(): boolean {
   const nav = navigator as Navigator & { audioSession?: { type: string } };
   if (!nav.audioSession) return false;
   try {
@@ -22,6 +20,9 @@ export function setPlaybackAudioSession(): boolean {
     return false;
   }
 }
+
+/** The volume setting: 0 (silent) to 1 (as made), where it starts. */
+export const DEFAULT_VOLUME = 1;
 
 export async function createStringNode(ctx: BaseAudioContext, options: WorkletOptions = {}): Promise<AudioWorkletNode> {
   await ctx.audioWorklet.addModule(workletUrl);
@@ -36,6 +37,8 @@ export async function createStringNode(ctx: BaseAudioContext, options: WorkletOp
 export class AudioEngine {
   readonly ctx: AudioContext;
   private node: AudioWorkletNode | null = null;
+  /** The player's volume: only what is heard, never what a video records. */
+  private readonly volume: GainNode;
   readonly ready: Promise<void>;
   readonly silentSwitchFix: boolean;
 
@@ -43,9 +46,11 @@ export class AudioEngine {
   constructor() {
     this.silentSwitchFix = setPlaybackAudioSession();
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
+    this.volume = new GainNode(this.ctx);
+    this.volume.connect(this.ctx.destination);
     this.resume();
     this.ready = createStringNode(this.ctx).then((node) => {
-      node.connect(this.ctx.destination);
+      node.connect(this.volume);
       node.port.onmessage = (e: MessageEvent<FromWorklet>) => {
         if (e.data.type === 'droning') this.droningNow = new Set(e.data.ids);
       };
@@ -74,13 +79,9 @@ export class AudioEngine {
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
 
-  get running(): boolean {
-    return this.ctx.state === 'running' && this.node !== null;
-  }
-
   private tapNode: MediaStreamAudioDestinationNode | null = null;
 
-  /** Everything the player hears as a stream, for recording. Null until the sound is ready. */
+  /** Everything played, at full volume, as a stream for recording. Null until the sound is ready. */
   recordingStream(): MediaStream | null {
     if (!this.node) return null;
     if (!this.tapNode) {
@@ -106,6 +107,11 @@ export class AudioEngine {
   /** The bow leaves the string. */
   bowEnd(stringId: number): void {
     this.send({ type: 'bowEnd', stringId });
+  }
+
+  /** 0 (silent) to 1 (as made). Squared: the ear hears loudness that way, so half way sounds about half as loud. */
+  setVolume(v: number): void {
+    this.volume.gain.setTargetAtTime(v * v, this.ctx.currentTime, 0.02);
   }
 
   private light = false;

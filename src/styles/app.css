@@ -1,4 +1,7 @@
 @import './tokens.css';
+@import './start.css';
+@import './settings.css';
+@import './coach.css';
 
 /*
  * Interface styles: Memphis art direction (docs/PLAN.md, "Art direction").
@@ -72,6 +75,11 @@ body {
   width: auto;
 }
 
+[data-theme='light'] .wordmark.on-dark,
+[data-theme='dark'] .wordmark.on-light {
+  display: none;
+}
+
 /* ---------- Confetti (decorative, kept to the edges) ---------- */
 
 .confetti {
@@ -122,61 +130,8 @@ body {
 }
 
 .confetti .c8 {
-  right: 3%;
-  top: 52%;
-}
-
-/* ---------- Cards and panels ---------- */
-
-.card {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(440px, calc(100vw - 32px));
-  padding: 28px 24px 24px;
-  background: var(--ui-panel);
-  color: var(--ui-text);
-  border: 3px solid var(--ui-outline);
-  border-radius: 20px;
-  box-shadow: 6px 6px 0 var(--memphis-mint);
-  text-align: center;
-}
-
-.card h1 {
-  font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: clamp(1.5rem, 4vw, 1.9rem);
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-  margin: 0 0 10px;
-}
-
-.card p {
-  color: var(--ui-text-muted);
-  line-height: 1.5;
-  margin: 0 0 20px;
-}
-
-.card p.small {
-  font-size: 0.9rem;
-  margin-top: -8px;
-}
-
-.card .error {
-  color: var(--ui-text);
-  background: color-mix(in srgb, var(--memphis-coral) 22%, transparent);
-  border: 2px solid var(--memphis-coral);
-  border-radius: 12px;
-  padding: 8px 12px;
-}
-
-.start-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 12px;
+  left: 3%;
+  top: 62%;
 }
 
 /* ---------- Buttons ---------- */
@@ -224,7 +179,7 @@ button.primary {
 }
 
 button:focus-visible {
-  outline: 3px solid var(--memphis-sun);
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -356,8 +311,8 @@ button[aria-pressed='true'] {
 .hints {
   position: fixed;
   left: 50%;
-  /* Below the logo, and below the debug readout when it is shown (--readout-bottom, set by main.ts). */
-  top: max(calc(max(14px, env(safe-area-inset-top)) + 58px), calc(var(--readout-bottom, 0px) + 10px));
+  /* Below the logo, the debug readout (--readout-bottom, main.ts) and the guide's card (--coach-bottom, ui/coach.ts). */
+  top: max(calc(max(14px, env(safe-area-inset-top)) + 58px), calc(var(--readout-bottom, 0px) + 10px), calc(var(--coach-bottom, 0px) + 12px));
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -410,10 +365,6 @@ button[aria-pressed='true'] {
 }
 
 @media (max-width: 640px) {
-  .hints {
-    /* Below the logo and the debug readout (however many lines it takes). */
-    top: max(calc(max(14px, env(safe-area-inset-top)) + 58px), calc(var(--readout-bottom, 0px) + 10px));
-  }
   .hint {
     font-size: 0.95rem;
     border-radius: 22px;
@@ -609,7 +560,7 @@ button[aria-pressed='true'] {
   --shadow: var(--memphis-sun);
 }
 
-/* Round-ish icon buttons in the controls (More, Undo). */
+/* Round-ish icon buttons in the controls (Settings, Undo). */
 .hud .icon-button {
   display: inline-grid;
   place-items: center;
@@ -626,75 +577,10 @@ button[aria-pressed='true'] {
   --shadow: var(--memphis-mint);
 }
 
-/* Rarely needed controls: above the row on laptops and upright phones, beside the column on phones sideways. */
-/* Open, the panel is in front of the palette and the style button it may reach on a small screen. */
-.hud:has(.more-panel:not([hidden])) {
+/* Open, Settings is in front of the palette and the style button it may reach on a small screen. */
+.hud:has(.settings:not([hidden])) {
   z-index: 4;
 }
-
-.more-panel {
-  position: absolute;
-  /* Left of the palette and the style button. */
-  right: 128px;
-  bottom: calc(100% + 14px);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 250px;
-  padding: 12px;
-  background: var(--ui-panel);
-  border: var(--ui-outline-width) solid var(--ui-outline);
-  border-radius: 18px;
-  box-shadow: 4px 4px 0 var(--memphis-lilac);
-  z-index: 4;
-}
-
-.hud .more-panel button {
-  width: 100%;
-  min-height: 48px;
-  padding: 6px 14px;
-  border-radius: 14px;
-  font-size: 0.85rem;
-  line-height: 1.2;
-  white-space: normal;
-}
-
-#finger-mode-button {
-  --shadow: var(--memphis-lilac);
-}
-
-.camera-row {
-  display: grid;
-  gap: 6px;
-  font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: 0.85rem;
-}
-
-.camera-row select {
-  width: 100%;
-  min-height: 46px;
-  padding: 0 10px;
-  /* 16px: Safari zooms the page into smaller fields. */
-  font: 400 16px var(--font-ui);
-  border-radius: 14px;
-  border: var(--ui-outline-width) solid var(--ui-outline);
-  background: var(--ui-button);
-  color: var(--ui-text);
-  /* A long camera name ends in …, clear of the arrow. */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.more-panel small {
-  display: block;
-  margin-top: 2px;
-  font-family: var(--font-ui);
-  font-weight: 400;
-  font-size: 0.74rem;
-}
-
 /*
  * Phones in portrait: controls in a row at the bottom, within thumb reach;
  * the folded dev tools pill sits top right.
@@ -716,13 +602,8 @@ button[aria-pressed='true'] {
     padding: 0 12px;
     font-size: 0.85rem;
   }
-  .hud .icon-button {
+  .hud > .icon-button {
     width: 44px;
-  }
-  .more-panel {
-    right: 50%;
-    transform: translateX(50%);
-    width: calc(100vw - 24px);
   }
   .dev-panel {
     left: auto;
@@ -802,17 +683,11 @@ button[aria-pressed='true'] {
     align-items: stretch;
     gap: 8px;
   }
-  .hud .icon-button {
+  .hud > .icon-button {
     width: 100%;
   }
   .hud .count {
     justify-content: center;
-  }
-  .more-panel {
-    right: calc(100% + 14px);
-    bottom: auto;
-    /* Under the strip where messages show. */
-    top: 52px;
   }
   .debug-readout {
     top: max(10px, env(safe-area-inset-top));
@@ -824,7 +699,7 @@ button[aria-pressed='true'] {
   }
   /* The strip at the top, right of the style button (--side-left), off the strings. */
   .hints {
-    top: max(max(8px, env(safe-area-inset-top)), calc(var(--readout-bottom, 0px) + 10px));
+    top: max(max(8px, env(safe-area-inset-top)), calc(var(--readout-bottom, 0px) + 10px), calc(var(--coach-bottom, 0px) + 12px));
     gap: 6px;
   }
   .hint {
@@ -838,18 +713,6 @@ button[aria-pressed='true'] {
   .topbar img.logo {
     width: 34px;
     height: 34px;
-  }
-  .card {
-    padding: 16px 20px;
-  }
-  .card h1 {
-    font-size: 1.35rem;
-    margin-bottom: 6px;
-  }
-  .card p {
-    margin-bottom: 10px;
-    font-size: 0.9rem;
-    line-height: 1.35;
   }
   .dev-panel {
     bottom: max(10px, env(safe-area-inset-bottom));
@@ -911,7 +774,7 @@ button[aria-pressed='true'] {
   background: var(--chip);
   color: var(--memphis-ink);
   border-color: var(--memphis-ink);
-  --shadow: var(--memphis-ink);
+  --shadow: var(--ui-outline);
 }
 
 .palette [data-instrument='guitar'] { --chip: #FFC24B; }
@@ -921,25 +784,16 @@ button[aria-pressed='true'] {
 .palette [data-instrument='bass'] { --chip: #3DF0A0; }
 .palette [data-instrument='sitar'] { --chip: #FF7A3D; }
 
-@media (prefers-color-scheme: light) {
-  .palette [data-instrument='guitar'] { --chip: #D98A00; }
-  .palette [data-instrument='violin'] { --chip: #E0245E; }
-  .palette [data-instrument='harp'] { --chip: #0094C6; }
-  .palette [data-instrument='oud'] { --chip: #6B47DC; }
-  .palette [data-instrument='bass'] { --chip: #00A36A; }
-  .palette [data-instrument='sitar'] { --chip: #E0561A; }
-  /* Selected chip text: at least 4.5:1 on each light string colour (indigo 4.76–6.54, white 4.58–5.90). */
-  .palette button[aria-pressed='true'] { color: var(--memphis-indigo); }
-  .palette [data-instrument='violin'][aria-pressed='true'],
-  .palette [data-instrument='oud'][aria-pressed='true'] { color: #FFFFFF; }
-}
-
-#hand-tools-button[aria-pressed='true'],
-#finger-mode-button[aria-pressed='true'] {
-  background: var(--memphis-sun);
-  color: var(--memphis-ink);
-  border-color: var(--memphis-ink);
-}
+[data-theme='light'] .palette [data-instrument='guitar'] { --chip: #D98A00; }
+[data-theme='light'] .palette [data-instrument='violin'] { --chip: #E0245E; }
+[data-theme='light'] .palette [data-instrument='harp'] { --chip: #0094C6; }
+[data-theme='light'] .palette [data-instrument='oud'] { --chip: #6B47DC; }
+[data-theme='light'] .palette [data-instrument='bass'] { --chip: #00A36A; }
+[data-theme='light'] .palette [data-instrument='sitar'] { --chip: #E0561A; }
+/* Selected chip text: at least 4.5:1 on each light string colour (indigo 4.76–6.54, white 4.58–5.90). */
+[data-theme='light'] .palette button[aria-pressed='true'] { color: var(--memphis-indigo); }
+[data-theme='light'] .palette [data-instrument='violin'][aria-pressed='true'],
+[data-theme='light'] .palette [data-instrument='oud'][aria-pressed='true'] { color: #FFFFFF; }
 
 @media (max-width: 640px), (max-height: 500px) {
   .palette {
@@ -1047,7 +901,7 @@ button[aria-pressed='true'] {
 }
 
 .style-list button[aria-pressed='true'] {
-  --shadow: var(--memphis-ink);
+  --shadow: var(--ui-outline);
   background: var(--memphis-pink);
 }
 
@@ -1166,11 +1020,9 @@ button[aria-pressed='true'] {
   color: var(--memphis-coral);
 }
 
-@media (prefers-color-scheme: light) {
-  /* Coral on Paper is too faint for a thin icon. */
-  .string-menu .delete .line-icon {
-    color: #c43324;
-  }
+/* Coral on Paper is too faint for a thin icon. */
+[data-theme='light'] .string-menu .delete .line-icon {
+  color: #c43324;
 }
 
 .pinch-testing .string-menu,
@@ -1214,9 +1066,9 @@ button[aria-pressed='true'] {
   transform: translateX(-50%);
   width: min(560px, calc(100vw - 24px));
   padding: 16px 20px 18px;
-  background: var(--memphis-paper);
-  color: var(--memphis-ink);
-  border: 3px solid var(--memphis-ink);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  border: 3px solid var(--ui-outline);
   border-radius: 22px;
   box-shadow: 7px 7px 0 var(--memphis-cobalt);
   text-align: center;
@@ -1237,6 +1089,11 @@ button[aria-pressed='true'] {
   font-size: 0.9rem;
 }
 
+.pinch-test .pt-detail {
+  margin-bottom: 12px;
+  line-height: 1.4;
+}
+
 .pinch-test .pt-count {
   font-family: var(--font-mono);
   letter-spacing: 0.04em;
@@ -1254,6 +1111,7 @@ button[aria-pressed='true'] {
   border-radius: 50%;
   border: 3px solid var(--memphis-ink);
   background: var(--memphis-sun);
+  color: var(--memphis-ink);
   font-family: var(--font-heading);
   font-weight: 700;
   font-size: 2rem;
@@ -1283,7 +1141,7 @@ button[aria-pressed='true'] {
 .pinch-test button {
   --shadow: var(--memphis-coral);
   font-size: 0.85rem;
-  min-height: 40px;
+  min-height: 44px;
 }
 
 /* Guided play: Retry, Skip and Stop in one row; a line about the last try above them. */
@@ -1361,6 +1219,20 @@ button[aria-pressed='true'] {
   }
   .pinch-test progress {
     margin-bottom: 8px;
+  }
+}
+
+/* ---------- Controls that step back while strings are being played (ui/controlsFade.ts) ---------- */
+
+/* Slowly out; back at once, as the transition is only on the faded ones. */
+.controls-faded :is(.hud, .palette, .style-picker, .video-button) {
+  opacity: 0.3;
+  transition: opacity 500ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls-faded :is(.hud, .palette, .style-picker, .video-button) {
+    transition: none;
   }
 }
 

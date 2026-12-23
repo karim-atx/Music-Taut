@@ -10,6 +10,9 @@
  * note boundary by 30% of a step, so a still string never flickers.
  */
 import { instrument, type InstrumentId } from './instruments';
+import { DEFAULT_SCALE, inScale, type ScaleId } from './scales';
+
+export { SCALES, noteName, type ScaleId } from './scales';
 
 export const PITCH = {
   /** Shortest and longest string, in palm lengths. */
@@ -21,32 +24,26 @@ export const PITCH = {
   windowSemitones: 24,
 };
 
-export type ScaleId = 'pentatonic' | 'chromatic' | 'major' | 'minor';
-
-/** Pitch classes of each scale, rooted on C. Major pentatonic is the default. */
-export const SCALES: Record<ScaleId, readonly number[]> = {
-  pentatonic: [0, 2, 4, 7, 9],
-  chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
-  major: [0, 2, 4, 5, 7, 9, 11],
-  minor: [0, 2, 3, 5, 7, 8, 10],
-};
-
-const inScale = (midi: number, scale: ScaleId) => SCALES[scale].includes(((midi % 12) + 12) % 12);
+/** An octave shift this instrument can take (Instrument.octaves): whole octaves only. */
+export function clampOctave(id: InstrumentId, octave: number): number {
+  const [lo, hi] = instrument(id).octaves;
+  return Math.max(lo, Math.min(hi, Math.round(octave) || 0));
+}
 
 /**
- * The instrument's default 2-octave window: centred in its full range, then
- * moved up to the nearest scale note so it holds 11 pentatonic notes.
- * `octave` shifts it (for the octave buttons in a later phase), kept inside the range.
+ * The instrument's 2-octave window: centred in its full range, then moved up to the nearest scale note so it holds 11
+ * pentatonic notes. `octave` moves the same notes up or down by whole octaves, as far as the instrument allows.
  */
-export function noteWindow(id: InstrumentId, scale: ScaleId = 'pentatonic', octave = 0): number[] {
+export function noteWindow(id: InstrumentId, scale: ScaleId = DEFAULT_SCALE, octave = 0): number[] {
   const [lo, hi] = instrument(id).range;
   const span = PITCH.windowSemitones;
-  let low = lo + Math.floor((hi - lo - span) / 2) + 12 * octave;
-  low = Math.max(lo, Math.min(hi - span, low));
+  let low = lo + Math.floor((hi - lo - span) / 2);
   while (!inScale(low, scale) && low + span < hi) low++;
   while (!inScale(low, scale)) low--;
+  low += 12 * clampOctave(id, octave);
   const notes: number[] = [];
-  for (let m = low; m <= low + span; m++) if (inScale(m, scale)) notes.push(m);
+  // Half steps of a semitone: maqamat have quarter tones.
+  for (let m = low; m <= low + span; m += 0.5) if (inScale(m, scale)) notes.push(m);
   return notes; // lowest first
 }
 
@@ -63,9 +60,10 @@ export class PitchTracker {
 
   constructor(
     readonly instrument: InstrumentId,
-    scale: ScaleId = 'pentatonic',
+    scale: ScaleId = DEFAULT_SCALE,
+    octave = 0,
   ) {
-    this.notes = noteWindow(instrument, scale);
+    this.notes = noteWindow(instrument, scale, octave);
   }
 
   /**
@@ -78,7 +76,7 @@ export class PitchTracker {
     return this;
   }
 
-  /** Feed the current length in palm lengths; returns the MIDI note. */
+  /** Feed the current length in palm lengths; returns the MIDI note (x.5: a quarter tone). */
   update(lengthPalms: number): number {
     const n = this.notes.length;
     const p = stepPosition(lengthPalms, n);
@@ -89,13 +87,6 @@ export class PitchTracker {
   get note(): number | null {
     return this.step === null ? null : this.notes[this.notes.length - 1 - this.step]!;
   }
-}
-
-const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
-
-/** MIDI note to a name like "A4" (middle C = C4). */
-export function noteName(midi: number): string {
-  return `${NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
 }
 
 export function midiToHz(midi: number): number {

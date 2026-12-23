@@ -24,7 +24,7 @@
  * now counts only when it is also big (`edgeSideShare`): a small hand at the
  * edge is leaving the frame or resting, not too close.
  */
-import { handSize } from './zoom';
+import { handSize } from './handBox';
 import type { HandFrame } from './types';
 
 export interface DistanceHintOptions {
@@ -50,7 +50,7 @@ export interface DistanceHintOptions {
   edgeSideShare: number;
 }
 
-export const DEFAULT_DISTANCE_HINT: DistanceHintOptions = {
+const DEFAULT_DISTANCE_HINT: DistanceHintOptions = {
   maxAreaShare: 0.6,
   edgeMargin: 0.02,
   minEdgeLandmarks: 4,

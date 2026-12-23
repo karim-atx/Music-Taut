@@ -22,14 +22,12 @@
  *   the thumb overlaps the index in the image without touching it). The
  *   thumb may rest on the curled middle finger, as it does in a natural point.
  * Entering needs the strict limits for `enterMs`; leaving needs the loose
- * limits to fail for `exitMs`, so the pose does not flicker. On frames whose
- * landmarks are not trusted (fingers hidden; pinch.ts decides, see
- * GESTURES.pinch.uncertain) pointing does not end, for a short time.
+ * limits to fail for `exitMs`, so the pose does not flicker.
  */
 import { LM, type HandFrame } from '../tracking/types';
 import { GESTURES } from './config';
 import type { HandPoseState } from './handPose';
-import { bend, gap, segDist2, segDist3 } from './pinchScore';
+import { bend, gap, segDist2, segDist3 } from './fingerGeometry';
 
 export interface PointShape {
   /** Largest bend at the index's two finger joints, degrees. */
@@ -110,14 +108,8 @@ export class PointDetector {
     return this.pointing;
   }
 
-  /**
-   * `allowed`: false while a pinch is held (a held pinch is never a point).
-   * `hold`: this frame's landmarks are not trusted (fingers hidden: see
-   * GESTURES.pinch.uncertain): pointing does not end (its exit timer starts
-   * over, so the usual rule applies from the next trusted frame). Starting
-   * follows the usual rule.
-   */
-  update(hand: HandFrame, pose: HandPoseState, aspect: number, t: number, allowed = true, hold = false): boolean {
+  /** `allowed`: false while a pinch is held (a held pinch is never a point). */
+  update(hand: HandFrame, pose: HandPoseState, aspect: number, t: number, allowed = true): boolean {
     if (!allowed) {
       this.pointing = false;
       this.since = null;
@@ -126,12 +118,6 @@ export class PointDetector {
     }
     this.shape = pointShape(hand, pose, aspect);
     this.near = isPointShape(this.shape, this.cfg.stay);
-    if (hold && this.pointing) {
-      this.since = null;
-      // Keep holding off pinches while pointing: a hidden-finger frame must not let one start.
-      this.near = true;
-      return true;
-    }
     const ok = isPointShape(this.shape, this.pointing ? this.cfg.stay : this.cfg.enter);
     if (ok === this.pointing) this.since = null;
     else {

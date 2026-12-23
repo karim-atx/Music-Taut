@@ -56,16 +56,10 @@ describe('distance self-calibration', () => {
     expect(s.state).toMatchObject({ touches: 0, openFrames: 0, on: BASE });
   });
 
-  it('tightenOnly never loosens; reset forgets; disabled always gives the shipped level', () => {
-    const t = new DistanceSelfCalibration({ ...C, tightenOnly: true });
-    teach(t, 10, 0.2, 200, 0.9);
-    expect(t.on).toBeLessThanOrEqual(BASE);
+  it('reset forgets', () => {
     const s = new DistanceSelfCalibration();
     teach(s, 10, 0.2, 200, 0.9);
     s.reset();
     expect(s.on).toBe(BASE);
-    const off = new DistanceSelfCalibration({ ...C, enabled: false });
-    teach(off, 10, 0.2, 200, 0.9);
-    expect(off.on).toBe(BASE);
   });
 });

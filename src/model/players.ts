@@ -60,7 +60,7 @@ const WRIST_MATCH_PALMS = 2.5; // a hand's wrist must be this close (palm length
 const ARM_REACH_PALMS = 9; // two hands further apart than this are not one person (no pose)
 const FORGET_MS = 1500;
 /** A pose result with 2 or more bodies keeps hands split between people this long. */
-export const MULTI_BODY_HOLD_MS = 2500;
+const MULTI_BODY_HOLD_MS = 2500;
 
 function union(a: Box, b: Box): Box {
   return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };

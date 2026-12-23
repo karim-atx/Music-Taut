@@ -9,13 +9,10 @@ import { GESTURES } from '../../src/gestures/config';
 import { PinchTracker, depthGap } from '../../src/gestures/pinch';
 import type { Finger } from '../../src/model/instruments';
 import type { HandFrame } from '../../src/tracking/types';
-import { PROFILES, applyProfile } from '../../src/tracking/profiles';
 import { activeHand, replay } from '../helpers/pinchEval';
 import { loadFixture } from '../helpers/fixtures';
 import { OPEN_HAND, pinching, placed } from '../helpers/synthetic';
-import { useProfile } from '../helpers/profile';
 
-useProfile('new');
 
 /** Fingers held for 1 s; the fingers pinched, ever. */
 function hold(hand: HandFrame): Set<string> {
@@ -36,20 +33,10 @@ describe('3D check', () => {
     expect(hold(overlap)).toEqual(new Set());
   });
 
-  it('without the check the same overlap is read as a pinch (what the check prevents)', () => {
-    const overlap: HandFrame = { ...placed(pinching(OPEN_HAND, 'pinky'), 0.5, 0.7), worldLandmarks: OPEN_HAND.worldLandmarks.map((p) => ({ ...p })) };
-    GESTURES.pinch.depth.enabled = false;
-    try {
-      expect(hold(overlap).size).toBeGreaterThan(0);
-    } finally {
-      GESTURES.pinch.depth.enabled = true;
-    }
-  });
 });
 
 describe('the recordings: no pinch starts while the hand is open and side-on', () => {
   it.each(['pinch-test/laptop', 'pinch-test/phone', 'pinch-test/laptop-2', 'pinch-test/phone-2', 'angles/laptop', 'angles/phone'])('%s', (name) => {
-    applyProfile(PROFILES.new);
     const rec = loadFixture(name);
     const res = replay(rec, new PinchTracker());
     const serial = new Map<number, number>();

@@ -77,7 +77,7 @@ export class StringMenu {
   private render(s: TautString): void {
     const focused = this.root.contains(document.activeElement);
     const name = INSTRUMENTS.find((i) => i.id === s.instrument)!.name;
-    this.root.setAttribute('aria-label', `${name} string, ${noteName(s.note)}, ${playingStyle(s.style).name}`);
+    this.root.setAttribute('aria-label', `${name} string, ${noteName(s.note, s.scale)}, ${playingStyle(s.style).name}`);
     this.root.dataset.view = this.view;
     const button = (html: string, act: () => void, attrs: Record<string, string> = {}) => {
       const b = document.createElement('button');

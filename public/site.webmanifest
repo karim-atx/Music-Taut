@@ -2,7 +2,7 @@
   "name": "Taut",
   "short_name": "Taut",
   "description": "A string instrument you play through your webcam.",
-  "start_url": "./",
+  "start_url": "./play/",
   "display": "browser",
   "background_color": "#22c3a6",
   "theme_color": "#22c3a6",

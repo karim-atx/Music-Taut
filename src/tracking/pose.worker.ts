@@ -6,13 +6,13 @@
  * the next camera frames were skipped. On the laptop recording, 101 of the
  * 107 gaps longer than two frames came right after a pose run.
  */
-import { setUpMediaPipeWorker } from './workerSetup';
+import { installNetworkGuard } from './networkGuard';
 import { createPoseLandmarker, toPoseFrames } from './pose';
 import { increasingTimestamps } from './landmarker';
 import type { FromPoseWorker, ToPoseWorker } from './workerProtocol';
 import type { PoseLandmarker } from '@mediapipe/tasks-vision';
 
-setUpMediaPipeWorker();
+installNetworkGuard();
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const post = (msg: FromPoseWorker) => scope.postMessage(msg);
@@ -22,7 +22,7 @@ let loading: Promise<void> | null = null;
 let failed = '';
 
 function load(): Promise<void> {
-  loading ??= createPoseLandmarker(true).then(
+  loading ??= createPoseLandmarker().then(
     (p) => {
       pose = p;
     },

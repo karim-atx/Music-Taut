@@ -184,8 +184,6 @@ export function parseRecording(json: unknown): LandmarkRecording {
     if (loop && isNum(loop.lagMs) && isNum(loop.mainMs) && isNum(loop.skipped)) {
       const l: FrameLoop = { lagMs: loop.lagMs, mainMs: loop.mainMs, skipped: loop.skipped };
       if (isNum(loop.workerMs)) l.workerMs = loop.workerMs;
-      const r = loop.refind as Partial<NonNullable<FrameLoop['refind']>> | undefined;
-      if (r && isNum(r.crops) && isNum(r.found) && isNum(r.ms)) l.refind = { crops: r.crops, found: r.found, ms: r.ms };
       frame.loop = l;
     }
     const size = fr.size as { width?: unknown; height?: unknown } | undefined;

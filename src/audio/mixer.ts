@@ -5,7 +5,7 @@
  * offline renders and in Node tests.
  */
 import { KsVoice, SustainVoice, type PluckParams, type Voice } from './dsp';
-import type { Mode, Voicing } from './voicing';
+import { MASTER, type Mode, type Voicing } from './voicing';
 
 /** Samples worked on at a time. */
 const BLOCK = 128;
@@ -199,7 +199,8 @@ export class Mixer {
   private readonly wood = new Float32Array(BLOCK);
   private clock = 0;
   private serial = 0;
-  master = 0.5;
+  /** Level of everything, before the limiter. */
+  master: number = MASTER;
   /** Cheaper sound for slow devices. */
   light = false;
   /** The room can be left out (the landing page adds its own). */
@@ -316,11 +317,9 @@ export class Mixer {
       }
     }
     if (this.withRoom && !this.light) this.room.run(this.roomSend, left, right, n);
-    if (this.master !== 1) {
-      for (let i = 0; i < n; i++) {
-        left[i]! *= this.master;
-        right[i]! *= this.master;
-      }
+    for (let i = 0; i < n; i++) {
+      left[i]! *= this.master;
+      right[i]! *= this.master;
     }
     this.limiter.run(left, right, 0, n);
     this.clock += n;

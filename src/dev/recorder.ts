@@ -90,7 +90,6 @@ export class LandmarkRecorder {
       const r1 = (x: number) => Math.round(x * 10) / 10;
       const loop: FrameLoop = { lagMs: r1(extra.loop.lagMs), mainMs: r1(extra.loop.mainMs), skipped: extra.loop.skipped };
       if (extra.loop.workerMs !== undefined) loop.workerMs = r1(extra.loop.workerMs);
-      if (extra.loop.refind) loop.refind = { ...extra.loop.refind, ms: r1(extra.loop.refind.ms) };
       frame.loop = loop;
     }
     this.frames.push(frame);

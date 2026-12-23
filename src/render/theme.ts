@@ -19,7 +19,7 @@ export interface CanvasTheme {
 export function readTheme(): CanvasTheme {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string) => css.getPropertyValue(name).trim();
-  const light = window.matchMedia('(prefers-color-scheme: light)').matches;
+  const light = document.documentElement.dataset.theme === 'light';
   const mode = light ? 'light' : 'dark';
   return {
     mode,
@@ -33,9 +33,9 @@ export function readTheme(): CanvasTheme {
   };
 }
 
-/** Calls `cb` with a fresh theme whenever the device switches light/dark mode. */
+/** Calls `cb` with a fresh theme whenever light and dark change (src/ui/theme.ts). */
 export function onThemeChange(cb: (t: CanvasTheme) => void): void {
-  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => cb(readTheme()));
+  new MutationObserver(() => cb(readTheme())).observe(document.documentElement, { attributeFilter: ['data-theme'] });
 }
 
 /** Text on an instrument's colour, at least 4.5:1 (the same choice as the palette's selected chip). */

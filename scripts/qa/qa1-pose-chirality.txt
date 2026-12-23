@@ -1,5 +1,0 @@
-pinch-test/laptop: 237 frames; nearest pose wrist is the asked hand 98.3% (wrist within 0.15 image heights: 100.0%); hand-model label is the asked hand 98.3%
-pinch-test/laptop-2: 632 frames; nearest pose wrist is the asked hand 85.9% (wrist within 0.15 image heights: 98.7%); hand-model label is the asked hand 80.1%
-pinch-test/phone: 144 frames; nearest pose wrist is the asked hand 95.8% (wrist within 0.15 image heights: 100.0%); hand-model label is the asked hand 95.8%
-pinch-test/phone-2: 0 frames; nearest pose wrist is the asked hand - (wrist within 0.15 image heights: -); hand-model label is the asked hand -
-angles/phone: 227 frames; nearest pose wrist is the asked hand 96.5% (wrist within 0.15 image heights: 100.0%); hand-model label is the asked hand 93.8%

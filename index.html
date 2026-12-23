@@ -12,6 +12,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <meta name="apple-mobile-web-app-title" content="Taut" />
+    <script src="/theme.js"></script>
     <title>Taut — Pull music out of thin air</title>
   </head>
   <body>
@@ -32,23 +33,42 @@
 
     <header class="topbar">
       <img class="logo" src="/favicon.svg" alt="" />
-      <picture>
-        <source srcset="/wordmark-light.svg" media="(prefers-color-scheme: light)" />
-        <img class="wordmark" src="/wordmark.svg" alt="Taut" />
-      </picture>
+      <img class="wordmark on-dark" src="/wordmark.svg" alt="Taut" />
+      <img class="wordmark on-light" src="/wordmark-light.svg" alt="Taut" />
     </header>
 
-    <section id="start-card" class="card" aria-labelledby="start-title">
-      <h1 id="start-title">Pull music out of thin air</h1>
-      <p>Taut uses your camera to follow your hands. The video stays on this device: nothing is uploaded or recorded unless you choose to save it.</p>
-      <p class="small">Pinch with both hands to pull out a string, let go to pin it, then flick it. Start also turns on the sound.</p>
-      <p id="start-error" class="error" role="alert" hidden></p>
-      <p id="touch-offer" class="small" hidden>You can still play: pull strings with your fingers or the mouse.</p>
-      <div class="start-buttons">
-        <button id="start-button" class="primary" type="button">Start camera</button>
-        <button id="touch-button" type="button">Play by touch</button>
+    <section id="start-card" class="card hero" aria-labelledby="start-title">
+      <div class="card-picture"><img id="start-picture" src="/illustrations/welcome-hero.webp" alt="" /></div>
+      <div class="card-body">
+        <h1 id="start-title">Pull music out of thin air</h1>
+        <div id="start-welcome">
+          <p>Pinch with both hands to pull out a string, then flick it to play. Best with sound on.</p>
+          <p class="privacy">
+            <svg class="line-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>
+            <span>Your browser will ask to use the camera, so Taut can follow your hands. The video stays on this device: nothing is uploaded.</span>
+          </p>
+        </div>
+        <div id="start-problem" role="alert" hidden>
+          <p id="start-error"></p>
+          <ol id="start-steps"></ol>
+          <p>Or play now with your fingers or the mouse.</p>
+        </div>
+        <div class="start-buttons">
+          <button id="start-button" class="primary" type="button">Start camera</button>
+          <button id="touch-button" type="button">Play by touch</button>
+        </div>
       </div>
     </section>
+
+    <!-- The first-visit guide, and tips when Taut cannot see well (src/ui/coach.ts). -->
+    <aside id="coach" class="coach" aria-label="How to play" hidden>
+      <img id="coach-picture" src="data:," alt="" hidden />
+      <div class="coach-words" role="status">
+        <p class="coach-title"><span id="coach-title"></span> <span id="coach-count" class="coach-count"></span></p>
+        <p id="coach-text"></p>
+      </div>
+      <button id="coach-button" type="button">Skip</button>
+    </aside>
 
     <div class="hints">
       <p id="distance-hint" class="hint" role="status" hidden>Move your hand back a little</p>
@@ -61,7 +81,7 @@
       <p id="toast" class="hint toast" role="status" hidden></p>
     </div>
 
-    <p id="looking" class="looking" role="status" hidden><span class="looking-dot" aria-hidden="true"></span>Looking for your hands… Hold them up inside the outlines, about an arm's length from the camera.</p>
+    <p id="looking" class="looking" role="status" hidden><span class="looking-dot" aria-hidden="true"></span>Looking for your hands… Hold them inside the outlines, an arm’s length away.</p>
 
     <p id="touch-hint" class="looking touch-hint" role="status" hidden><span class="for-touch">Put two fingers on the screen to pull a string. Swipe across it to play.</span><span class="for-mouse">Drag to pull a string. Sweep the mouse across it to play.</span></p>
 
@@ -87,12 +107,15 @@
       </div>
     </section>
 
-    <section id="calibrate" class="pinch-test" aria-label="Pinch calibration" hidden>
-      <p class="pt-count">Pinch calibration · about 10 s</p>
+    <section id="calibrate" class="pinch-test" aria-label="Teach Taut your pinch" hidden>
+      <p id="cal-count" class="pt-count"></p>
       <h2 id="cal-title" aria-live="polite"></h2>
       <p id="cal-detail" class="pt-detail"></p>
       <progress id="cal-progress" max="1" value="0" aria-label="Time left in this step"></progress>
-      <button id="cal-cancel" type="button">Cancel</button>
+      <div class="pt-buttons">
+        <button id="cal-start" class="primary" type="button">Start</button>
+        <button id="cal-cancel" type="button">Cancel</button>
+      </div>
     </section>
 
     <div id="palette" class="palette" role="toolbar" aria-label="Instrument picker: point at an instrument for a moment, or tap it" hidden>
@@ -111,15 +134,70 @@
     <div id="string-menu" class="string-menu" role="group" hidden></div>
 
     <nav id="hud" class="hud" aria-label="Playing controls" hidden>
-      <button id="more-button" class="icon-button" type="button" aria-label="More controls" aria-expanded="false" aria-controls="more-panel">
-        <svg class="line-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>
+      <button id="settings-button" class="icon-button" type="button" aria-label="Settings" title="Settings" aria-expanded="false" aria-controls="settings-panel">
+        <svg class="line-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M3 7H11M17 7H21M3 17H7M13 17H21"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg>
       </button>
-      <!-- Controls that are rarely needed, so the row stays short. -->
-      <div id="more-panel" class="more-panel" role="group" aria-label="More controls" hidden>
-        <button id="finger-mode-button" type="button" aria-pressed="false" title="Off: choose the instrument on the palette, then pinch index fingers. On: the fingers you pinch choose it.">Advanced: choose instrument by finger</button>
-        <div id="camera-row" class="camera-row" hidden><label for="camera-select">Camera</label><select id="camera-select"></select></div>
-        <button id="use-camera-button" type="button" hidden>Play with the camera</button>
-        <button id="hand-tools-button" type="button" aria-pressed="false">Hand tools<small>Rest a palm to mute, close a fist to move, pinch an end to re-tune</small></button>
+      <!-- Everything that can be set, and the way to help (src/ui/settings.ts). -->
+      <div id="settings-panel" class="settings" role="dialog" aria-labelledby="settings-title" hidden>
+        <div class="settings-head">
+          <h2 id="settings-title">Settings</h2>
+          <button id="settings-close" class="icon-button" type="button" aria-label="Close settings">
+            <svg class="line-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18"/></svg>
+          </button>
+        </div>
+        <div class="settings-body">
+          <button id="use-camera-button" type="button" hidden>Play with the camera</button>
+
+          <div class="setting">
+            <div class="setting-name"><label for="volume-slider">Volume</label><span id="volume-value" class="setting-value" aria-hidden="true"></span></div>
+            <input id="volume-slider" type="range" min="0" max="100" step="5" />
+          </div>
+          <fieldset class="setting">
+            <legend>Colours</legend>
+            <div class="segments">
+              <label><input type="radio" name="theme" value="auto" /><span>Automatic</span></label>
+              <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+              <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+            </div>
+          </fieldset>
+
+          <h3>Notes</h3>
+          <div class="setting">
+            <label for="scale-select">Scale</label>
+            <select id="scale-select" aria-describedby="scale-hint tuning-hint"></select>
+            <p id="scale-hint" class="setting-hint"></p>
+          </div>
+          <fieldset class="setting" aria-describedby="tuning-hint">
+            <legend>Octave</legend>
+            <div class="segments">
+              <label><input type="radio" name="octave" value="-1" /><span>Lower</span></label>
+              <label><input type="radio" name="octave" value="0" /><span>Middle</span></label>
+              <label><input type="radio" name="octave" value="1" /><span>Higher</span></label>
+            </div>
+          </fieldset>
+          <p id="octave-hint" class="setting-hint" hidden>Violin, oud and bass are already at their lowest.</p>
+          <p id="tuning-hint" class="setting-hint">For the strings you make next. Strings on screen keep their notes.</p>
+
+          <div id="hand-settings" class="settings-group">
+            <h3>Camera and hands</h3>
+            <div id="camera-row" class="setting" hidden><label for="camera-select">Camera</label><select id="camera-select"></select></div>
+            <label class="switch-row"><span>Show hand lines</span><input id="hand-lines-switch" type="checkbox" role="switch" /></label>
+            <label class="switch-row"><span>Hand tools<small>Rest a palm on a string to mute it, close a fist to move it, pinch an end to re-tune it.</small></span><input id="hand-tools-switch" type="checkbox" role="switch" /></label>
+            <label class="switch-row"><span>Choose the instrument by finger<small>The fingers you pinch pick it, instead of the buttons on screen.</small></span><input id="finger-mode-switch" type="checkbox" role="switch" /></label>
+            <div class="setting">
+              <button id="calibrate-button" type="button">Teach Taut your pinch<small>10 seconds, if pinches are often missed</small></button>
+              <button id="reset-calibration-button" class="quiet" type="button" hidden>Forget my pinch</button>
+            </div>
+          </div>
+
+          <h3>Help</h3>
+          <button id="guide-button" type="button">Show me how to play</button>
+          <nav class="settings-links" aria-label="About Taut">
+            <a id="about-link" href="../" target="_blank" rel="noopener">About Taut</a>
+            <a href="https://github.com/karim-atx/Music-Taut" target="_blank" rel="noopener">Source code</a>
+            <a href="https://buymeacoffee.com/karimkhaldi" target="_blank" rel="noopener">Buy me a coffee</a>
+          </nav>
+        </div>
       </div>
       <button id="switch-button" type="button" hidden>Switch player</button>
       <output id="string-count" class="count" aria-label="Strings">0/6</output>
@@ -158,8 +236,6 @@
         <button id="record-button" type="button" aria-pressed="false" disabled>Record landmarks</button>
         <button id="load-button" type="button">Load recording…</button>
         <button id="pinch-test-button" type="button" disabled>Pinch test</button>
-        <button id="calibrate-button" type="button" disabled>Calibrate pinch</button>
-        <button id="reset-calibration-button" type="button" disabled>Reset calibration</button>
         <button id="stop-replay-button" type="button" hidden>Stop replay</button>
       </div>
       <div class="row">
@@ -170,7 +246,6 @@
       </div>
       <div class="row dev-options">
         <label><input id="decision-log-toggle" type="checkbox" /> Log decisions</label>
-        <label><input id="source-colour-toggle" type="checkbox" /> Colour hands by source</label>
         <label><input id="raw-only-toggle" type="checkbox" /> Raw MediaPipe only</label>
         <label for="choice-select">Instrument choice</label>
         <select id="choice-select">

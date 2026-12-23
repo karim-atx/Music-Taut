@@ -45,7 +45,7 @@ function clear(all: (Box & { name: string })[]): void {
 test.beforeEach(({ browserName }) => test.skip(browserName !== 'chromium', 'phone emulation (isMobile) is Chromium only'));
 
 for (const [w, h] of [[390, 844], [390, 664], [375, 667], [360, 640], [844, 390], [844, 340], [667, 375], [820, 1180], [1440, 900]] as const) {
-  test(`${w}×${h}: controls clear of each other, 44 px, and Stop in reach with More open`, async ({ browser }) => {
+  test(`${w}×${h}: controls clear of each other, 44 px, and Stop in reach with Settings open`, async ({ browser }) => {
     test.setTimeout(90_000);
     const page = await open(browser, w, h);
     for (let i = 0; i < 6; i++) await string(page, -0.35 + i * 0.13);
@@ -63,7 +63,7 @@ for (const [w, h] of [[390, 844], [390, 664], [375, 667], [360, 640], [844, 390]
         if (b.name !== 'topbar') expect(Math.min(b.width, b.height), `${what}: ${b.name}`).toBeGreaterThanOrEqual(43.5);
       }
       // Upright phones: below the picture, never on the strings.
-      if (w < 640) for (const b of all.filter((x) => x.name === 'video-button' || x.name === 'more-button')) expect(b.y, `${what}: ${b.name}`).toBeGreaterThanOrEqual((await state(page)).view.y + (await state(page)).view.height - 1);
+      if (w < 640) for (const b of all.filter((x) => x.name === 'video-button' || x.name === 'settings-button')) expect(b.y, `${what}: ${b.name}`).toBeGreaterThanOrEqual((await state(page)).view.y + (await state(page)).view.height - 1);
     };
     await check('playing');
     await page.locator('#style-button').click();
@@ -75,18 +75,18 @@ for (const [w, h] of [[390, 844], [390, 664], [375, 667], [360, 640], [844, 390]
       expect(b.y).toBeGreaterThanOrEqual(0);
       expect(b.y + b.height).toBeLessThanOrEqual(h);
     }
-    // Recording started from the keyboard, with More open: it closes; opened again it leaves Stop free.
-    await page.locator('#more-button').click();
+    // Recording started from the keyboard, with Settings open: it closes; opened again it leaves Stop free.
+    await page.locator('#settings-button').click();
     await expect(page.locator('#style-list')).toBeHidden();
-    await expect(page.locator('#more-panel')).toBeVisible();
+    await expect(page.locator('#settings-panel')).toBeVisible();
     await page.locator('#video-button').evaluate((b: HTMLButtonElement) => b.click());
-    await expect(page.locator('#more-panel')).toBeHidden();
+    await expect(page.locator('#settings-panel')).toBeHidden();
     await expect.poll(() => phase(page), { timeout: 15_000 }).toBe('recording');
     await page.waitForTimeout(700);
     await check('recording');
-    await page.locator('#more-button').click();
+    await page.locator('#settings-button').click();
     const [stop] = await boxes(page, '#video-button');
-    const [panel] = await boxes(page, '#more-panel');
+    const [panel] = await boxes(page, '#settings-panel');
     expect(overlaps(stop!, panel!)).toBe(false);
     expect(panel!.y).toBeGreaterThanOrEqual(0);
     await page.screenshot({ path: `test-results/layout-${w}x${h}-rec.png` });
@@ -97,7 +97,7 @@ for (const [w, h] of [[390, 844], [390, 664], [375, 667], [360, 640], [844, 390]
   });
 }
 
-test('only one popover at a time: the string menu, the style list and More', async ({ browser }) => {
+test('only one popover at a time: the string menu, the style list and Settings', async ({ browser }) => {
   const page = await open(browser, 390, 844);
   await string(page, -0.1);
   await page.waitForTimeout(400);
@@ -106,7 +106,7 @@ test('only one popover at a time: the string menu, the style list and More', asy
   const tapString = () => page.touchscreen.tap(Math.min(s.screen[0]!.x, s.screen[1]!.x) + 50, s.screen[0]!.y);
   const shown = async () => {
     const out: string[] = [];
-    for (const id of ['string-menu', 'style-list', 'more-panel']) if (await page.locator(`#${id}`).isVisible()) out.push(id);
+    for (const id of ['string-menu', 'style-list', 'settings-panel']) if (await page.locator(`#${id}`).isVisible()) out.push(id);
     return out;
   };
   await tapString();
@@ -115,8 +115,8 @@ test('only one popover at a time: the string menu, the style list and More', asy
   await expect.poll(shown).toEqual(['style-list']);
   await tapString();
   await expect.poll(shown).toEqual(['string-menu']);
-  await page.locator('#more-button').click();
-  await expect.poll(shown).toEqual(['more-panel']);
+  await page.locator('#settings-button').click();
+  await expect.poll(shown).toEqual(['settings-panel']);
   // From the keyboard too, where no pointer closes the other one.
   await page.locator('#style-button').evaluate((b: HTMLButtonElement) => b.click());
   await expect.poll(shown).toEqual(['style-list']);
@@ -169,8 +169,8 @@ test('sideways, messages stay in the strip at the top; Undo takes "Changed to…
     const [toast] = await boxes(page, '#toast');
     clear([toast!, ...(await boxes(page, CONTROLS))]);
     expect(toast!.y + toast!.height).toBeLessThanOrEqual(64);
-    await page.locator('#more-button').click();
-    clear([toast!, ...(await boxes(page, '#more-panel'))]);
+    await page.locator('#settings-button').click();
+    clear([toast!, ...(await boxes(page, '#settings-panel'))]);
     await page.keyboard.press('Escape');
     await string(page, 0);
     await act(page, { type: 'set-style', stringId: 1, style: 'drone' });
@@ -197,12 +197,8 @@ if (shots)
         await page.locator('#style-button').click();
         await page.waitForTimeout(200);
         await page.screenshot({ path: `${shots}/${w}x${h}-${scheme}-2styles.png` });
-        await page.locator('#more-button').click();
-        await page.evaluate(() => {
-          document.querySelector<HTMLElement>('#hand-tools-button')!.hidden = document.querySelector<HTMLElement>('#finger-mode-button')!.hidden = document.querySelector<HTMLElement>('#camera-row')!.hidden = false;
-          document.querySelector('#camera-select')!.append(new Option('iPhone 13 Pro Front TrueDepth Camera with a long name'));
-        });
+        await page.locator('#settings-button').click();
         await page.waitForTimeout(200);
-        await page.screenshot({ path: `${shots}/${w}x${h}-${scheme}-3more.png` });
+        await page.screenshot({ path: `${shots}/${w}x${h}-${scheme}-3settings.png` });
         await page.context().close();
       });

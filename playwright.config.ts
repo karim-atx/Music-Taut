@@ -13,6 +13,10 @@ export default defineConfig({
     // The app; the landing page is one level up (tests/e2e/landing.spec.ts).
     baseURL: `http://localhost:${PORT}/Music-Taut/play/`,
     trace: 'retain-on-failure',
+    // The offline copy (src/offline) has its own test; elsewhere it would only fetch 30 MB per test.
+    serviceWorkers: 'block',
+    // Not a first visit, so the guide stays out of the way (tests/e2e/guide.spec.ts is a first visit).
+    storageState: { cookies: [], origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: 'taut.guide', value: '1' }] }] },
   },
   projects: [
     {

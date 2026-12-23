@@ -1,4 +1,4 @@
-/** "Camera" in the More panel: a list to switch cameras while playing; shown only when there is more than one. */
+/** "Camera" in Settings: a list to switch cameras while playing; shown only when there is more than one. */
 import { listCameras, type CameraChoice } from '../camera';
 
 export class CameraPicker {

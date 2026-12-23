@@ -21,29 +21,17 @@
  *   bend at the knuckle, middle and end joints (degrees / 90);
  *   where the fingertip is from the thumb tip, in the hand frame (x, y, z);
  *   closing: how much the thumb–finger gap shrank in the last 300 ms;
- *   side-on: thumb tip to the finger's middle bone in the image (midI),
- *   where along the finger it sits in the image (alongI: 0 middle joint,
- *   1 tip), how far behind the fingertip it is in depth (behind), and that
- *   depth counted only where the thumb is over the finger (hidden);
- *   time window (300 ms): smallest and mean gap, closing speed (per second),
- *   approach-and-stop (the gap closed over 500 ms and the thumb has stopped
- *   moving against the fingertip);
- *   against the other fingers: softmin share of the image and world pad
- *   distances (softI, softW), log ratio to the nearest neighbour finger
- *   (nbrI, nbrW), how far the fingertip itself moved towards the thumb
- *   (approach) and that and the closing compared with the other fingers.
- * A model may read only some of these (the shipped one reads 18 per finger:
- * see scripts/pinchTrain.ts, TRAIN_SHARED); all are computed, so the
- * decision log (lastFeatures) always has the full vector.
- * For the hand: facing (+1 palm … −1 back), |facing|, the thumb tip's
- * position in the hand frame, and the thumb's end-joint bend.
- * The classifier sees all four fingers at once, so it can tell which finger
- * the thumb touches, not only that it touches one.
+ *   side-on: where along the finger the thumb tip sits in the image (alongI:
+ *   0 middle joint, 1 tip), and how far behind the finger it is in depth,
+ *   counted only where the thumb is over the finger (hidden);
+ *   against the other fingers: softmin share of the image pad distances
+ *   (softI).
+ * For the hand: facing (+1 palm … −1 back).
  */
 import { FINGERS, type Finger } from '../model/instruments';
 import { LM, type HandFrame, type Point3 } from '../tracking/types';
 import { d2, type HandPoseState } from './handPose';
-import { TIP, bend, segDist2, segDist3 } from './pinchScore';
+import { TIP, bend, segDist2, segDist3 } from './fingerGeometry';
 
 type V3 = [number, number, number];
 
@@ -55,17 +43,15 @@ const PER_FINGER = [
   'relX', 'relY', 'relZ',
   // Over the last 300 ms.
   'closing',
-  // Side-on: the thumb tip against the finger's middle bone and its end, in the image, and in depth.
-  'midI', 'alongI', 'behind', 'hidden',
-  // Over the last 300 ms: closest and mean gap, closing speed, approach-and-stop.
-  'gapMin', 'gapMean', 'speed', 'stopped',
-  // Against the other fingers: shares and ratios of the distances, approach of the fingertip itself.
-  'softI', 'softW', 'nbrI', 'nbrW', 'approach', 'approachRel', 'closingRel',
+  // Side-on: the thumb tip along the finger in the image, and behind it in depth.
+  'alongI', 'hidden',
+  // Against the other fingers: share of the distances.
+  'softI',
 ] as const;
 /** Names of the per-finger features (the same for every finger). */
 export const FINGER_FEATURES: readonly string[] = PER_FINGER;
-export const GLOBAL_COUNT = 6;
-const GLOBAL = ['facing', 'absFacing', 'thumbX', 'thumbY', 'thumbZ', 'thumbBend'] as const;
+const GLOBAL = ['facing'] as const;
+export const GLOBAL_COUNT = GLOBAL.length;
 
 /** Feature names, in the order of the vector. */
 export const FEATURE_NAMES: readonly string[] = [
@@ -106,37 +92,25 @@ export function toLocal(p: Point3, fr: ReturnType<typeof handFrame>, size: numbe
   return [dot(v, fr.x) / size, dot(v, fr.y) / size, dot(v, fr.z) / size];
 }
 
-/** Settings of the time-window features (the defaults are what the model was trained with). */
-export const FEATURE_WINDOW = {
-  /** Window of the closing, closest, mean, speed and approach features, ms. */
+/** Settings of the features (the defaults are what the model was trained with). */
+const FEATURE_WINDOW = {
+  /** Window of the closing feature, ms. */
   windowMs: 300,
-  /** Approach-and-stop looks back this far for the approach, ms. */
-  approachMs: 500,
-  /** Relative thumb–fingertip speed (image, hand sizes per second) at which a stop counts half. */
-  stillSpeed: 0.6,
   /** Width of the softmin shares, hand sizes. */
   softWidth: 0.1,
   /** Image distance (hand sizes) at which the thumb counts half as "over" the finger, for `hidden`. */
   overlapWidth: 0.15,
 };
 
-const NEIGHBOURS: readonly (readonly number[])[] = [[1], [0, 2], [1, 3], [2]];
-
 interface Past {
   t: number;
   /** Per finger: the gap (smaller of world and image, hand sizes). */
   g: number[];
-  /** Per finger: the fingertip in the hand frame (hand sizes). */
-  tip: V3[];
-  /** The thumb tip in the hand frame. */
-  thumb: V3;
-  /** Per finger: thumb tip minus fingertip in the image (hand sizes). */
-  relI: [number, number][];
 }
 
 /**
  * Computes the feature vector of each frame, keeping the recent frames for
- * the time-window features. One per tracked hand.
+ * the closing feature. One per tracked hand.
  */
 export class PinchFeatureTracker {
   private history: Past[] = [];
@@ -155,17 +129,10 @@ export class PinchFeatureTracker {
     const thumbW = w[LM.THUMB_TIP]!;
     const thumbI = l[LM.THUMB_TIP]!;
     const thumbLocal = toLocal(thumbW, fr, H);
-    let i = 0;
-    out[i++] = pose.facing;
-    out[i++] = Math.abs(pose.facing);
-    out[i++] = clip(thumbLocal[0]);
-    out[i++] = clip(thumbLocal[1]);
-    out[i++] = clip(thumbLocal[2]);
-    out[i++] = bend(w[LM.THUMB_TIP - 2]!, w[LM.THUMB_TIP - 1]!, thumbW) / 90;
+    out[0] = pose.facing;
 
-    const now: Past = { t, g: [], tip: [], thumb: thumbLocal, relI: [] };
+    const now: Past = { t, g: [] };
     const padI: number[] = [];
-    const padW: number[] = [];
     FINGERS.forEach((f, k) => {
       const tip = TIP[f];
       const dip = tip - 1;
@@ -178,11 +145,8 @@ export class PinchFeatureTracker {
       const pi = segDist2(thumbI, l[dip]!, l[tip]!, aspect) / S;
       const local = toLocal(w[tip]!, fr, H);
       now.g.push(Math.min(tipW, tipI));
-      now.tip.push(local);
-      now.relI.push([((thumbI.x - l[tip]!.x) * aspect) / S, (thumbI.y - l[tip]!.y) / S]);
       padI.push(pi);
-      padW.push(pw);
-      const base = GLOBAL.length + k * PER_FINGER.length;
+      const base = GLOBAL_COUNT + k * PER_FINGER.length;
       const set = (name: (typeof PER_FINGER)[number], v: number) => (out[base + IDX[name]] = v);
       set('tipW', clip(tipW));
       set('padW', clip(pw));
@@ -198,78 +162,22 @@ export class PinchFeatureTracker {
       set('relX', clip(local[0] - thumbLocal[0]));
       set('relY', clip(local[1] - thumbLocal[1]));
       set('relZ', clip(local[2] - thumbLocal[2]));
-      // Side-on: the thumb against the finger's middle bone (middle to end joint) in the image; where along the
-      // finger it sits (0 at the middle joint, 1 at the tip); and how far behind the finger it is in depth
-      // (world z grows away from the camera), counted only where the thumb is over the finger in the image.
+      // Side-on: where along the finger the thumb sits (0 at the middle joint, 1 at the tip); and how far behind the
+      // finger it is in depth (world z grows away from the camera), counted only where it is over the finger in the image.
       const midI = segDist2(thumbI, l[pip]!, l[dip]!, aspect) / S;
-      set('midI', clip(midI));
       set('alongI', clip(along(thumbI, l[pip]!, l[tip]!, aspect), 2));
       const behind = clip((thumbW.z - Math.min(w[tip]!.z, w[dip]!.z)) / H, 1);
-      set('behind', behind);
       set('hidden', behind * Math.exp(-Math.min(pi, midI) / o.overlapWidth));
     });
 
-    // Time windows.
+    // Over the window, and against the other fingers.
     this.history.push(now);
-    while (this.history.length && this.history[0]!.t < t - Math.max(o.windowMs, o.approachMs)) this.history.shift();
-    const recent = this.history.filter((h) => h.t >= t - o.windowMs);
-    const first = recent[0]!;
-    const prev = this.history.length > 1 ? this.history[this.history.length - 2]! : null;
-    const closing: number[] = [];
-    const approach: number[] = [];
-    FINGERS.forEach((_f, k) => {
-      const base = GLOBAL.length + k * PER_FINGER.length;
-      const set = (name: (typeof PER_FINGER)[number], v: number) => (out[base + IDX[name]] = v);
-      const g = now.g[k]!;
-      let widest = g;
-      let least = g;
-      let sum = 0;
-      for (const h of recent) {
-        widest = Math.max(widest, h.g[k]!);
-        least = Math.min(least, h.g[k]!);
-        sum += h.g[k]!;
-      }
-      closing.push(clip(widest - g, 2));
-      set('closing', closing[k]!);
-      set('gapMin', clip(least));
-      set('gapMean', clip(sum / recent.length));
-      // Closing speed: the slope of the gap over the window, hand sizes per second (positive = closing).
-      set('speed', clip(slope(recent, k), 5));
-      // Approach-and-stop: the gap closed over the longer window, and the thumb has (nearly) stopped moving
-      // against the fingertip since the frame before. Side-on, a contact the fingers hide still shows as this.
-      let far = g;
-      for (const h of this.history) far = Math.max(far, h.g[k]!);
-      const dt = prev ? (t - prev.t) / 1000 : 0;
-      const rel = prev && dt > 0 ? Math.hypot(now.relI[k]![0] - prev.relI[k]![0], now.relI[k]![1] - prev.relI[k]![1]) / dt : Infinity;
-      set('stopped', clip(far - g, 1) * (o.stillSpeed / (o.stillSpeed + rel)));
-      // Approach: how much the fingertip itself moved towards where the thumb was at the start of the window,
-      // in the hand frame (so turning or moving the whole hand does not count, nor the thumb's own move).
-      const a = first.tip[k]!;
-      const b = now.tip[k]!;
-      const th = first.thumb;
-      approach.push(clip(Math.hypot(a[0] - th[0], a[1] - th[1], a[2] - th[2]) - Math.hypot(b[0] - th[0], b[1] - th[1], b[2] - th[2]), 1));
-      set('approach', approach[k]!);
-    });
-    // Against the other fingers.
+    while (this.history[0]!.t < t - o.windowMs) this.history.shift();
     const softI = softmin(padI, o.softWidth);
-    const softW = softmin(padW, o.softWidth);
     FINGERS.forEach((_f, k) => {
-      const base = GLOBAL.length + k * PER_FINGER.length;
-      const set = (name: (typeof PER_FINGER)[number], v: number) => (out[base + IDX[name]] = v);
-      const nb = NEIGHBOURS[k]!;
-      let otherApproach = -Infinity;
-      let otherClosing = -Infinity;
-      for (let j = 0; j < FINGERS.length; j++)
-        if (j !== k) {
-          otherApproach = Math.max(otherApproach, approach[j]!);
-          otherClosing = Math.max(otherClosing, closing[j]!);
-        }
-      set('softI', softI[k]!);
-      set('softW', softW[k]!);
-      set('nbrI', clip(lg(padI[k]!) - Math.min(...nb.map((j) => lg(padI[j]!)))));
-      set('nbrW', clip(lg(padW[k]!) - Math.min(...nb.map((j) => lg(padW[j]!)))));
-      set('approachRel', clip(approach[k]! - otherApproach, 1));
-      set('closingRel', clip(closing[k]! - otherClosing, 2));
+      const base = GLOBAL_COUNT + k * PER_FINGER.length;
+      out[base + IDX.closing] = clip(Math.max(...this.history.map((h) => h.g[k]!)) - now.g[k]!, 2);
+      out[base + IDX.softI] = softI[k]!;
     });
     return out;
   }
@@ -295,23 +203,4 @@ function softmin(d: readonly number[], width: number): number[] {
   const e = d.map((v) => Math.exp(-(v - lo) / width));
   const sum = e.reduce((a, b) => a + b, 0);
   return e.map((v) => v / sum);
-}
-
-/** Least-squares slope of finger k's gap over the frames, negated (closing is positive), per second. */
-function slope(frames: readonly Past[], k: number): number {
-  if (frames.length < 2) return 0;
-  const n = frames.length;
-  let mt = 0;
-  let mg = 0;
-  for (const h of frames) {
-    mt += h.t / n;
-    mg += h.g[k]! / n;
-  }
-  let num = 0;
-  let den = 0;
-  for (const h of frames) {
-    num += (h.t - mt) * (h.g[k]! - mg);
-    den += (h.t - mt) ** 2;
-  }
-  return den > 0 ? (-num / den) * 1000 : 0;
 }

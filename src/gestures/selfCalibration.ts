@@ -1,6 +1,6 @@
 /**
  * Guarded online self-calibration of the picker-mode distance start
- * (GESTURES.pinch.selfCal; docs/history/qa/round1-synthesis.md, conflict 1). Pure.
+ * (GESTURES.pinch.selfCal). Pure.
  *
  * Learns this player's thumb–index distance (hand sizes) when touching and
  * when open, during play, and moves the start level `on` towards a value
@@ -11,7 +11,7 @@
  *   second), palm-on or back-on (side-on, the thumb overlaps the index in
  *   the picture), not pinching, and clearly open (over `distance.off`);
  * - target = min(touchK × touch, openK × open p10), clamped to `lo`–`hi` ×
- *   the shipped `on` (never above it with `tightenOnly`). Nothing changes
+ *   the shipped `on`. Nothing changes
  *   before `minTouches` pinches and `minOpen` open frames.
  * A false pinch adds a "touching" sample, which would pull `on` up (QA-2:
  * the naive version raised phone false pinches 3.4 → 5.4/min); the cap at
@@ -30,7 +30,7 @@ export class DistanceSelfCalibration {
 
   /** The start level to use now. */
   get on(): number {
-    return this.cfg.enabled ? this.value : this.base;
+    return this.value;
   }
 
   /** Learned levels (dev view, decision log). */
@@ -64,8 +64,7 @@ export class DistanceSelfCalibration {
     const c = this.cfg;
     if (this.touches.length < c.minTouches || this.open.length < c.minOpen) return;
     const target = Math.min(c.touchK * median(this.touches)!, c.openK * quantile(this.open, 0.1)!);
-    const hi = c.tightenOnly ? 1 : c.hi;
-    this.value = Math.min(this.base * hi, Math.max(this.base * c.lo, target));
+    this.value = Math.min(this.base * c.hi, Math.max(this.base * c.lo, target));
   }
 }
 

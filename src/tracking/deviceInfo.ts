@@ -6,7 +6,7 @@
 import type { DeviceInfo, Pressure } from './tiers';
 
 /** The WebGL renderer string (e.g. "ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 …)"), where the browser gives it. */
-export function webglRenderer(): string | undefined {
+function webglRenderer(): string | undefined {
   try {
     const c = document.createElement('canvas');
     const gl = c.getContext('webgl');

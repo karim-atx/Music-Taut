@@ -1,30 +1,30 @@
 /**
  * MediaPipe Pose Landmarker (lite model), used to tell whose hands are whose
- * (and whether more than one person is on camera at all), and to find a
- * far-away person whose hands need the zoomed-in crop (zoom.ts). Model and wasm come from this
- * site's public/ folder, like the hand model.
+ * and whether more than one person is on camera at all, and to turn down
+ * phantom hands far from anyone's arms. Model and wasm come from this site's
+ * own folder, like the hand model.
  */
-import { FilesetResolver, PoseLandmarker, type PoseLandmarkerResult } from '@mediapipe/tasks-vision';
+import { PoseLandmarker, type PoseLandmarkerResult } from '@mediapipe/tasks-vision';
+import { modelBytes, wasmFiles, whenLoaded } from './files';
 import type { Delegate, PoseFrame } from './workerProtocol';
 
-const base = import.meta.env.BASE_URL;
 const VISIBLE = 0.3;
 
-async function create(delegate: Delegate, useModule: boolean): Promise<PoseLandmarker> {
-  const fileset = await FilesetResolver.forVisionTasks(`${base}wasm`, useModule);
-  return PoseLandmarker.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: `${base}models/pose_landmarker_lite.task`, delegate },
+async function create(model: Promise<Uint8Array>, delegate: Delegate): Promise<PoseLandmarker> {
+  return PoseLandmarker.createFromOptions(await wasmFiles(), {
+    baseOptions: { modelAssetBuffer: whenLoaded(model), delegate },
     runningMode: 'VIDEO',
     // Up to 3 people (6 hands).
     numPoses: 3,
   });
 }
 
-export async function createPoseLandmarker(useModule: boolean): Promise<PoseLandmarker> {
+export async function createPoseLandmarker(): Promise<PoseLandmarker> {
+  const model = modelBytes('pose_landmarker_lite');
   try {
-    return await create('GPU', useModule);
+    return await create(model, 'GPU');
   } catch {
-    return create('CPU', useModule);
+    return create(model, 'CPU');
   }
 }
 
@@ -35,7 +35,7 @@ export async function createPoseLandmarker(useModule: boolean): Promise<PoseLand
  * or, when they bunch up, half the shoulder width. Height units for the size,
  * as image coordinates for the centre. Null without a visible wrist.
  */
-export function poseHand(lms: readonly { x: number; y: number; visibility?: number }[], ids: readonly number[], shoulders?: number): { x: number; y: number; size: number } | null {
+function poseHand(lms: readonly { x: number; y: number; visibility?: number }[], ids: readonly number[], shoulders?: number): { x: number; y: number; size: number } | null {
   const pts = ids.map((i) => lms[i]).filter((p): p is { x: number; y: number; visibility?: number } => !!p && (p.visibility ?? 1) >= VISIBLE);
   const wrist = lms[ids[0]!];
   if (!wrist || (wrist.visibility ?? 1) < VISIBLE || pts.length < 2) return null;

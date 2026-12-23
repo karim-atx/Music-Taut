@@ -14,7 +14,7 @@ export interface PickDot {
 }
 
 /** Memphis sun (PLAN.md colours). */
-export const PICK_COLOUR = '#FFC93C';
+const PICK_COLOUR = '#FFC93C';
 
 export function drawPickDots(ctx: CanvasRenderingContext2D, dots: readonly PickDot[], theme: CanvasTheme, dpr: number): void {
   ctx.save();

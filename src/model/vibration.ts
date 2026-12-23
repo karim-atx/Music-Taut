@@ -19,8 +19,8 @@
  * motion. Besides being struck it can be held in motion (a drone, a bow).
  */
 
-export const HARMONICS = 6;
-export const MAX_LINES = 3;
+const HARMONICS = 6;
+const MAX_LINES = 3;
 /** Harmonics that would wobble faster than this (Hz) cannot be shown by a 60 Hz screen: they fade out before it. */
 const FASTEST = 28;
 /** Above this pitch (Hz) a harmonic fades as fast as the voicing's bright decay (dsp.ts). */

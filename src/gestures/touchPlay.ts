@@ -29,9 +29,9 @@ export class TouchPlay {
   /** The string being drawn now, or null. */
   preview: { a: Pt; b: Pt; note: number; instrument: InstrumentId } | null = null;
 
-  /** The string being drawn reaches from a to b. True when its note changed. */
-  draw(a: Pt, b: Pt, instrument: InstrumentId): boolean {
-    this.pitch ??= new PitchTracker(instrument);
+  /** The string being drawn reaches from a to b (`tracker`: the board's, for the chosen scale and octave). True when its note changed. */
+  draw(a: Pt, b: Pt, instrument: InstrumentId, tracker = (): PitchTracker => new PitchTracker(instrument)): boolean {
+    this.pitch ??= tracker();
     const before = this.preview?.note;
     const note = this.pitch.update(Math.hypot(b.x - a.x, b.y - a.y) / TOUCH_PLAY.palm);
     this.preview = { a, b, note, instrument };

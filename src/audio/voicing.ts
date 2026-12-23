@@ -4,6 +4,9 @@
  */
 import type { InstrumentId } from '../model/instruments';
 
+/** The gain of everything at the default volume. */
+export const MASTER = 0.5;
+
 /** One resonance of the body: it adds `gain` × the string's sound around `freq` (Hz). */
 export interface Mode {
   freq: number;

@@ -131,11 +131,6 @@ export class PlayEngine {
   private lastPoseT = -Infinity;
   private poseFresh = false;
 
-  /** Per-finger signals of one hand's pinch detector (dev view). */
-  pinchSignals(handId: number) {
-    return this.pinches.get(handId)?.signals ?? {};
-  }
-
   /** The classifier's input features of one hand on its last tracked frame (decision log), or null. */
   pinchFeatures(handId: number): Float64Array | null {
     return this.pinches.get(handId)?.lastFeatures ?? null;
@@ -148,9 +143,8 @@ export class PlayEngine {
 
   /**
    * Whether a pose result is due: 5 a second while more than 2 hands are in
-   * view (whose hands are whose), every 0.5 s while fewer than 2 are found
-   * (someone may be too far away: zoom.ts), and otherwise once a second (to
-   * notice a second person).
+   * view (whose hands are whose), at the `searchMs` rate while fewer than 2 are found,
+   * and otherwise at `censusMs` (to notice a second person).
    */
   wantsPose(t: number, handsInView: number, cfg = { fps: 5, searchMs: 500, censusMs: 1000 }): boolean {
     const every = handsInView > 2 ? 1000 / cfg.fps : handsInView < 2 ? cfg.searchMs : cfg.censusMs;

@@ -5,14 +5,9 @@
  *
  * Add `?detect=main` to the URL to force the main thread (for comparing).
  */
-import { createLandmarker, increasingTimestamps, toHandFrames, warmUp } from './landmarker';
 import { TRACKING } from './config';
 import type { Delegate, FromPoseWorker, FromWorker, PoseFrame, ToPoseWorker, ToWorker } from './workerProtocol';
-import type { ZoomRect } from './zoom';
 import type { HandFrame } from './types';
-
-export { toHandFrames } from './landmarker';
-export type { Delegate } from './workerProtocol';
 
 export interface DetectResult {
   hands: HandFrame[];
@@ -21,12 +16,6 @@ export interface DetectResult {
   /** People's bodies, when asked for (worker only). */
   poses?: PoseFrame[];
   poseMs?: number;
-  /** The zoomed-in crop used for far-away hands on this frame, if any (worker only). */
-  zoom?: ZoomRect | null;
-  /** Re-find crops searched on this frame and hands they found (worker only; refind.ts). */
-  refind?: { crops: number; found: number; ms: number };
-  /** Worker time for this frame, from receiving it to posting the result, ms (worker only). */
-  workerMs?: number;
 }
 
 export interface Tracker {
@@ -51,9 +40,11 @@ export interface Tracker {
   close(): void;
 }
 
-async function createMainThreadTracker(maxHands: number, fixedHands: boolean, cpuOnly = false): Promise<Tracker> {
+async function createMainThreadTracker(maxHands: number, fixedHands: boolean, cpuOnly: boolean): Promise<Tracker> {
   const t0 = performance.now();
-  const { landmarker, delegate } = await createLandmarker(false, maxHands, undefined, cpuOnly);
+  // Only when the worker cannot be used: MediaPipe's code is then loaded a second time, for this thread.
+  const { createLandmarker, increasingTimestamps, toHandFrames, warmUp } = await import('./landmarker');
+  const { landmarker, delegate } = await createLandmarker(maxHands, cpuOnly);
   const loadMs = performance.now() - t0;
   const nextTs = increasingTimestamps();
   const warmupMs = typeof OffscreenCanvas === 'function' ? warmUp(landmarker, nextTs(0)) : 0;
@@ -97,7 +88,7 @@ async function createMainThreadTracker(maxHands: number, fixedHands: boolean, cp
 
 const WORKER_START_TIMEOUT_MS = 30_000;
 
-async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZoom: boolean, cpuOnly = false): Promise<Tracker> {
+async function createWorkerTracker(maxHands: number, fixedHands: boolean, cpuOnly: boolean): Promise<Tracker> {
   const worker = new Worker(new URL('./detect.worker.ts', import.meta.url), { type: 'module' });
   const send = (msg: ToWorker, transfer: Transferable[] = []) => worker.postMessage(msg, transfer);
 
@@ -112,8 +103,7 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
       if (e.data.type === 'ready') resolve(e.data);
       else if (e.data.type === 'error') reject(new Error(e.data.message));
     };
-    const F = TRACKING.features;
-    send({ type: 'init', maxHands, forceZoom, cpuOnly, confidence: { ...TRACKING.confidence }, crops: { refind: F.refindCrops, seeds: F.poseSeeds, zoom: F.zoomCrop || forceZoom } });
+    send({ type: 'init', maxHands, cpuOnly });
   }).catch((err: unknown) => {
     worker.terminate();
     throw err;
@@ -168,7 +158,6 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
       }
       if (!m.poses) return;
       freshPoses = { poses: m.poses, poseMs: m.poseMs };
-      send({ type: 'poses', poses: m.poses });
     };
     return poseWorker;
   };
@@ -204,10 +193,6 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
         r.poseMs = freshPoses.poseMs;
         freshPoses = null;
       }
-      if (msg.zoom !== undefined) r.zoom = msg.zoom;
-      if (msg.refind) r.refind = msg.refind;
-      if (msg.workerMs !== undefined) r.workerMs = msg.workerMs;
-      if (msg.poseError) console.warn('Pose Landmarker unavailable; grouping hands by position.', msg.poseError);
       p.resolve(r);
     }
     else if (msg.type === 'error') {
@@ -275,7 +260,6 @@ async function createWorkerTracker(maxHands: number, fixedHands: boolean, forceZ
  * `?detect=main` forces the main thread; `?hands=N` fixes the most hands
  * looked for. Otherwise it starts at 2 (one person, TRACKING.soloHands) and
  * the app raises it to TRACKING.maxHands while several people are on camera.
- * `?zoom=1` (dev) keeps a centre crop of the far-hands zoom on, for testing.
  * `?delegate=cpu` (dev) runs detection on the CPU, to compare with the GPU.
  */
 export async function createTracker(): Promise<Tracker> {
@@ -287,7 +271,7 @@ export async function createTracker(): Promise<Tracker> {
   const cpuOnly = params.get('delegate') === 'cpu';
   if (!forceMain && typeof Worker !== 'undefined' && typeof createImageBitmap === 'function') {
     try {
-      return await createWorkerTracker(maxHands, fixed, params.get('zoom') === '1', cpuOnly);
+      return await createWorkerTracker(maxHands, fixed, cpuOnly);
     } catch (err) {
       console.warn('Hand tracking worker unavailable, detecting on the main thread.', err);
     }

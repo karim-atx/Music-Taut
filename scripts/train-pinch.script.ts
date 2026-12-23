@@ -1,7 +1,6 @@
 /**
  * Trains the pinch classifier (src/gestures/pinchModel.json) on the pinch-test
- * recordings, with the app's tracking configuration (tracking/profiles.ts,
- * tuned): `npm run train:pinch`. Round 2.
+ * recordings, with the app's tracking: `npm run train:pinch`.
  *
  * Training data: every Pinch test (tests/fixtures/pinch-test/: per device the
  * PR #7 one and Pinch test 2). Never the Angles test (held out) or play logs.
@@ -19,8 +18,8 @@
  *    the Angles test): hand lost / phantom / landmarks wrong / classifier
  *    wrong / temporal logic (see `stageOf`).
  * Then it fits on all recordings. It saves the model only with
- * PINCH_TRAIN_SAVE=1: in Round 2 the retrained model did no better cross-device
- * and worse on the held-out Angles test, so the PR #7-era model stays (PLAN.md).
+ * PINCH_TRAIN_SAVE=1: so far a retrained model has done no better cross-device
+ * and worse on the held-out Angles test, so the first one stays (PLAN.md).
  * Output also goes to scripts/train-pinch.last.txt.
  */
 import { writeFileSync } from 'node:fs';
@@ -31,20 +30,18 @@ import { CLASSES, PINCH_MODEL, type PinchModel } from '../src/gestures/pinchMode
 import { type LandmarkRecording } from '../src/dev/recordingFormat';
 import type { Finger } from '../src/model/instruments';
 import { LM } from '../src/tracking/types';
-import { DEFAULT_PROFILE, PROFILES, applyProfile } from '../src/tracking/profiles';
 import { samples, type Sample } from '../tests/helpers/pinchData';
 import { activeHand, mergeEval, replay, type EvalResult } from '../tests/helpers/pinchEval';
 import { loadPinchTest, table } from '../tests/helpers/pinchReport';
 import { addMatrix, emptyMatrix, matrixText, type Matrix } from '../tests/helpers/confusion';
 import { judge } from '../tests/helpers/phantomJudge';
-import { TRAIN_SHARED, fit, runFold, withLevels, type Levels, type Recipe } from './pinchTrain';
+import { fit, runFold, withLevels, type Levels } from './pinchTrain';
 import { loadFixture } from '../tests/helpers/fixtures';
 
 const GROUPS = { laptop: ['laptop', 'laptop-2'], phone: ['phone', 'phone-2'] } as const;
 type Device = keyof typeof GROUPS;
 const DEVICES: Device[] = ['laptop', 'phone'];
 const ORIENTS = ['palm', 'side', 'back', 'far'] as const;
-const RECIPE: Recipe = { name: 'Round 2 (tuned tracking)', opts: TRAIN_SHARED, calibrate: true, tune: true };
 
 const out: string[] = [];
 const log = (s = '') => (out.push(s), console.log(s));
@@ -175,10 +172,9 @@ function anglesReport(rec: LandmarkRecording, model: PinchModel, levels: Levels,
 }
 
 it('train the pinch classifier', () => {
-  applyProfile(PROFILES[DEFAULT_PROFILE]);
   const recs = Object.fromEntries(DEVICES.flatMap((d) => GROUPS[d].map((n) => [n, loadPinchTest(n)]))) as Record<string, LandmarkRecording>;
   const data = Object.fromEntries(Object.entries(recs).map(([n, r]) => [n, samples(r)])) as Record<string, Sample[]>;
-  log(`Tracking: the default profile, ${DEFAULT_PROFILE} (tracking/profiles.ts). Training recordings: ${Object.keys(recs).join(', ')}. Held out: angles/laptop, angles/phone.`);
+  log(`Training recordings: ${Object.keys(recs).join(', ')}. Held out: angles/laptop, angles/phone.`);
   for (const [n, d] of Object.entries(data)) log(`${n}: ${d.length} labelled frames (${CLASSES.map((c, k) => `${c} ${d.filter((s) => s.y === k).length}`).join(', ')})`);
   const stages: Record<string, number> = {};
   const stagesShipped: Record<string, number> = {};
@@ -188,7 +184,7 @@ it('train the pinch classifier', () => {
   const cross: Record<string, Matrix> = {};
   const crossShipped: Record<string, Matrix> = {};
   for (const [from, to] of [['laptop', 'phone'], ['phone', 'laptop']] as const) {
-    const f = fit(RECIPE, parts(from));
+    const f = fit(parts(from));
     const l = f.levels;
     log(`\n### cross-device: trained on ${from} (${GROUPS[from].join(' + ')}), tested on ${to}. Levels (from ${from} only): on ${l.on}, off ${l.off}, margin ${l.margin}, stable ${l.stableFrames} frames / ${l.stableMs} ms; temperature ${f.temperature}`);
     const evals: EvalResult[] = [];
@@ -219,7 +215,7 @@ it('train the pinch classifier', () => {
 
   // Final model: all training recordings.
   const all = DEVICES.flatMap(parts);
-  const final = fit(RECIPE, all, `Trained on ${Object.keys(recs).join(', ')} (${all.reduce((n, p) => n + p.data.length, 0)} frames) with the tuned tracking, by scripts/train-pinch.script.ts (Round 2).`);
+  const final = fit(all, `Trained on ${Object.keys(recs).join(', ')} (${all.reduce((n, p) => n + p.data.length, 0)} frames) by scripts/train-pinch.script.ts.`);
   const l = final.levels;
 
   // 2. Held-out Angles test.

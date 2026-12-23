@@ -1,59 +1,26 @@
 /**
- * Hand persistence: identity, bad-frame rejection, smoothing and coasting.
- * Pure logic: no DOM, camera or canvas.
+ * Hand persistence: identity, smoothing and coasting. Pure logic: no DOM, camera or canvas.
  *
  * For each detection result:
- * 1. Hands are matched to the hands already on screen by wrist position
- *    (PLAN.md, Frame pipeline, step 2), never by MediaPipe's left/right label.
- *    The assignment with the smallest total distance wins, so two hands
- *    cannot swap identity just because MediaPipe listed them the other way.
- * 2. Each matched hand is checked (frameCheck.ts). A bad frame is not shown
- *    and not fed to the filter; the hand coasts instead.
- * 3. Good frames are smoothed with the One Euro filter (oneEuro.ts).
- * 4. A hand that is lost (or whose frame was rejected) keeps being shown for
- *    a short time ("coasting"), moved along its last velocity and fading out.
- *    The velocity decays while it coasts, so the hand slows to a stop
- *    instead of flying off. The window is 5 processed frames or 300 ms,
- *    whichever is longer, capped at 450 ms; a hand lost while moving fast
- *    (TRACKING.coasting.fastSpeed hand sizes per second) coasts for 650 ms
- *    (config.ts). MediaPipe follows a hand from where it was in the last
- *    frame, so fast moves outrun it and the hand is lost until the palm
- *    detector finds it again.
- * 5. A hand found again near where its coasting track is predicted to be
- *    (within a radius in hand sizes that grows with its speed and the
- *    time lost) is the same hand: same id, so its pinch and point state
- *    carry on. The hand size used here is rotation-stable (`stableSizePx`):
- *    the larger of the box size and the palm's rigid size (`rigidSizePx`,
- *    scaled to a box). Edge-on or with the fingers towards the camera the
- *    box shrinks to about half, which made a hand coming back after a turn
- *    look too far away.
- * 6. Hard cases (recognition audit, round 2; TRACKING.matching):
- *    - Time with no detection result at all (the app stalled) does not
- *      count towards the coasting window: hands are lost by results that
- *      miss them, not by results that are late (`stallMaxMs`).
- *    - A detection that matches no hand and duplicates a hand already
- *      found in this frame (nearly the same landmarks, or a box almost
- *      entirely inside that hand's box: MediaPipe sometimes finds the
- *      fingers of a hand again as a small second hand) is dropped, not
- *      made a phantom second hand. Nor does a new hand start with its wrist
- *      within `dupWristSizes` of a hand found in this frame.
- *    - Crossing hands: each hand keeps a smoothed vote of MediaPipe's
- *      left/right label. When the vote and a detection's label disagree
- *      (both confident), matching that pair costs `labelPenalty` hand sizes
- *      more. It only breaks near-ties (two hands at the crossing point); it
- *      never decides which hand is which on its own, and a hand is still
- *      matched to its own detection whatever the label says.
+ * 1. Two detections of one hand (nearly the same landmarks, or a small box mostly inside a hand's box: MediaPipe
+ *    sometimes finds the fingers of a hand again as a small second hand) become one.
+ * 2. Detections are matched to the hands already on screen by wrist position (PLAN.md, Which hand is which). The
+ *    pairing with the smallest total distance wins, so two hands cannot swap just because MediaPipe listed them the
+ *    other way. MediaPipe's left/right label only breaks near-ties, where two hands cross.
+ * 3. A detection that matches no hand starts a new one, if it is plausible (its size, and near the person's arms when
+ *    a pose result shows them) and not right on top of a hand found in this frame.
+ * 4. Landmarks are smoothed with the One Euro filter (oneEuro.ts).
+ * 5. A lost hand keeps being shown for a short time ("coasting"), moved along its last velocity, slowing to a stop
+ *    and fading out; for longer when it was lost while moving fast (TRACKING.coasting): MediaPipe follows a hand from
+ *    where it was in the last frame, so fast moves outrun it until the palm detector finds the hand again.
+ * 6. A hand found again near where it is predicted to be (a radius in hand sizes that grows with its speed and the
+ *    time lost) is the same hand: same id, so its pinch and point state carry on.
  *
- * Contract for gestures (Phase 1), see `canStartGesture` and `holdsGesture`:
- * - A coasting hand is uncertain: no new pinch may start from it. It may
- *   pluck along its predicted path (a fast swipe often loses tracking for a
- *   frame or two); pluck.ts silences the crossing back if the prediction
- *   overshot.
- * - An existing pinch is not released while the hand coasts; only when the
- *   hand is really gone (removed from the list).
+ * For the gestures: a coasting hand is uncertain, so no new pinch starts from it and a held one is not released until
+ * the hand is really gone (pinch.ts). It may pluck along its predicted path (a fast swipe often loses tracking for a
+ * frame or two); pluck.ts silences the crossing back if the prediction overshot.
  */
 import { TRACKING, coastWindowMs } from './config';
-import { FrameChecker } from './frameCheck';
 import { HandSmoother } from './oneEuro';
 import { LM, type HandFrame, type Point3, type PoseFrame } from './types';
 
@@ -87,7 +54,7 @@ export interface TrackedHand {
 }
 
 export interface PersistenceOptions {
-  /** Fixed coasting window in ms. Omit to use config.ts (5 frames or 300 ms, max 450 ms). */
+  /** Fixed coasting window in ms. Omit to use config.ts. */
   coastMs?: number;
   /**
    * Largest wrist distance from a hand's predicted position that still
@@ -97,55 +64,24 @@ export interface PersistenceOptions {
   maxMatchDistance: number;
   /** Velocities are only trusted between accepted frames closer than this, in ms. */
   maxVelocityGapMs: number;
-  /** Reject bad frames (frameCheck.ts). */
-  reject: boolean;
   /** Smooth landmarks with the One Euro filter. */
   smooth: boolean;
-  /** Camera image size in pixels, for the jump check. */
+  /** Camera image size in pixels. */
   imageSize: () => { width: number; height: number };
-  /** Called with every track event (dev tools, audits); no cost when absent. */
-  onEvent?: (e: PersistenceEvent) => void;
 }
 
-/**
- * What happened to a track in an update (dev tools and audits):
- * - `new`: a detection matched no track and became a new hand;
- * - `reject`: its detection failed the bad-frame check (`reason`);
- * - `miss`: no detection was matched to it (`detections`: how many there were);
- * - `expire`: lost for longer than its coasting window (gone for good);
- * - `duplicate`: a detection dropped as a duplicate of another in the same result.
- */
-export type PersistenceEvent =
-  | { kind: 'new'; id: number; t: number }
-  | { kind: 'reject'; id: number; t: number; reason: string }
-  | { kind: 'miss'; id: number; t: number; detections: number }
-  | { kind: 'expire'; id: number; t: number }
-  | { kind: 'duplicate'; t: number }
-  | { kind: 'implausible'; t: number };
-
-export const DEFAULT_PERSISTENCE: PersistenceOptions = {
+const DEFAULT_PERSISTENCE: PersistenceOptions = {
   maxMatchDistance: 0.45,
   maxVelocityGapMs: 450,
-  reject: true,
   smooth: true,
   imageSize: () => ({ width: 1280, height: 720 }),
 };
-
-/** A new pinch may only start from a hand detected (and accepted) in this frame. */
-export function canStartGesture(h: TrackedHand): boolean {
-  return h.status === 'tracked';
-}
-
-/** An existing pinch is held while the hand is tracked or coasting; it ends only when the hand is gone. */
-export function holdsGesture(h: TrackedHand | undefined): boolean {
-  return h !== undefined;
-}
 
 interface Track {
   id: number;
   /** Hand size in pixels (larger side of its bounding box), running average. */
   sizePx: number;
-  /** Rotation-stable hand size in pixels (running average; see `stableSize`). */
+  /** Rotation-stable hand size in pixels (running average; see `stableSize`): for what lies on top of or near a hand. */
   stableSizePx: number;
   /** Running vote of MediaPipe's left/right label: > 0 "Left" (only to break near-ties in matching). */
   labelVote: number;
@@ -165,15 +101,12 @@ interface Track {
   lastSeenMs: number;
   /** Image-space velocity per landmark, in normalised units per ms. */
   velocity: Point3[] | null;
-  checker: FrameChecker;
   smoother: HandSmoother;
-  /** Shown and used (features.confirmFrames accepted detections in a row). */
-  confirmed: boolean;
-  /** Found implausible before it was confirmed: removed at the end of this update. */
+  /** Found implausible by a fresh pose result while young: removed at the end of this update. */
   dropped?: boolean;
-  /** True if the last update rejected or missed this hand. */
+  /** True if the last update missed this hand. */
   missing: boolean;
-  /** When the hand was found missing (or rejected), in ms. */
+  /** When the hand was found missing in ms. */
   missingSinceMs: number;
 }
 
@@ -221,7 +154,7 @@ const RIGID: ReadonlyArray<readonly [number, number]> = [
  * away, and these four point in different directions, so one of them keeps
  * close to the true scale. Needs plausible world landmarks.
  */
-export function rigidSizePx(h: HandFrame, width: number, height: number): number {
+function rigidSizePx(h: HandFrame, width: number, height: number): number {
   let scale = 0;
   let sum = 0;
   for (const [i, j] of RIGID) {
@@ -243,7 +176,7 @@ export function rigidSizePx(h: HandFrame, width: number, height: number): number
  * is about 1.6–2 rigid palm sizes), but at most `rigidMax` × the box (broken
  * world landmarks can make the rigid size huge).
  */
-export function stableSize(h: HandFrame, boxPx: number, width: number, height: number, m = TRACKING.matching): number {
+function stableSize(h: HandFrame, boxPx: number, width: number, height: number, m = TRACKING.matching): number {
   return Math.max(boxPx, Math.min(m.rigidMax * boxPx, m.rigidK * rigidSizePx(h, width, height)));
 }
 
@@ -307,7 +240,7 @@ export function matchRadius(speed: number, lostMs: number, m = TRACKING.matching
   return Math.min(m.maxSizes, m.sizes + m.speedGrowth * speed * (Math.max(0, lostMs) / 1000));
 }
 
-/** Hand size in pixels: the larger side of the landmarks' bounding box (like zoom.ts handSize). */
+/** Hand size in pixels: the larger side of the landmarks' bounding box (like handBox.ts handSize). */
 export function handSizePx(h: HandFrame, width: number, height: number): number {
   if (!h.landmarks.length) return 0;
   let x0 = Infinity;
@@ -372,35 +305,19 @@ function bestAssignment(cost: number[][]): [number, number][] {
 
 export class HandPersistence {
   private tracks: Track[] = [];
-  /** Where confirmed hands were last seen when they expired: a hand found again there is confirmed at once. */
-  private lost: { t: number; x: number; y: number; sizePx: number }[] = [];
   private nextId = 1;
   private readonly opts: PersistenceOptions;
   private lastUpdateMs: number | null = null;
   /** Running mean time between processed frames, in ms. */
   private intervalMs = 33;
-  private rejected = 0;
   private lostNow: HandFrame[] = [];
   private lostFastCount = 0;
   private recoveredFastCount = 0;
-  private duplicates = 0;
-  private implausible = 0;
   /** The latest pose result and its time (plausibility of new hands). */
   private poses: { t: number; poses: readonly PoseFrame[] } | null = null;
 
   constructor(options: Partial<PersistenceOptions> = {}) {
     this.opts = { ...DEFAULT_PERSISTENCE, ...options };
-  }
-
-  /** A hand found again where a confirmed hand was recently lost (TRACKING.plausible.returnMs / returnSizes). */
-  private returning(raw: HandFrame, sizePx: number, nowMs: number, w: number, h: number): boolean {
-    const P = TRACKING.plausible;
-    this.lost = this.lost.filter((l) => nowMs - l.t <= P.returnMs);
-    const c = palmCentre(raw);
-    const i = this.lost.findIndex((l) => Math.hypot((c.x - l.x) * w, (c.y - l.y) * h) <= P.returnSizes * Math.max(l.sizePx, sizePx));
-    if (i < 0) return false;
-    this.lost.splice(i, 1);
-    return true;
   }
 
   reset(): void {
@@ -409,32 +326,13 @@ export class HandPersistence {
     this.nextId = 1;
     this.lastUpdateMs = null;
     this.intervalMs = 33;
-    this.rejected = 0;
     this.lostNow = [];
     this.lostFastCount = 0;
     this.recoveredFastCount = 0;
-    this.duplicates = 0;
-    this.implausible = 0;
     this.poses = null;
-    this.lost = [];
   }
 
-  /** New hands turned down as implausible (features.plausibility), since the last reset. */
-  get implausibleDropped(): number {
-    return this.implausible;
-  }
-
-  /** Detections dropped as duplicates of a hand already found in the same frame, since the last reset. */
-  get duplicatesDropped(): number {
-    return this.duplicates;
-  }
-
-  /** Frames rejected as bad since the last reset (one per hand per frame). */
-  get rejectedFrames(): number {
-    return this.rejected;
-  }
-
-  /** Hands that were tracked before the last update and are missing (or rejected) now. */
+  /** Hands that were tracked before the last update and are missing now. */
   get justLost(): readonly HandFrame[] {
     return this.lostNow;
   }
@@ -466,8 +364,6 @@ export class HandPersistence {
         const [keep, drop] = iFirst ? [i, j] : [j, i];
         if (isDuplicate(hands[keep]!, hands[drop]!, width, height)) {
           dropped[drop] = true;
-          this.duplicates++;
-          this.opts.onEvent?.({ kind: 'duplicate', t: this.lastUpdateMs ?? 0 });
         }
       }
     }
@@ -500,32 +396,23 @@ export class HandPersistence {
       this.poses = null;
     }
     if (poses) this.poses = { t: nowMs, poses };
-    const F = TRACKING.features;
-    // Time with no result at all (the app stalled), beyond the usual wait: it does not count towards losing a hand.
-    let stallMs = 0;
     if (this.lastUpdateMs !== null) {
       const dt = nowMs - this.lastUpdateMs;
-      const late = dt - (this.intervalMs * 1.5 + 50);
-      if (F.stalls && late > 0 && dt <= TRACKING.matching.stallMaxMs) stallMs = late;
       if (dt > 0 && dt < 1000) this.intervalMs += 0.2 * (dt - this.intervalMs);
     }
     this.lastUpdateMs = nowMs;
 
-    // A hand lost for longer than its coasting window is gone for good. A stall (no result at all) does not count:
-    // a hand is lost by results that miss it, not by results that are late.
+    // A hand lost for longer than its coasting window is gone for good.
     this.tracks = this.tracks.filter((t) => {
-      // A hand not yet confirmed that missed a frame never coasts (features.confirmFrames).
-      const keep = t.confirmed ? nowMs - t.lastSeenMs - stallMs <= this.windowOf(t) : !t.missing;
+      const keep = nowMs - t.lastSeenMs <= this.windowOf(t);
       if (!keep && t.missing && t.fastLoss && !this.leftView(t)) this.lostFastCount++;
-      if (!keep) this.opts.onEvent?.({ kind: 'expire', id: t.id, t: nowMs });
-      if (!keep && t.confirmed) this.lost.push({ t: t.lastSeenMs, ...palmCentre(t.raw), sizePx: t.sizePx });
       return keep;
     });
 
     const { width, height } = this.opts.imageSize();
     // Duplicate detections of one hand (isDuplicate): the smaller (or, the same size, the less sure) is dropped
     // before matching, so it can neither become a phantom hand nor be taken by another hand's track.
-    const dropped = F.duplicates ? this.findDuplicates(hands, width, height) : hands.map(() => false);
+    const dropped = this.findDuplicates(hands, width, height);
     const cost = this.tracks.map((t) => {
       const predicted = this.predict(t, nowMs);
       const lostMs = nowMs - t.lastSeenMs;
@@ -533,15 +420,14 @@ export class HandPersistence {
       const radius = matchRadius(t.peak, lostMs);
       return hands.map((h, hi) => {
         if (dropped[hi] || wristDistance(predicted, h) > this.opts.maxMatchDistance) return Infinity;
-        const size = F.stableSize && t.stableSizePx > 0 ? t.stableSizePx : t.sizePx;
-        const sizes = size > 0 ? wristDistancePx(predicted, h, width, height) / size : 0;
+        const sizes = t.sizePx > 0 ? wristDistancePx(predicted, h, width, height) / t.sizePx : 0;
         return sizes > radius ? Infinity : sizes;
       });
     });
     // MediaPipe's left/right label, only as a tie-break where position cannot tell (hands crossing or overlapping):
     // a detection about as near to two hands (within `labelAmbiguity` hand sizes of each other), where a hand's
     // smoothed label vote confidently disagrees with the detection's confident label.
-    if (F.labelTiebreak && this.tracks.length >= 2) {
+    if (this.tracks.length >= 2) {
       const m = TRACKING.matching;
       for (let hi = 0; hi < hands.length; hi++) {
         const near = cost.map((row, ti) => ({ ti, c: row[hi]! })).filter((x) => Number.isFinite(x.c)).sort((a, b) => a.c - b.c);
@@ -551,17 +437,6 @@ export class HandPersistence {
           const vote = Math.abs(t.labelVote) >= m.labelVoteMin ? Math.sign(t.labelVote) : 0;
           if (vote !== 0 && labelSign(hands[hi]!, m.labelMinScore) === -vote) cost[ti]![hi]! += m.labelPenalty;
         }
-      }
-    }
-    // A lost hand does not take a detection that a hand still tracked is nearer to: that detection is the other
-    // hand's (or a stray copy of it), not this hand come back. Without this, "more matches first" gave a lost
-    // hand a copy of its neighbour.
-    for (let ti = 0; ti < cost.length && F.strayGuard; ti++) {
-      if (!this.tracks[ti]!.missing) continue;
-      const row = cost[ti]!;
-      for (let hi = 0; hi < row.length; hi++) {
-        if (!Number.isFinite(row[hi]!)) continue;
-        for (let u = 0; u < cost.length; u++) if (u !== ti && !this.tracks[u]!.missing && cost[u]![hi]! < row[hi]!) row[hi] = Infinity;
       }
     }
     const pairs = bestAssignment(cost);
@@ -574,31 +449,18 @@ export class HandPersistence {
       matchedTracks.add(track);
       matchedHands.add(hi);
       const raw = hands[hi]!;
-      // A hand moving fast (judged from its accepted frames, not this one) gets the motion-blur allowance.
-      // A hand not yet confirmed is checked again on every frame (a pose result may have arrived since it appeared),
-      // and a young hand once more when a fresh pose result comes with this frame.
-      const recheck = F.plausibility && (!track.confirmed || (poses !== null && track.seen < TRACKING.plausible.youngFrames));
-      if (recheck && !this.plausible(raw, handSizePx(raw, width, height), nowMs, width, height, track.confirmed)) {
-        this.implausible++;
-        this.opts.onEvent?.({ kind: 'implausible', t: nowMs });
+      // A young hand is checked against the pose once more when a fresh pose result comes with this frame.
+      if (poses !== null && track.seen < TRACKING.plausible.youngFrames && !this.nearArms(raw, handSizePx(raw, width, height) / height, nowMs, width / height)) {
         track.dropped = true;
-        continue;
-      }
-      const verdict = this.opts.reject && F.rejection ? track.checker.check(raw, nowMs, { fast: this.movingFast(track, track.lastSeenMs) }) : null;
-      if (verdict && !verdict.ok) {
-        this.rejected++;
-        this.opts.onEvent?.({ kind: 'reject', id: track.id, t: nowMs, reason: verdict.reason });
-        this.markMissing(track, nowMs);
         continue;
       }
       this.accept(track, raw, nowMs);
     }
-    // Unconfirmed hands found implausible are gone at once; their detection is not offered as a new hand.
+    // Hands found implausible are gone at once; their detection is not offered as a new hand.
     const paired = this.tracks;
     this.tracks = this.tracks.filter((t) => !t.dropped);
     this.tracks.forEach((track) => {
       if (matchedTracks.has(track)) return;
-      this.opts.onEvent?.({ kind: 'miss', id: track.id, t: nowMs, detections: hands.length });
       this.markMissing(track, nowMs);
     });
     for (let hi = 0; hi < hands.length; hi++) {
@@ -606,22 +468,13 @@ export class HandPersistence {
       const raw = hands[hi]!;
       // A new hand never starts right on top of a hand found in this frame (wrists within `dupWristSizes`): that
       // is a stray copy of it (a blurred swipe), not a second hand. A real second hand there is a track already.
-      if (F.duplicates && pairs.some(([ti, hj]) => wristDistancePx(hands[hj]!, raw, width, height) < TRACKING.matching.dupWristSizes * Math.max(paired[ti]!.stableSizePx, paired[ti]!.sizePx))) {
-        this.duplicates++;
-        this.opts.onEvent?.({ kind: 'duplicate', t: nowMs });
-        continue;
-      }
-      const { width: w, height: hgt } = this.opts.imageSize();
-      const size0 = handSizePx(raw, w, hgt);
-      if (F.plausibility && !this.plausible(raw, size0, nowMs, w, hgt)) {
-        this.implausible++;
-        this.opts.onEvent?.({ kind: 'implausible', t: nowMs });
-        continue;
-      }
+      if (pairs.some(([ti, hj]) => wristDistancePx(hands[hj]!, raw, width, height) < TRACKING.matching.dupWristSizes * Math.max(paired[ti]!.stableSizePx, paired[ti]!.sizePx))) continue;
+      const size0 = handSizePx(raw, width, height);
+      if (!this.plausible(raw, size0, nowMs, width, height)) continue;
       const track: Track = {
         id: this.nextId++,
         sizePx: size0,
-        stableSizePx: stableSize(raw, size0, w, hgt),
+        stableSizePx: stableSize(raw, size0, width, height),
         labelVote: labelSign(raw, 0) * Math.max(0.05, raw.handedness.score),
         peak: 0,
         raw,
@@ -635,17 +488,13 @@ export class HandPersistence {
         ),
         lastSeenMs: nowMs,
         velocity: null,
-        checker: new FrameChecker(this.opts.imageSize),
         smoother: new HandSmoother(
           () => TRACKING.oneEuro.image,
           () => TRACKING.oneEuro.world,
         ),
-        confirmed: F.confirmFrames <= 1 || this.returning(raw, size0, nowMs, w, hgt),
         missing: false,
         missingSinceMs: 0,
       };
-      if (this.opts.reject) track.checker.check(raw, nowMs);
-      this.opts.onEvent?.({ kind: 'new', id: track.id, t: nowMs });
       if (this.opts.smooth) {
         track.last = track.smoother.smooth(raw, nowMs);
         track.contact = track.contactSmoother.smooth(raw, nowMs);
@@ -657,7 +506,7 @@ export class HandPersistence {
 
   /**
    * The hands to show at `nowMs` (for example on every screen refresh):
-   * accepted hands as they are, lost or rejected hands predicted and fading,
+   * hands found as they are, lost hands predicted and fading,
    * and hands gone for longer than the coasting window left out.
    *
    * It changes nothing: only `update` (a detection result) removes a track.
@@ -668,7 +517,7 @@ export class HandPersistence {
   view(nowMs: number): TrackedHand[] {
     // A hand with no new result for this long counts as lost even before a frame says so.
     const overdueMs = this.intervalMs * 1.5 + 50;
-    const tracks = this.tracks.filter((t) => t.confirmed && nowMs - t.lastSeenMs <= this.viewWindowOf(t, nowMs, overdueMs));
+    const tracks = this.tracks.filter((t) => nowMs - t.lastSeenMs <= this.viewWindowOf(t, nowMs, overdueMs));
     return tracks.map((track) => {
       const window = this.viewWindowOf(track, nowMs, overdueMs);
       const since = Math.max(0, nowMs - track.lastSeenMs);
@@ -732,33 +581,26 @@ export class HandPersistence {
 
   /** Moving fast, and seen long enough to be a real hand (a phantom detection lasts a frame or two). */
   private isFast(track: Track, atMs: number): boolean {
-    return TRACKING.features.fastCoast && this.movingFast(track, atMs);
-  }
-
-  /** Moving fast, whatever the coasting rules (the bad-frame check's motion-blur allowance). */
-  private movingFast(track: Track, atMs: number): boolean {
     return track.seen >= TRACKING.coasting.fastMinFrames && this.speedAt(track, atMs) >= TRACKING.coasting.fastSpeed;
   }
 
   /**
-   * A new detection is a plausible hand (features.plausibility; TRACKING.plausible):
-   * - not tiny: at least `minSize` of the image height, and `minShareOfOther` of a hand already shown
-   *   (one person's two hands are about the same size);
-   * - when a recent pose result shows the person's hands, near one of them (pose hand area or wrist).
-   * Phantoms in the Round 2 recordings were 0.03–0.06 of the image (corners, the face), far from the arms.
+   * A new detection is a plausible hand (TRACKING.plausible): not tiny (at least `minSize` of the image height, and
+   * `minShareOfOther` of a hand already shown: one person's two hands are about the same size), and near the arms.
+   * Phantoms in the recordings were 0.03–0.06 of the image (corners, the face), far from the arms.
    */
-  private plausible(raw: HandFrame, sizePx: number, nowMs: number, width: number, height: number, poseOnly = false): boolean {
+  private plausible(raw: HandFrame, sizePx: number, nowMs: number, width: number, height: number): boolean {
     const P = TRACKING.plausible;
     const size = sizePx / height;
-    if (!poseOnly) {
-      if (size < P.minSize) return false;
-      for (const t of this.tracks) {
-        if (t.confirmed && !t.missing && sizePx < P.minShareOfOther * Math.max(t.sizePx, t.stableSizePx)) return false;
-      }
-    }
+    if (size < P.minSize || this.tracks.some((t) => !t.missing && sizePx < P.minShareOfOther * Math.max(t.sizePx, t.stableSizePx))) return false;
+    return this.nearArms(raw, size, nowMs, width / height);
+  }
+
+  /** When a recent pose result shows the person's hands: near one of them (hand area or wrist). `size`: image heights. */
+  private nearArms(raw: HandFrame, size: number, nowMs: number, aspect: number): boolean {
+    const P = TRACKING.plausible;
     const pose = this.poses && nowMs - this.poses.t <= P.poseMs ? this.poses.poses : null;
     if (pose?.length) {
-      const aspect = width / height;
       const c = palmCentre(raw);
       const wrist = raw.landmarks[LM.WRIST]!;
       // The hand may have moved since the pose was seen: the reach grows with the pose result's age.
@@ -813,7 +655,6 @@ export class HandPersistence {
     track.peak = Math.max(speed, this.speedAt(track, nowMs));
     track.raw = raw;
     track.seen++;
-    if (!track.confirmed && track.seen >= TRACKING.features.confirmFrames) track.confirmed = true;
     if (track.missing && track.fastLoss) this.recoveredFastCount++;
     track.last = hand;
     track.lastSeenMs = nowMs;

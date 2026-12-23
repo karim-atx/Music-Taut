@@ -3,7 +3,7 @@
  * image distance (gated by the classifier), holds through brief openings,
  * and lets go after a sustained opening. Synthetic hands for the rules; the
  * held-out pinch tests (laptop-2, phone-2) for the numbers, with the shipped
- * `new` tracking, so a change to the default mode can't regress silently.
+ * tracking, so a change to the default mode can't regress silently.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { GESTURES } from '../../src/gestures/config';
@@ -11,10 +11,8 @@ import { PinchTracker, type PinchInput } from '../../src/gestures/pinch';
 import type { HandFrame } from '../../src/tracking/types';
 import { evaluate } from '../helpers/pinchEval';
 import { loadFixture } from '../helpers/fixtures';
-import { useProfile } from '../helpers/profile';
 import { OPEN_HAND, pinching } from '../helpers/synthetic';
 
-useProfile('new');
 vi.setConfig({ testTimeout: 60_000 });
 
 const ASPECT = 4 / 3;
@@ -58,7 +56,7 @@ describe('picker mode: the index pinch', () => {
 });
 
 describe('picker mode on the held-out pinch tests (shipped tracking)', () => {
-  // Measured with this code (one file each, so higher than the pooled rates in docs/history/qa/round1-results.md); limits a
+  // Measured with this code; limits a
   // little past them.
   it.each([
     ['pinch-test/laptop-2', { palm: 0.9, back: 0.85 }, 2.8], // 2.60 false pinches/min

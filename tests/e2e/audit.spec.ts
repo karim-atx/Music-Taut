@@ -34,7 +34,7 @@ const load = (page: Page, name: string, json: string) =>
   page.locator('#load-input').setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(json) });
 
 test('a session logged in the browser replays offline to exactly the same decisions; Wrong instrument is logged', { tag: '@tracker' }, async ({ page }) => {
-  // Finger pairs ("Advanced: choose instrument by finger"), so index + pinky makes a sitar.
+  // Finger pairs ("Choose the instrument by finger"), so index + pinky makes a sitar.
   await page.addInitScript(() => localStorage.setItem('taut.fingerMode', '1'));
   await ready(page);
   // A replayed string scenario (it loops, making a string each time round), re-logged with decisions:
@@ -118,22 +118,22 @@ for (const [w, h] of [[390, 844], [844, 390], [1280, 720]] as const) {
   });
 }
 
-test('picker mode is the default: index pinches make the chosen instrument; "Advanced: choose instrument by finger" switches to finger pairs and is remembered', { tag: '@tracker' }, async ({ page }) => {
+test('picker mode is the default: index pinches make the chosen instrument; "Choose the instrument by finger" switches to finger pairs and is remembered', { tag: '@tracker' }, async ({ page }) => {
   await ready(page);
   await load(page, 'string.json', JSON.stringify(recording(stringScenario(['index', 'index']))));
   await expect.poll(async () => (await state(page)).mode).toBe('replay');
-  const toggle = page.getByRole('button', { name: 'Advanced: choose instrument by finger' });
-  await page.getByRole('button', { name: 'More controls' }).click();
+  const toggle = page.getByRole('switch', { name: /^Choose the instrument by finger/ });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).not.toBeChecked();
   expect((await state(page)).picker).toBe('guitar');
   await expect(page.locator('#palette')).toBeVisible();
   // Guitar is chosen from the start, so an index pinch on both hands works at once.
   await expect.poll(async () => (await state(page)).strings.find((s) => s.state === 'pinned')?.chosenBy ?? null, { timeout: 10_000 }).toBe('picker');
-  const box = await toggle.boundingBox();
+  const box = await page.locator('label', { has: toggle }).boundingBox();
   expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(40);
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toBeChecked();
   await expect(page.locator('#palette')).toBeHidden();
   expect((await state(page)).picker).toBeNull();
   expect(await page.evaluate(() => localStorage.getItem('taut.fingerMode'))).toBe('1');
@@ -142,12 +142,12 @@ test('picker mode is the default: index pinches make the chosen instrument; "Adv
   expect((await state(page)).picker).toBeNull();
   await load(page, 'string.json', JSON.stringify(recording(stringScenario(['index', 'pinky']))));
   await expect.poll(async () => (await state(page)).strings.find((s) => s.state === 'pinned')?.instrument ?? null, { timeout: 10_000 }).toBe('sitar');
-  await page.getByRole('button', { name: 'More controls' }).click();
-  await expect(page.getByRole('button', { name: 'Advanced: choose instrument by finger' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('switch', { name: /^Choose the instrument by finger/ })).toBeChecked();
   // And back.
-  await page.getByRole('button', { name: 'Advanced: choose instrument by finger' }).click();
+  await page.getByRole('switch', { name: /^Choose the instrument by finger/ }).click();
   expect((await state(page)).picker).toBe('guitar');
-  expect(await page.evaluate(() => localStorage.getItem('taut.fingerMode'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('taut.fingerMode'))).toBe('0');
 });
 
 test('guided play: tasks wait with Retry and Skip, skip themselves at the time limit (fast), and the recording saves the tries', { tag: '@tracker' }, async ({ page }) => {
@@ -210,22 +210,12 @@ test('angles test: runs (fast), saves angle labels, loop timings and the camera 
   await expect(page.locator('#debug-readout .loop-line')).toContainText(/draw \d+ fps · det [\d.]+\/s · lag/);
 });
 
-test('tracking configuration: ?config= and ?mech= pick it, the readout shows it; the debug view toggles draw without errors', { tag: '@tracker' }, async ({ page }) => {
+test('the debug view draws MediaPipe\'s raw output without errors', { tag: '@tracker' }, async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('./?dev=1&config=baseline&mech=+refindCrops');
+  await page.goto('./?dev=1');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
-  type C = { trackingConfig: { name: string; changed: string[]; features: Record<string, unknown>; confidence: Record<string, number> } };
-  const cfg = (await page.evaluate(() => (window as unknown as { __taut: { state(): C } }).__taut.state())).trackingConfig;
-  expect(cfg.name).toBe('baseline');
-  expect(cfg.changed).toEqual(['+refindCrops']);
-  expect(cfg.features.refindCrops).toBe(true);
-  expect(cfg.features.confirmFrames).toBe(1);
-  expect(cfg.confidence.minHandPresenceConfidence).toBe(0.5);
-  await expect(page.locator('#debug-readout')).toContainText('config baseline +refindCrops');
-  await page.getByLabel('Colour hands by source').check();
-  await page.waitForTimeout(500);
   await page.getByLabel('Raw MediaPipe only').check();
   await page.waitForTimeout(500);
   expect(errors).toEqual([]);

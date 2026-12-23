@@ -32,6 +32,8 @@ export function startChoir(root: HTMLElement, calm: boolean): void {
   const eye = { x: 0, y: 0 };
   let visible = false;
   let shown = false;
+  /** New size: drawn once even while out of view, so the faces are never seen out of place. */
+  let moved = false;
 
   const sing = (i: number, strength: number, position = 0.4, delay = 0) => {
     const r = rows[i]!;
@@ -71,6 +73,7 @@ export function startChoir(root: HTMLElement, calm: boolean): void {
     unit = rootUnit();
     cell = root.clientWidth / rows.length;
     h = rows[0]!.lines[0]!.parentElement!.clientHeight; // the string ends on its name plate
+    moved = true;
   }).observe(root);
   new IntersectionObserver(([entry]) => {
     visible = entry!.isIntersecting;
@@ -83,7 +86,8 @@ export function startChoir(root: HTMLElement, calm: boolean): void {
 
   const frame = (now: number) => {
     requestAnimationFrame(frame);
-    if (!visible) return;
+    if (!visible && !moved) return;
+    moved = false;
     const box = root.getBoundingClientRect();
     const size = Math.min(1.35 * unit, cell / 108, h / 250);
     rows.forEach((r, i) => {
