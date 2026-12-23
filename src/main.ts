@@ -1387,7 +1387,7 @@ function undo(): void {
 undoButton.addEventListener('click', undo);
 // Ctrl+Z, or Cmd+Z on a Mac.
 window.addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || hud.hidden) return;
+  if (e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || hud.hidden || videoRecording.previewing) return;
   e.preventDefault();
   undo();
 });
@@ -1779,6 +1779,8 @@ function leaveLive(message: string): void {
   startError.textContent = message;
 }
 
+/** The hands were let go because a video's preview is open. */
+let waitingForPreview = false;
 function enterLive(): void {
   const cam = state.camera;
   const tracker = state.tracker;
@@ -1829,10 +1831,13 @@ function enterLive(): void {
     placeLookingBelowHints(now);
     videoLayer.markDirty();
     // Watching a video just recorded: play waits (no hands), so nothing is plucked or chosen behind the card.
+    // The hands start afresh afterwards: a long look at a video must not count as the player leaving.
     if (videoRecording.previewing) {
-      onHands([], now);
+      if (!waitingForPreview) resetHands(true);
+      waitingForPreview = true;
       return;
     }
+    waitingForPreview = false;
     // One frame at a time: while the tracker is busy, newer camera frames are
     // skipped rather than queued, so the hands shown are never stale.
     if (tracker.busy || (detectCap > 0 && now - lastDetectAt < 1000 / detectCap - 4)) {

@@ -194,7 +194,7 @@ test('cancel, a recording cut short by the camera, a hidden page, and Discard as
     t.dispatchEvent(new Event('ended'));
   });
   await expect(page.locator('#video-card')).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator('#video-note')).toHaveText('Recording stopped because the camera stopped.');
+  await expect(page.locator('#video-note')).toHaveText('Recording stopped because play stopped.');
   await expect(button).toBeHidden();
   expect((await video(page)).bytes).toBeGreaterThan(10_000);
 });

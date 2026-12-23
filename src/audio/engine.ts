@@ -99,6 +99,7 @@ export class AudioEngine {
 
   /** A bow on a string: call it every frame while it moves (`speed` 0..1). The first call starts the note. */
   bow(bow: Omit<BowMessage, 'type'>): void {
+    if (this.ctx.state !== 'running') return;
     this.send({ type: 'bow', ...bow });
   }
 

@@ -110,7 +110,7 @@ export class VideoRecording {
   /** Every screen frame; `scene` is only asked for when a video frame is due. */
   frame(now: number, scene: () => Scene): void {
     if (!this.format) return;
-    if (!this.host.playing()) this.interrupt('Recording stopped because the camera stopped.');
+    if (!this.host.playing()) this.interrupt('Recording stopped because play stopped.');
     const step = this.flow.tick(now);
     if (step === 'start') this.begin(now, scene);
     else {
