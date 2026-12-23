@@ -384,13 +384,17 @@ export class StringBoard {
   /** Feed the main player's hands (only those in view) for one frame. */
   update(hands: readonly StringHand[], t: number): StringEvent[] {
     const events: StringEvent[] = [];
-    // Forget faded-out strings.
-    this.list = this.list.filter((s) => s.state !== 'removing' || t - (s.removedAt ?? t) < this.cfg.removeFadeMs);
+    this.expire(t);
 
     const live = this.live;
     if (live) this.stretch(live, hands, t, events);
     else this.tryArm(hands, t, events);
     return events;
+  }
+
+  /** Forgets strings that have faded out (each frame; by itself when there is no hand tracking). */
+  expire(t: number): void {
+    this.list = this.list.filter((s) => s.state !== 'removing' || t - (s.removedAt ?? t) < this.cfg.removeFadeMs);
   }
 
   private tryArm(hands: readonly StringHand[], t: number, events: StringEvent[]): void {
@@ -663,6 +667,17 @@ export class StringBoard {
     this.quiet.clear();
     this.ends = { a: null, b: null };
     this.noneHeld = null;
+    this.resetHands();
+  }
+
+  /** The hands are gone for good (the camera stopped or changed): a string being stretched fades, the others stay. */
+  dropLive(t: number): void {
+    const s = this.live;
+    if (s) this.fade(s, t);
+    this.pitch = null;
+    this.ends = { a: null, b: null };
+    this.noneHeld = null;
+    for (const holder of [...this.grabs.keys()]) this.drop(holder, t);
     this.resetHands();
   }
 

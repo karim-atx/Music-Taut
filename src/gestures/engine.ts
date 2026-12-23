@@ -316,6 +316,16 @@ export class PlayEngine {
   /** Everything back to the start (new camera session or replay). */
   reset(): void {
     this.board.reset();
+    this.forgetHands();
+  }
+
+  /** Another camera, or none: hands and people start over; the pinned strings stay. */
+  resetHands(t: number): void {
+    this.board.dropLive(t);
+    this.forgetHands();
+  }
+
+  private forgetHands(): void {
     this.people.reset();
     this.player.reset();
     this.pinches.reset();

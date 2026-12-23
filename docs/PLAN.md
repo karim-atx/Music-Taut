@@ -154,6 +154,12 @@ A new string is made only when **both hands pinch at the same time**; one-hand g
 - **Drag it off the edge of the picture** and let go to delete it; the message says "Drag off the edge to delete", then "Let go to delete", and the string fades. Until then both its ends stay in the picture. An end never goes past the edge.
 - Every edit is an action in the decision log. A string just put down ignores plucks for 250 ms.
 
+**Play by touch** (`src/gestures/touch.ts`, `touchPlay.ts`). "Play by touch" on the start card plays without a camera or hand tracking, and becomes the main offer when the camera is blocked, missing or in use, or hand tracking can't run or load. Touch works the same while the camera is on.
+- **Two fingers** on the screen draw a string between them; it is made when either lifts (not under 48 px). They draw even if one lands on a string, unless that string is already moving: making a new string wins.
+- **One finger** starting on empty space swipes: it plucks what it crosses, 1 to 30 palm lengths a second from silent to full. Starting on a string edits it (above).
+- **Mouse:** drag empty space to draw; drag a string to edit it; sweep across strings with no button down to play them, only without the camera (with it, a mouse on its way to a button would play).
+- There is no hand to measure by, so lengths use a fixed palm of 0.14 (camera space): the lowest note is about an upright phone's width. The picture has a camera's shape (3:4 upright, 16:9 otherwise), so strings stay in place when the camera is turned on ("Play with the camera" in More). The palette always chooses the instrument. Scrolling and zooming are blocked on the picture only.
+
 **Undo** (in `StringBoard`): a button with the controls, or Ctrl/Cmd+Z, takes back the last change to the pinned strings: made, deleted, cleared, moved, re-tuned, another instrument or style; up to 50 steps, one per drag. A string the limit removed comes back with the undo of the one that pushed it out. A string being stretched is left alone. A player switch forgets the steps, and the button is off when there are none.
 
 ## Instruments and playing styles
@@ -255,7 +261,7 @@ Messages (distance, camera slowing down, notes like "Six strings is the limit �
 ## Phones and tablets
 
 Same web app in Safari (iPhone, iPad) and Chrome (Android).
-- **Prop the phone up** (both hands must be free; the guide says so). **Touch mode** (Phase 1b): two fingers on screen draw a string, a swipe plucks; also a testing tool.
+- **Prop the phone up** (both hands must be free; the guide says so). **Play by touch** needs no camera (Gesture system).
 - **Portrait and landscape**, never locked. One video-to-screen transform (`viewTransform`, `src/tracking/coords.ts`), recalculated on every resize, covers video, hands, strings, tags, taps, plucks and the gesture pipeline. **Upright** (screen taller than wide) the camera image fits the screen's width, so none of its sides is cut and both hands fit at a comfortable distance; the room above and below is the Memphis background (indigo or Paper, an outline along the image's edge, the confetti) and holds the logo, messages and controls. **Sideways and on laptops** the image covers the screen as before. `?dev=1` shows the camera size delivered and the share of the image on screen ("960×1280 … · 100% shown"). **Strings live in camera space** (centred on the image, in units of its shorter side), so rotation keeps their place and pitch. Strings partly off screen are clipped at the edge of the screen, or of the image where it is smaller (upright: the room above and below is out of reach) (Liang–Barsky); wholly off, pulled in along the nearest edge; never deleted; plucking uses the visible part.
 - The model loads and the GPU warms up during the start screen, so the first hand is found fast. The Screen Wake Lock keeps the screen on while playing (where offered: Chrome and Edge 84+, Safari 16.4+, Firefox 126+), asked for again when the page comes back (`src/ui/wakeLock.ts`); full height with `100dvh`.
 
@@ -315,7 +321,7 @@ Claude Code can't see a camera or hear sound; the app is checked through recordi
 | Firefox for Android | untested | expected like desktop Firefox |
 | WebGL off or unavailable (hardware acceleration off, blocked graphics driver) | no | "Hand tracking needs WebGL … turn on hardware acceleration … or try another browser", on the start card at once |
 | plain http (not localhost) | no | "Please open Taut with https://" (the camera needs a secure page) |
-| no camera API | no | "This browser does not let pages use the camera"; touch mode later |
+| no camera API | no | "This browser does not let pages use the camera"; Play by touch is offered |
 
 **By hand before each release:** laptop camera in Chrome, Safari or Edge, and Firefox (all gestures and styles; MP4 and WebM recording); laptop with a USB webcam (switching cameras while playing); iPhone propped up in Safari (silent switch on; recording; speed after 10 minutes); Android propped up in Chrome (speed; recording). Also a dim room, a bright window behind you, long sleeves, a second person walking in.
 

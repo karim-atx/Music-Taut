@@ -159,6 +159,13 @@ export class PlayPipeline {
     }
   }
 
+  /** Hands start over (another camera, or none); the pinned strings stay. */
+  resetHands(t: number): void {
+    this.persistence.reset();
+    this.engine.resetHands(t);
+    this.tracked = [];
+  }
+
   reset(): void {
     this.persistence.reset();
     this.engine.reset();
