@@ -15,7 +15,7 @@ export type PictureSize = 'usual' | 'large';
 export const FAR_SIZE = {
   /** The larger picture (upright: 1440×1920, 3:4). */
   large: { width: 1920, height: 1080 },
-  /** Go up when the largest hand has stayed under this share of the picture (its longer side against the height) … */
+  /** Go up when the largest hand has stayed under this share of the picture (its longer side against the picture's shorter side: in an upright picture the height is the long side, and a hand at a normal distance read as far away) … */
   smallHand: 0.15,
   /** … for this long, ms. */
   smallMs: 4000,
@@ -34,7 +34,7 @@ export const FAR_SIZE = {
 
 export interface FarInput {
   t: number;
-  /** The largest hand's size (tracking/handBox.ts, handSize), or null with no hand in view. */
+  /** The largest hand's size (tracking/distanceHint.ts, sideShare), or null with no hand in view. */
   hand: number | null;
   /** Frames a second the camera really gives, over the last second. */
   fps: number;

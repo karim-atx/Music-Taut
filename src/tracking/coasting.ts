@@ -21,7 +21,7 @@
  * frame or two); pluck.ts silences the crossing back if the prediction overshot.
  */
 import { TRACKING, coastWindowMs } from './config';
-import { HandSmoother } from './oneEuro';
+import { HandSmoother, handGain } from './oneEuro';
 import { LM, type HandFrame, type Point3, type PoseFrame } from './types';
 
 export type HandStatus = 'tracked' | 'coasting';
@@ -585,14 +585,14 @@ export class HandPersistence {
   }
 
   /**
-   * A new detection is a plausible hand (TRACKING.plausible): not tiny (at least `minSize` of the image height, and
+   * A new detection is a plausible hand (TRACKING.plausible): not tiny (at least `minSize` of the image's shorter side, and
    * `minShareOfOther` of a hand already shown: one person's two hands are about the same size), and near the arms.
    * Phantoms in the recordings were 0.03–0.06 of the image (corners, the face), far from the arms.
    */
   private plausible(raw: HandFrame, sizePx: number, nowMs: number, width: number, height: number): boolean {
     const P = TRACKING.plausible;
     const size = sizePx / height;
-    if (size < P.minSize || this.tracks.some((t) => !t.missing && sizePx < P.minShareOfOther * Math.max(t.sizePx, t.stableSizePx))) return false;
+    if (sizePx < P.minSize * Math.min(width, height) || this.tracks.some((t) => !t.missing && sizePx < P.minShareOfOther * Math.max(t.sizePx, t.stableSizePx))) return false;
     return this.nearArms(raw, size, nowMs, width / height);
   }
 
@@ -625,8 +625,10 @@ export class HandPersistence {
   }
 
   private accept(track: Track, raw: HandFrame, nowMs: number): void {
-    const hand = this.opts.smooth ? track.smoother.smooth(raw, nowMs) : raw;
-    track.contact = this.opts.smooth ? track.contactSmoother.smooth(raw, nowMs) : raw;
+    const { width, height } = this.opts.imageSize();
+    const gain = handGain(Math.max(track.sizePx, track.stableSizePx), width, height);
+    const hand = this.opts.smooth ? track.smoother.smooth(raw, nowMs, gain) : raw;
+    track.contact = this.opts.smooth ? track.contactSmoother.smooth(raw, nowMs, gain) : raw;
     const dt = nowMs - track.lastSeenMs;
     track.velocity =
       dt > 0 && dt <= this.opts.maxVelocityGapMs
@@ -635,7 +637,6 @@ export class HandPersistence {
             return { x: (p.x - q.x) / dt, y: (p.y - q.y) / dt, z: (p.z - q.z) / dt };
           })
         : null;
-    const { width, height } = this.opts.imageSize();
     const size = handSizePx(raw, width, height);
     if (size > 0) track.sizePx = track.sizePx > 0 ? track.sizePx + 0.3 * (size - track.sizePx) : size;
     // Rotation-stable size: an edge-on hand (half its box) keeps about its full size.

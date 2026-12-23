@@ -3,10 +3,10 @@
  *
  * Shows when the person is too far for hand tracking to work:
  * - the Pose Landmarker sees a body but no hand has been found for `noHandsMs`; or
- * - every hand found is tiny (under `tinySize` of the frame) for `tinyMs`.
+ * - every hand found is tiny (under `tinySize` of the image's shorter side) for `tinyMs`.
  * It hides once the condition has been false for `hideAfterMs`.
  */
-import { handSize } from './handBox';
+import { sideShare } from './distanceHint';
 import type { HandFrame, PoseFrame } from './types';
 
 export const FAR_HINT = {
@@ -35,7 +35,7 @@ export class FarHint {
     if (poses && poses.length) this.lastBody = t;
     // "No hands for 2 s" counts from the first frame, not from the start of time.
     if (hands.length || this.lastHand === -Infinity) this.lastHand = t;
-    const tiny = hands.length > 0 && hands.every((h) => handSize(h, aspect) < this.cfg.tinySize);
+    const tiny = hands.length > 0 && hands.every((h) => sideShare(h, aspect) < this.cfg.tinySize);
     if (tiny) this.tinySince ??= t;
     else this.tinySince = null;
     const bodyNoHands = t - this.lastBody < this.cfg.bodyMs && t - this.lastHand >= this.cfg.noHandsMs;

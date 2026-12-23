@@ -3,6 +3,7 @@ import { HandPinch, PinchTracker, isFist, pinchPoint } from '../../src/gestures/
 import { GESTURES } from '../../src/gestures/config';
 import { HandPersistence } from '../../src/tracking/coasting';
 import { HandPoseTracker } from '../../src/gestures/handPose';
+import type { HandFrame } from '../../src/tracking/types';
 import { PICTURE_ONLY, PICTURE_UNSURE, SIMPLE } from '../helpers/simplePinch';
 import { OPEN_HAND, depthError, loadRecording, pinching, placed, rotated as rotatedAbout } from '../helpers/synthetic';
 
@@ -71,24 +72,49 @@ describe('pinch at any hand angle (synthetic rotations of a real hand)', () => {
 });
 
 describe('pinch timing and rules', () => {
-  it('counts only after the best finger has held for 2 frames and 100 ms, and shows it as pending meanwhile', () => {
+  it('needs evidence over 2 frames: 60 ms when sure, longer when not, and shows it as pending meanwhile', () => {
     const p = new HandPinch(SIMPLE);
     const pinched = pinching(OPEN_HAND, 'middle');
     expect(p.update(pinched, 'tracked', 0).finger).toBeNull();
-    expect(p.update(pinched, 'tracked', 90).pending?.finger).toBe('middle');
-    expect(p.update(pinched, 'tracked', 105).finger).toBe('middle');
-    expect(p.state.since).toBe(105);
+    expect(p.update(pinched, 'tracked', 40).pending?.finger).toBe('middle');
+    expect(p.update(pinched, 'tracked', 65).finger).toBe('middle');
+    expect(p.state.since).toBe(65);
   });
 
-  it('frame-rate aware: at 8 fps a pinch counts on its 2nd frame (125 ms); at 60 fps it waits for 100 ms, not 2 frames', () => {
+  it('frame-rate aware: at 8 fps a pinch counts on its 2nd frame (125 ms); at 60 fps it waits for the time, not 2 frames', () => {
     const slow = new HandPinch(SIMPLE);
     const pinched = pinching(OPEN_HAND, 'index');
     expect(slow.update(pinched, 'tracked', 0).finger).toBeNull();
     expect(slow.update(pinched, 'tracked', 125).finger).toBe('index');
     const fast = new HandPinch(SIMPLE);
     let t = 0;
-    for (; t <= 85; t += 17) expect(fast.update(pinched, 'tracked', t).finger, `t ${t}`).toBeNull();
-    expect(fast.update(pinched, 'tracked', 102).finger).toBe('index');
+    for (; t <= 51; t += 17) expect(fast.update(pinched, 'tracked', t).finger, `t ${t}`).toBeNull();
+    expect(fast.update(pinched, 'tracked', 68).finger).toBe('index');
+  });
+
+  it('one odd frame costs a moment, not the whole pinch', () => {
+    const p = new HandPinch(SIMPLE);
+    const pinched = pinching(OPEN_HAND, 'index');
+    const frames = [pinched, pinched, OPEN_HAND, pinched, pinched, pinched, pinched];
+    const started = frames.findIndex((h, i) => p.update(h, 'tracked', i * 33).finger !== null);
+    expect(started).toBeGreaterThan(2);
+    expect(started).toBeLessThanOrEqual(5);
+    // Mostly open: never.
+    const q = new HandPinch(SIMPLE);
+    for (let i = 0; i < 60; i++) expect(q.update(i % 3 ? OPEN_HAND : pinched, 'tracked', i * 33).finger).toBeNull();
+  });
+
+  it('with the other hand pinching, a pinch that is hard to see is enough; an open hand still is none', () => {
+    const e = GESTURES.pinch;
+    expect(e.partner.ease).toBeLessThan(1);
+    const play = (second: HandFrame, first: HandFrame) => {
+      const t = new PinchTracker();
+      let got: string | null = null;
+      for (let ms = 0; ms <= 900; ms += 33) got = t.update([{ id: 1, hand: placed(first, 0.25, 0.6), status: 'tracked' }, { id: 2, hand: placed(second, 0.75, 0.6), status: 'tracked' }], ms).get(2)!.finger ?? got;
+      return got;
+    };
+    expect(play(OPEN_HAND, pinching(OPEN_HAND, 'index'))).toBeNull();
+    expect(play(pinching(OPEN_HAND, 'index'), pinching(OPEN_HAND, 'index'))).toBe('index');
   });
 
   it('fast motion: no new pinch starts while the hand moves fast; a held pinch stays held', () => {

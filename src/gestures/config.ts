@@ -7,13 +7,25 @@ export const GESTURES = {
   pinch: {
     /**
      * Levels for the classifier's probabilities: a finger's must reach `on` and beat the next finger by `margin` to
-     * start a pinch; below `off` it reads low. The model is calibrated (temperature scaling), so 0.4 means about 40%
+     * start a pinch; below `off` it reads low. The model is calibrated (temperature scaling), so 0.6 means about 60%
      * likely. Tuned by `npm run train:pinch` on cross-device folds only (never on the data reported as the test).
      */
-    model: { on: 0.4, off: 0.2, margin: 0.1 },
+    model: { on: 0.6, off: 0.2, margin: 0.2 },
     /** The chosen finger must stay the same for this many processed frames and this long, whichever is longer (tuned with `model`). */
     stableFrames: 2,
     stableMs: 100,
+    /**
+     * How long the evidence for a pinch must last, by the score: `sure` or more needs only `sureMs`, `model.on` needs
+     * `stableMs`, and a faint one, down to `faint`, `faintMs`. A frame that says otherwise takes evidence away
+     * (`drain` times as fast) instead of throwing all of it out, so one bad frame costs a moment, not the pinch.
+     */
+    evidence: { sure: 0.8, sureMs: 60, faint: 0.45, faintMs: 300, drain: 2, faintMargin: 0.2 },
+    /**
+     * A string takes both hands. While this player's other hand holds a pinch (or let go less than `withinMs` ago
+     * without a string between them), this hand's own evidence may be weaker: levels × `ease`, and the finger the
+     * other hand uses gets `sameFinger` more.
+     */
+    partner: { ease: 0.6, sameFinger: 0.1, depth: 1.25 },
     /** No new pinch starts while the hand moves faster than this, hand sizes per second. */
     fastHandSizesPerS: 2.5,
     /** Fist: every fingertip closer to the wrist than this × its knuckle. */
@@ -70,13 +82,14 @@ export const GESTURES = {
      * even during a real ring pinch, so "nearest finger in 3D" does not work
      * either). The pinky is usually right (0.30–0.51), and the false Oud with
      * the pinky towards the camera was 0.76: side-on the pinky gets the strict
-     * limit and, with the ring, a higher score.
+     * limit and, with the ring, a higher score. The index was 0.75 until the net (pinchModel.ts): with it, 0.6 keeps
+     * nearly all real ones and stops an open side-on hand whose thumb lies over the index (0.61–0.69).
      */
     depth: {
       /** Palm-on and back-on. */
       max: { index: 0.45, middle: 0.6, ring: 0.6, pinky: 0.55 },
       /** Side-on. */
-      sideMax: { index: 0.75, middle: 1.0, ring: 0.9, pinky: 0.6 },
+      sideMax: { index: 0.6, middle: 1.0, ring: 0.9, pinky: 0.6 },
       /** Side-on, added to the finger's `on` level. */
       sideOnBoost: { index: 0, middle: 0, ring: 0.05, pinky: 0.05 },
     },

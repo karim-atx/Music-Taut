@@ -117,7 +117,8 @@ describe('pinch classifier', () => {
 
   it('a model may read a subset of the features (in order); the temperature softens the probabilities', () => {
     const m = PINCH_MODEL;
-    const sub: PinchModel = { ...m, features: m.features.slice(0, 3), mean: m.mean.slice(0, 3), std: m.std.slice(0, 3), w: m.w.slice(0, 3), v: m.v.slice(0, 3), u: m.u.slice(0, 3) };
+    const n = 3;
+    const sub: PinchModel = { kind: 'shared', classes: m.classes, features: m.features.slice(0, n), mean: [0, 0, 0], std: [1, 1, 1], w: [-1, -1, -1], v: [0, 0, 0], u: [0, 0, 0], bias: [0, 0, 0, 0] };
     expect(() => checkModel(sub)).not.toThrow();
     expect(() => checkModel({ ...sub, features: [...sub.features].reverse() })).toThrow();
     expect(() => checkModel({ ...sub, temperature: 0 })).toThrow();
