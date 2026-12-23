@@ -5,6 +5,7 @@
  * offline renders and in Node tests.
  */
 import { KsVoice, SustainVoice, type PluckParams, type Voice } from './dsp';
+import { Echo, SPACE, type SpaceId } from './spaces';
 import { MASTER, type Mode, type Voicing } from './voicing';
 
 /** Samples worked on at a time. */
@@ -60,7 +61,8 @@ const ROOM_MS = [19.3, 23.9, 28.7, 34.1, 39.7, 45.1, 51.7, 58.3];
 /**
  * A small wooden room: eight delay lines feeding each other (a feedback delay
  * network), darker with every trip, about 0.6 s long. Quiet: it only takes the
- * dryness off. Stops working once its tail is gone.
+ * dryness off. Stops working once its tail is gone. With longer lines and a
+ * longer tail it is a hall (spaces.ts).
  */
 export class Room {
   private readonly lines: Float32Array[];
@@ -75,13 +77,13 @@ export class Room {
   private quiet = Infinity;
   private readonly tail: number;
 
-  constructor(sr: number, seconds = 0.6) {
-    this.lines = ROOM_MS.map((x) => new Float32Array(Math.round((x / 1000) * sr)));
+  constructor(sr: number, seconds = 0.6, size = 1, preMs = 8) {
+    this.lines = ROOM_MS.map((x) => new Float32Array(Math.round(((x * size) / 1000) * sr)));
     this.g = Float64Array.from(this.lines, (l) => 10 ** ((-3 * l.length) / sr / seconds));
     this.k = 1 - Math.exp((-2 * Math.PI * 4500) / sr);
     this.hpK = 1 - Math.exp((-2 * Math.PI * 180) / sr);
-    this.pre = new Float32Array(Math.round(0.008 * sr));
-    this.tail = Math.round(1.5 * sr);
+    this.pre = new Float32Array(Math.round((preMs / 1000) * sr));
+    this.tail = Math.round(2.5 * seconds * sr);
   }
 
   /** Adds the room's answer to `send` into the stereo pair. */
@@ -194,6 +196,10 @@ export class Mixer {
   private queue: { at: number; p: PluckParams }[] = [];
   private readonly buses = new Map<Voicing, Bus>();
   private readonly room: Room;
+  /** Made when first chosen. */
+  private hall: Room | null = null;
+  private echo: Echo | null = null;
+  private readonly silent = new Float32Array(BLOCK);
   private readonly limiter: Limiter;
   private readonly roomSend = new Float32Array(BLOCK);
   private readonly wood = new Float32Array(BLOCK);
@@ -205,6 +211,8 @@ export class Mixer {
   light = false;
   /** The room can be left out (the landing page adds its own). */
   withRoom = true;
+  /** What the strings sound in: the player's choice. The one before rings out by itself. */
+  space: SpaceId = 'room';
 
   constructor(readonly sampleRate: number) {
     this.limiter = new Limiter(sampleRate);
@@ -244,9 +252,9 @@ export class Mixer {
     this.queue.splice(i, 0, { at, p });
   }
 
-  /** Forgets a string's notes that have not sounded yet (all strings' without an id). */
-  cancel(stringId?: number): void {
-    this.queue = stringId === undefined ? [] : this.queue.filter((q) => q.p.stringId !== stringId);
+  /** Forgets a string's notes that have not sounded yet. */
+  cancel(stringId: number): void {
+    this.queue = this.queue.filter((q) => q.p.stringId !== stringId);
   }
 
   private start(p: PluckParams, at: number): void {
@@ -272,10 +280,16 @@ export class Mixer {
     return b;
   }
 
-  /** Fades every voice (or only one string's) over `ms` and forgets its notes to come. */
-  stop(ms: number, stringId?: number): void {
-    this.cancel(stringId);
-    for (const v of this.voices) if (stringId === undefined || v.stringId === stringId) v.fade(Math.round((ms / 1000) * this.sampleRate));
+  private readonly scaled = new Float32Array(BLOCK);
+  private sendAt(level: number): Float32Array {
+    for (let i = 0; i < BLOCK; i++) this.scaled[i] = this.roomSend[i]! * level;
+    return this.scaled;
+  }
+
+  /** Fades every voice (or only these strings') over `ms` and forgets their notes to come. A note of no string counts as string 0. */
+  stop(ms: number, which: (stringId: number) => boolean = () => true): void {
+    this.queue = this.queue.filter((q) => !which(q.p.stringId ?? 0));
+    for (const v of this.voices) if (which(v.stringId ?? 0)) v.fade(Math.round((ms / 1000) * this.sampleRate));
   }
 
   /** The next samples, up to `BLOCK` at a time (the worklet asks for 128). */
@@ -317,6 +331,10 @@ export class Mixer {
       }
     }
     if (this.withRoom && !this.light) this.room.run(this.roomSend, left, right, n);
+    if (this.space === 'hall') this.hall ??= new Room(this.sampleRate, SPACE.hall.seconds, SPACE.hall.size, SPACE.hall.preMs);
+    if (this.space === 'echo') this.echo ??= new Echo(this.sampleRate);
+    this.hall?.run(this.space === 'hall' ? this.sendAt(SPACE.hall.send) : this.silent, left, right, n);
+    this.echo?.run(this.space === 'echo' ? this.sendAt(SPACE.echo.send) : this.silent, left, right, n);
     for (let i = 0; i < n; i++) {
       left[i]! *= this.master;
       right[i]! *= this.master;

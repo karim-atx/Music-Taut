@@ -70,6 +70,17 @@
       <button id="coach-button" type="button">Skip</button>
     </aside>
 
+    <!-- The song being played (src/ui/extras.ts). -->
+    <aside id="song-card" class="coach song-card" aria-label="Song" hidden>
+      <div class="coach-words">
+        <p id="song-title" class="coach-title" role="status"></p>
+        <p id="song-text"></p>
+        <progress id="song-progress" max="1" value="0" aria-label="How far through the song"></progress>
+      </div>
+      <button id="song-again" type="button" hidden>Again</button>
+      <button id="song-end" type="button">End</button>
+    </aside>
+
     <div class="hints">
       <p id="distance-hint" class="hint" role="status" hidden>Move your hand back a little</p>
       <p id="far-hint" class="hint" role="status" hidden>Come a bit closer</p>
@@ -130,6 +141,9 @@
     <!-- Playing style: one button that opens the seven choices (src/ui/stylePicker.ts). -->
     <div id="style-picker" class="style-picker" hidden></div>
 
+    <!-- Songs, and the loop (src/ui/extras.ts). -->
+    <div id="extras" class="extras" role="group" aria-label="Songs and loop" hidden></div>
+
     <!-- The selected string's menu: Mute, Style, Instrument, Delete (src/ui/stringMenu.ts). -->
     <div id="string-menu" class="string-menu" role="group" hidden></div>
 
@@ -152,6 +166,15 @@
             <div class="setting-name"><label for="volume-slider">Volume</label><span id="volume-value" class="setting-value" aria-hidden="true"></span></div>
             <input id="volume-slider" type="range" min="0" max="100" step="5" />
           </div>
+          <fieldset class="setting" aria-describedby="space-hint">
+            <legend>Sound</legend>
+            <div class="segments">
+              <label><input type="radio" name="space" value="room" /><span>Room</span></label>
+              <label><input type="radio" name="space" value="hall" /><span>Hall</span></label>
+              <label><input type="radio" name="space" value="echo" /><span>Echo</span></label>
+            </div>
+            <p id="space-hint" class="setting-hint"></p>
+          </fieldset>
           <fieldset class="setting">
             <legend>Colours</legend>
             <div class="segments">

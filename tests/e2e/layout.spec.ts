@@ -20,7 +20,7 @@ const boxes = (page: Page, sel: string) =>
       return { name: e.id || e.textContent!.trim() || e.className, x: r.x, y: r.y, width: r.width, height: r.height };
     }),
   );
-const CONTROLS = '.topbar, #palette button, #style-button, #hud > button, #hud > output, #video-button';
+const CONTROLS = '.topbar, #palette button, #style-button, #songs-button, #loop-button, #loop-undo, #loop-stop, #hud > button, #hud > output, #video-button';
 
 async function open(browser: Browser, w: number, h: number, scheme: 'light' | 'dark' = 'light', live = false): Promise<Page> {
   const phone = Math.min(w, h) < 1000 && w !== 1440;
@@ -51,6 +51,8 @@ for (const [w, h] of [[390, 844], [390, 664], [375, 667], [360, 640], [844, 390]
     for (let i = 0; i < 6; i++) await string(page, -0.35 + i * 0.13);
     const switchStyle = await page.addStyleTag({ content: '#switch-button[hidden] { display: inline-block !important }' });
     await page.waitForTimeout(300);
+    // With a loop its two extra buttons show.
+    await page.addStyleTag({ content: '#loop-undo[hidden], #loop-stop[hidden] { display: flex !important }' });
     const check = async (what: string) => {
       const all = await boxes(page, CONTROLS);
       expect(all.length, what).toBeGreaterThanOrEqual(12);
@@ -200,5 +202,12 @@ if (shots)
         await page.locator('#settings-button').click();
         await page.waitForTimeout(200);
         await page.screenshot({ path: `${shots}/${w}x${h}-${scheme}-3settings.png` });
+        await page.locator('#settings-close').click();
+        await page.locator('#songs-button').click();
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shots}/${w}x${h}-${scheme}-4songs.png` });
+        await page.locator('#song-twinkle').click();
+        await page.waitForTimeout(900);
+        await page.screenshot({ path: `${shots}/${w}x${h}-${scheme}-5song.png` });
         await page.context().close();
       });
