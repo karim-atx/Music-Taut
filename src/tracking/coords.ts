@@ -36,7 +36,11 @@ export function coverTransform(
  * The app's one transform from the camera image to the screen (PLAN.md, Phones and tablets).
  * - Upright screens (taller than wide, e.g. a phone held upright): the image fits the screen's width, so none of its
  *   sides is cut off and both hands fit; the space above and below shows the background, where the logo, messages
- *   and controls go. If the image is taller than the screen (rare), its top and bottom are cut instead.
+ *   and controls go. If the image is taller than the screen (rare), its top and bottom are cut instead. A landscape
+ *   image (a webcam in a narrow window, a phone that ignores the request) would be a thin strip that way: it is made
+ *   as tall as the screen is wide, a square with the sides cut (16:9 shows 56% of its width, 4:3 75%).
+ *   Where covering the screen would cut at most a tenth of the image (an iPad upright), it covers: thin bands would
+ *   only run through the logo and the controls.
  * - Other screens (laptops, phones sideways): it covers the screen, as before.
  * Video, hands, strings, tags, taps, plucks and the gesture pipeline all use this, so they line up.
  */
@@ -46,9 +50,13 @@ export function viewTransform(
   canvasHeight: number,
 ): ViewTransform {
   if (canvasHeight <= canvasWidth) return coverTransform(source, canvasWidth, canvasHeight);
-  const scale = canvasWidth / source.width;
+  const cover = coverTransform(source, canvasWidth, canvasHeight);
+  if (visibleShare(cover, canvasWidth, canvasHeight) >= 0.9) return cover;
+  // The shorter side of the image across the screen's width. (At a square window this meets the cover rule exactly.)
+  const scale = canvasWidth / Math.min(source.width, source.height);
+  const drawWidth = source.width * scale;
   const drawHeight = source.height * scale;
-  return { drawWidth: canvasWidth, drawHeight, offsetX: 0, offsetY: (canvasHeight - drawHeight) / 2, mirrored: source.mirrored };
+  return { drawWidth, drawHeight, offsetX: (canvasWidth - drawWidth) / 2, offsetY: (canvasHeight - drawHeight) / 2, mirrored: source.mirrored };
 }
 
 /** How much of the camera image is on screen (0–1), e.g. 0.82 when cover crops 18% of its width. */

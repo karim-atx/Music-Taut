@@ -37,6 +37,45 @@ describe('viewTransform', () => {
     expect(v.offsetY).toBeLessThan(0);
   });
 
+  it('upright with a landscape image (the request ignored, a webcam in a narrow window): a square, never a thin strip', () => {
+    for (const [sw, sh, share] of [[1280, 720, 0.5625], [640, 480, 0.75]] as const) {
+      for (const [w, h] of [[390, 844], [375, 667], [820, 1180]] as const) {
+        const v = viewTransform({ width: sw, height: sh, mirrored: true }, w, h);
+        expect(v.drawHeight).toBeCloseTo(w);
+        expect(v.offsetX + v.drawWidth / 2).toBeCloseTo(w / 2);
+        expect(v.offsetY).toBeCloseTo((h - w) / 2);
+        expect(visibleShare(v, w, h)).toBeCloseTo(share);
+      }
+    }
+  });
+
+  it('iPad upright: a 3:4 image covers the screen (7% cut) rather than leaving thin bands through the logo', () => {
+    const v = viewTransform({ width: 960, height: 1280, mirrored: true }, 820, 1180);
+    expect(v.offsetY).toBeCloseTo(0);
+    expect(visibleShare(v, 820, 1180)).toBeCloseTo(0.927, 2);
+    // Phones keep the whole image.
+    for (const [w, h] of [[375, 667], [390, 844], [430, 932]] as const) expect(visibleShare(viewTransform({ width: 960, height: 1280, mirrored: true }, w, h), w, h)).toBeCloseTo(1);
+  });
+
+  it('no jump as a window passes from just wider than tall to just taller', () => {
+    for (const size of [{ width: 1280, height: 720 }, { width: 960, height: 1280 }]) {
+      const wide = viewTransform({ ...size, mirrored: true }, 800, 800);
+      const tall = viewTransform({ ...size, mirrored: true }, 800, 801);
+      expect(Math.abs(wide.drawWidth - tall.drawWidth)).toBeLessThan(2);
+      expect(Math.abs(wide.offsetY - tall.offsetY)).toBeLessThan(2);
+    }
+  });
+
+  it('a string pulled past the cut sides of a landscape image is clipped and maps back exactly', () => {
+    const size = { width: 1280, height: 720 };
+    const v = viewTransform({ ...size, mirrored: true }, 390, 844);
+    const seg = screenSegment({ a: { x: -0.8, y: 0.1 }, b: { x: 0.8, y: 0.1 } }, size, v, { width: 390, height: 844, margin: 10 })!;
+    expect(seg.map((q) => Math.round(q.x)).sort((x, y) => x - y)).toEqual([10, 380]);
+    const back = canvasToSpace(seg[0], size, v);
+    expect(back.y).toBeCloseTo(0.1);
+    expect(spaceToCanvas(back, size, v).x).toBeCloseTo(seg[0].x);
+  });
+
   it('landmarks, strings and taps share it: a landmark drawn on screen maps back to the same camera-space point', () => {
     const size = { width: 960, height: 1280 };
     const v = viewTransform({ ...size, mirrored: true }, iphone.width, iphone.height);
