@@ -61,6 +61,8 @@ test('switching: strings stay in place, the old camera goes off, the back camera
   await expect(select.locator('option')).toHaveText(['Front camera', 'Back camera', 'Busy camera']);
   await page.screenshot({ path: 'test-results/camera-choice.png' });
   await select.selectOption('back');
+  // More closes, so the message about the change is never behind it.
+  await expect(page.locator('#more-panel')).toBeHidden();
   await expect.poll(async () => (await state(page)).source?.mirrored, { timeout: 15_000 }).toBe(false);
   expect(await liveCameras(page)).toEqual(['back']);
   await expect(page.locator('#debug-readout')).not.toContainText('mirrored');
@@ -73,6 +75,7 @@ test('switching: strings stay in place, the old camera goes off, the back camera
   // Hand tracking goes on with the new camera.
   await expect.poll(async () => (await state(page)).fps, { timeout: 15_000 }).toBeGreaterThan(0);
 
+  await page.getByRole('button', { name: 'More controls' }).click();
   await select.selectOption('busy');
   await expect(page.locator('#toast')).toContainText('the one before is back', { timeout: 15_000 });
   await expect(select).toHaveValue('back');

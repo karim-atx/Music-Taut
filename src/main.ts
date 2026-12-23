@@ -76,6 +76,7 @@ import {
   mixToCss,
   onThemeChange,
   readTheme,
+  textOn,
   type BarHand,
   type DrawableString,
   type OverlayHand,
@@ -157,7 +158,12 @@ const hud = $<HTMLElement>('hud');
 const switchButton = $<HTMLButtonElement>('switch-button');
 const undoButton = $<HTMLButtonElement>('undo-button');
 const moreButton = $<HTMLButtonElement>('more-button');
-new MorePanel(moreButton, $('more-panel'));
+const morePanel = new MorePanel(moreButton, $('more-panel'), () => {
+  stylePicker.close();
+  stringMenu.close();
+});
+// Recording starts: nothing in front of the Stop button (the pointer closes the panel; a keyboard does not).
+$('video-button').addEventListener('click', () => morePanel.setOpen(false));
 const clearButton = $<HTMLButtonElement>('clear-button');
 const stringCount = $<HTMLOutputElement>('string-count');
 const confirmEl = $<HTMLElement>('confirm');
@@ -497,6 +503,8 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
         audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TWANG.strength, position: 0.5, direction: 1, pan: 0, stringId: e.string.id });
       }
     } else if (e.type === 'undone') {
+      // "Changed to …" is no longer true.
+      if (toastEl.textContent?.startsWith('Changed to')) toastEl.hidden = true;
       // What was ringing was the string as it no longer is.
       for (const id of e.changed) audio?.stop(150, id);
     } else if (e.type === 'muted') {
@@ -615,6 +623,8 @@ function setBandVars(view: ViewTransform): void {
   const root = document.documentElement;
   root.style.setProperty('--band-top', `${top}px`);
   root.style.setProperty('--band-bottom', `${bottom}px`);
+  // Too little room under the image for the round Record button above the controls: it joins their row (record.css).
+  root.classList.toggle('short-band', bottom < 158);
   root.classList.toggle('upright-fit', top >= 24 || bottom >= 24);
 }
 
@@ -678,6 +688,8 @@ function draw(now: number): void {
   videoLayer.draw(ctx, state.mode === 'live' ? video : null, view, theme);
   if (state.source) drawBands(ctx, view, theme, dpr);
   setBandVars(view);
+  // Nobody to look for once there are strings to play, or one being drawn by touch.
+  if (state.mode === 'live') lookingEl.hidden = !guiding();
   placeHintsBetweenSides(now);
 
   // Strings.
@@ -715,7 +727,7 @@ function draw(now: number): void {
   drawStringTags(view, dpr);
   if (touchPlay.preview && drawing) {
     const { instrument: id } = touchPlay.preview;
-    drawTag(ctx, withStyle(instrument(id).name, engine.board.style), (drawing[0].x + drawing[1].x) / 2, (drawing[0].y + drawing[1].y) / 2 + 28 * dpr, { fill: theme.instrument[id], text: theme.memphisInk, shadow: theme.memphisInk, size: 12 }, theme, dpr);
+    drawTag(ctx, withStyle(instrument(id).name, engine.board.style), (drawing[0].x + drawing[1].x) / 2, (drawing[0].y + drawing[1].y) / 2 + 28 * dpr, { fill: theme.instrument[id], text: textOn(id, theme), shadow: theme.memphisInk, size: 12 }, theme, dpr);
   }
   updateStringMenu(view, dpr);
 
@@ -760,10 +772,11 @@ function draw(now: number): void {
     if (ph.tag) {
       const at = ph.tagAt ? toCanvasPt(ph.tagAt, view) : { x: (box.x0 + box.x1) / 2, y: box.y0 };
       const key = ph.tagKey;
-      const fill = key !== 'default' && key !== 'grey' ? theme.instrument[key] : theme.memphisPaper;
+      const known = key !== 'default' && key !== 'grey';
+      const fill = known ? theme.instrument[key] : theme.memphisPaper;
       // The preview, e.g. "Oud · Tremolo".
       const text = key !== 'default' && key !== 'grey' ? withStyle(ph.tag, engine.board.live?.style ?? engine.board.style) : ph.tag;
-      drawTag(ctx, text, at.x, Math.max(16 * dpr, at.y - 30 * dpr), { fill, text: theme.memphisInk, shadow: theme.memphisInk, size: 12 }, theme, dpr, h.opacity);
+      drawTag(ctx, text, at.x, Math.max(16 * dpr, at.y - 30 * dpr), { fill, text: known ? textOn(key, theme) : theme.memphisInk, shadow: theme.memphisInk, size: 12 }, theme, dpr, h.opacity);
     }
     if (othersVisible && ph.main) {
       drawTag(ctx, 'Main player', (box.x0 + box.x1) / 2, box.y1 + 16 * dpr, { fill: '#FFC93C', text: theme.memphisInk, shadow: '#FF6B5B', size: 11 }, theme, dpr, h.opacity);
@@ -771,7 +784,7 @@ function draw(now: number): void {
   });
 
   if (!rawOnly) drawPinchFeedback(shown, playHands, overlay, view, dpr, now);
-  if (state.mode === 'live' && !state.foundHand) drawFramingGuide(view, dpr);
+  if (state.mode === 'live' && guiding()) drawFramingGuide(view, dpr);
   // Pointing: a glowing pick dot on the index fingertip, ready to pluck.
   const dots: PickDot[] = [];
   shown.forEach((h, i) => {
@@ -930,6 +943,9 @@ function guideRects(view: ViewTransform): { x: number; y: number; w: number; h: 
   return at.map((f) => ({ x: x0 + vw * f - w / 2, y: cy - h / 2, w, h }));
 }
 
+/** "Looking for your hands…" and the outlines: until the first hand, or the first string made by touch. */
+const guiding = () => !state.foundHand && !touchPlay.preview && !engine.board.strings.some((x) => x.state !== 'removing');
+
 function drawFramingGuide(view: ViewTransform, dpr: number): void {
   ctx.save();
   ctx.strokeStyle = theme.ink;
@@ -1043,12 +1059,15 @@ function drawStringTags(view: ViewTransform, dpr: number): void {
   // Every string's note name, so no tag covers one (tagLayout.ts).
   const notes = onScreen.filter((x) => x.seg).map((x) => noteLabelBox(x.seg![0], x.seg![1], noteName(x.s.note), dpr));
   const pinned = onScreen.filter((x): x is { s: TautString; seg: [Pt, Pt] } => x.s.state === 'pinned' && x.seg !== null);
+  // Where a tag is not drawn there is nothing to tap or point at either.
   const tags = pinned.map(({ s, seg }) => ({ a: seg[0], b: seg[1], ...measureTag(ctx, withStyle(instrument(s.instrument).name, s.style), { size: 11 }, dpr) }));
   const m = 6 * dpr;
   const at = placeTags(tags, notes, { x0: m, y0: y0 + m, x1: canvas.width - m, y1: y1 - m }, dpr);
   pinned.forEach(({ s }, i) => {
+    const spot = at[i];
+    if (!spot) return;
     const dwell = tagDwell?.id === s.id ? tagDwell.progress : 0;
-    const box = drawTag(ctx, withStyle(instrument(s.instrument).name, s.style), at[i]!.x, at[i]!.y, { fill: theme.instrument[s.instrument], text: theme.memphisInk, shadow: dwell > 0 ? theme.memphisInk : theme.memphisPaper, size: 11 }, theme, dpr, 0.65 + 0.35 * Math.max(dwell, 0.0));
+    const box = drawTag(ctx, withStyle(instrument(s.instrument).name, s.style), spot.x, spot.y, { fill: theme.instrument[s.instrument], text: textOn(s.instrument, theme), shadow: dwell > 0 ? theme.memphisInk : theme.memphisPaper, size: 11 }, theme, dpr);
     stringTagBoxes.push({ id: s.id, box });
   });
 }
@@ -1117,6 +1136,9 @@ const stylePicker = new StylePicker($('style-picker'), (style, now) => {
   choice.style = style;
   saveStyle(style);
   doAction({ type: 'style', style }, now);
+}, () => {
+  morePanel.setOpen(false);
+  stringMenu.close();
 });
 
 /** Shows the palette and its chosen chip as the board has them (also after a replayed picker action). */
@@ -1216,9 +1238,12 @@ function placeHintsBetweenSides(now: number): void {
   };
   const pal = shownBox(paletteEl);
   const ctl = shownBox(hud);
-  const left = pal && pal.right < vw / 2 ? Math.ceil(pal.right) : 0;
+  const palette = pal && pal.right < vw / 2 ? Math.ceil(pal.right) : 0;
+  // Phones sideways: the messages have the strip at the top, right of the style button, so they stay off the strings.
+  const style = vw > window.innerHeight && window.innerHeight <= 500 ? shownBox($('style-button')) : null;
   // The controls count only when they are a column on the right (phones sideways; about as wide as tall), not a row.
   const right = ctl && ctl.left > vw / 2 && ctl.height > 100 ? Math.ceil(vw - ctl.left) : 0;
+  const left = style ? Math.ceil(style.right) : palette;
   const key = `${left},${right}`;
   if (key === lastSides) return;
   lastSides = key;
@@ -1490,7 +1515,11 @@ function onStageTap(stringId: number | null, at: Pt): void {
   ensureAudio();
   if (stringId !== null) {
     if (stringMenu.selected === stringId) stringMenu.close();
-    else stringMenu.open(stringId);
+    else {
+      morePanel.setOpen(false);
+      stylePicker.close();
+      stringMenu.open(stringId);
+    }
     return;
   }
   if (stringMenu.selected !== null) return stringMenu.close();
@@ -1537,7 +1566,7 @@ function touchFrame(now: number): void {
 
 touchButton.addEventListener('click', enterTouch);
 useCameraButton.addEventListener('click', () => {
-  moreButton.click();
+  morePanel.setOpen(false);
   toStartCard();
   void startLive();
 });
@@ -1557,7 +1586,7 @@ function updateStringMenu(view: ViewTransform, dpr: number): void {
     touchGestures.dragging,
     { x0: 10, y0: 10, x1: window.innerWidth - 10, y1: window.innerHeight - 10 },
     () => [
-      ...[hud, paletteEl, stylePicker.element, ...document.querySelectorAll('.topbar')].filter((e) => !(e as HTMLElement).hidden).map(boxOf),
+      ...[hud, paletteEl, stylePicker.element, $('video-button'), ...document.querySelectorAll('.topbar')].filter((e) => !(e as HTMLElement).hidden).map(boxOf),
       ...touchStrings().filter((x) => x.id === s?.id && x.tag).map((x) => x.tag!),
     ],
   );
@@ -1665,7 +1694,11 @@ function tuneCamera(cam: CameraSession): void {
     .catch((err: unknown) => console.warn('Could not read or set the camera settings.', err));
 }
 
-const cameraPicker = new CameraPicker($('camera-row'), $<HTMLSelectElement>('camera-select'), (id) => void switchCamera(id));
+const cameraPicker = new CameraPicker($('camera-row'), $<HTMLSelectElement>('camera-select'), (id) => {
+  // What happens next is said at the top of the screen, which the panel may cover.
+  morePanel.setOpen(false);
+  void switchCamera(id);
+});
 
 /**
  * Another camera while playing: the old one is turned off first (phones can't run two), strings and undo stay. If the

@@ -271,7 +271,84 @@
   }
 }
 
-/* Upright phones: the open More panel lies where the Record button is. */
+/* Upright phones: the open More panel lies where the round Record button is; while recording it stays above Stop. */
 @media (orientation: portrait) and (max-width: 640px) {
-  body:has(#more-panel:not([hidden])) .video-button[data-phase='idle'] { visibility: hidden; }
+  :root:not(.short-band) body:has(#more-panel:not([hidden])) .video-button[data-phase='idle'] {
+    visibility: hidden;
+  }
+  :root:not(.short-band) body:has(.video-button:not([data-phase='idle'])) .more-panel {
+    bottom: calc(100% + 92px);
+  }
+
+  /* Short screens (iPhone SE, Safari with its bars): no room under the image, so Record is a small button in the row. */
+  .short-band .video-button {
+    left: auto;
+    right: 10px;
+    bottom: max(20px, env(safe-area-inset-bottom));
+    translate: none;
+    gap: 0;
+    width: 44px;
+    height: 44px;
+  }
+  .short-band .video-button[data-phase='idle'] #video-button-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .short-band .video-button[data-phase='recording'] {
+    flex-direction: column;
+    gap: 3px;
+    width: 60px;
+    font-size: 0.75rem;
+    line-height: 1;
+  }
+  .short-band .video-button[data-phase='recording'] .video-dot {
+    display: none;
+  }
+  .short-band .video-button[data-phase='recording']::after {
+    width: 12px;
+    height: 12px;
+    background: var(--color-record);
+  }
+  .short-band .hud {
+    left: 8px;
+    transform: none;
+    width: calc(100vw - 80px);
+    gap: 5px;
+    pointer-events: none;
+  }
+  .short-band .hud > * {
+    pointer-events: auto;
+  }
+  .short-band .hud > button {
+    padding: 0 8px;
+    line-height: 1.05;
+  }
+  /* On two lines, so all of them fit in one row. */
+  .short-band #switch-button,
+  .short-band #clear-button {
+    width: min-content;
+    white-space: normal;
+  }
+  .short-band .hud .count {
+    min-width: 44px;
+    padding: 0 6px;
+  }
+  .short-band .hud > .icon-button {
+    padding: 0;
+  }
+  .short-band .more-panel {
+    right: auto;
+    left: 4px;
+    transform: none;
+  }
+}
+
+/* Tablets upright: Record is above the row in the middle, and More would reach it. */
+@media (min-width: 641px) and (max-width: 999px) and (min-height: 501px) {
+  .more-panel {
+    bottom: calc(100% + 92px);
+  }
 }

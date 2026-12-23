@@ -3,6 +3,8 @@ export class MorePanel {
   constructor(
     private readonly button: HTMLButtonElement,
     private readonly panel: HTMLElement,
+    /** Only one popover at a time: closes the others. */
+    private readonly onOpen: () => void = () => {},
   ) {
     button.addEventListener('click', () => this.setOpen(!!panel.hidden));
     document.addEventListener('pointerdown', (e) => {
@@ -17,6 +19,7 @@ export class MorePanel {
   }
 
   setOpen(open: boolean): void {
+    if (open) this.onOpen();
     this.panel.hidden = !open;
     this.button.setAttribute('aria-expanded', String(open));
   }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { noteLabelBox, placeTags, type Box } from '../../src/render/tagLayout';
+import { INSTRUMENTS } from '../../src/model/instruments';
+import { noteLabelBox, placeTags, type Box, type Pt } from '../../src/render/tagLayout';
+import { hexToRgb, textOn } from '../../src/render/theme';
 
 const screen: Box = { x0: 6, y0: 6, x1: 384, y1: 838 };
 const tagSize = { w: 60, h: 25 };
@@ -21,7 +23,7 @@ describe('string tags', () => {
     // Where the old rule put it (24 px straight down) does cover the lower note name:
     expect(overlaps(boxOf({ x: 200, y: 424 }), notes[1]!)).toBe(true);
     const at = placeTags(strings.map((s) => ({ ...s, ...tagSize })), notes, screen, 1);
-    const boxes = at.map(boxOf);
+    const boxes = at.map((c) => boxOf(c!));
     for (const b of boxes) for (const n of notes) expect(overlaps(b, n)).toBe(false);
     expect(overlaps(boxes[0]!, boxes[1]!)).toBe(false);
   });
@@ -39,5 +41,58 @@ describe('string tags', () => {
     const n = noteLabelBox({ x: 0, y: 100 }, { x: 200, y: 100 }, 'A3', 1);
     expect((n.y0 + n.y1) / 2).toBeCloseTo(84);
     expect((n.x0 + n.x1) / 2).toBeCloseTo(100);
+  });
+});
+
+describe('many strings', () => {
+  const crossed = (s: { a: Pt; b: Pt }, r: Box) => {
+    for (let k = 0; k <= 1; k += 0.005) {
+      const x = s.a.x + (s.b.x - s.a.x) * k;
+      const y = s.a.y + (s.b.y - s.a.y) * k;
+      if (x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1) return true;
+    }
+    return false;
+  };
+  const check = (strings: { a: Pt; b: Pt }[], area = screen) => {
+    const notes = strings.map((s) => noteLabelBox(s.a, s.b, 'D4', 1));
+    const at = placeTags(strings.map((s) => ({ ...s, ...tagSize })), notes, area, 1);
+    const boxes = at.flatMap((c) => (c ? [boxOf(c)] : []));
+    boxes.forEach((b, i) => {
+      for (const s of strings) expect(crossed(s, b)).toBe(false);
+      for (const n of notes) expect(overlaps(b, n)).toBe(false);
+      boxes.forEach((c, j) => expect(i !== j && overlaps(b, c)).toBe(false));
+      expect(b.x0 >= area.x0 && b.x1 <= area.x1 && b.y0 >= area.y0 && b.y1 <= area.y1).toBe(true);
+    });
+    return at;
+  };
+  const row = (n: number, gap: number, x0: number, x1: number) => Array.from({ length: n }, (_, i) => ({ a: { x: x0, y: 100 + i * gap }, b: { x: x1, y: 100 + i * gap } }));
+
+  it('six close strings: tags go beside the ends, never on a string, a note name or each other', () => {
+    expect(check(row(6, 37, 110, 280)).filter((c) => c)).toHaveLength(6);
+  });
+
+  it('no room at all: the tag is left out', () => {
+    const at = check(row(6, 20, 10, 380));
+    expect(at.some((c) => c === null)).toBe(true);
+    expect(at.some((c) => c !== null)).toBe(true);
+  });
+
+  it('steep and crossing strings: beside them', () => {
+    const at = check([{ a: { x: 200, y: 100 }, b: { x: 200, y: 600 } }, { a: { x: 60, y: 300 }, b: { x: 340, y: 420 } }]);
+    expect(at.every((c) => c !== null)).toBe(true);
+  });
+});
+
+describe('tag text', () => {
+  it('is at least 4.5:1 on every instrument colour, light and dark', () => {
+    const lum = (hex: string) => {
+      const [r, g, b] = hexToRgb(hex).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    for (const mode of ['light', 'dark'] as const)
+      for (const i of INSTRUMENTS) {
+        const [hi, lo] = [lum(i.colour[mode]), lum(textOn(i.id, { mode, memphisInk: '#1D1B3A' }))].sort((x, y) => y - x);
+        expect((hi! + 0.05) / (lo! + 0.05), `${i.id} ${mode}`).toBeGreaterThanOrEqual(4.5);
+      }
   });
 });

@@ -38,6 +38,12 @@ export function onThemeChange(cb: (t: CanvasTheme) => void): void {
   window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => cb(readTheme()));
 }
 
+/** Text on an instrument's colour, at least 4.5:1 (the same choice as the palette's selected chip). */
+export function textOn(id: InstrumentId, theme: Pick<CanvasTheme, 'mode' | 'memphisInk'>): string {
+  if (theme.mode === 'dark') return theme.memphisInk;
+  return id === 'violin' || id === 'oud' ? '#FFFFFF' : '#15132B';
+}
+
 export function hexToRgb(hex: string): [number, number, number] {
   const h = hex.replace('#', '').trim();
   const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;

@@ -23,6 +23,8 @@ export class StylePicker {
   constructor(
     private readonly root: HTMLElement,
     private readonly onPick: (style: StyleId, now: number) => void,
+    /** Only one popover at a time: closes the others. */
+    private readonly onOpen: () => void = () => {},
   ) {
     this.list = document.createElement('div');
     this.list.id = 'style-list';
@@ -80,6 +82,7 @@ export class StylePicker {
 
   open(now: number): void {
     this.lastUse = now;
+    this.onOpen();
     this.setOpen(true);
   }
 
