@@ -65,7 +65,7 @@ export type PlayAction =
   /** A string drawn by touch or mouse, and one plucked that way (camera space). */
   | { type: 'make'; a: Pt; b: Pt; palm: number; instrument: InstrumentId }
   /** The strings of a song, instead of the ones on screen (StringBoard.arrange). */
-  | { type: 'arrange'; strings: { a: Pt; b: Pt; note: number }[]; palm: number; instrument: InstrumentId }
+  | { type: 'arrange'; strings: { a: Pt; b: Pt; note: number }[]; palm: number; instrument: InstrumentId; scale: ScaleId }
   | { type: 'pluck'; stringId: number; strength: number; position: number; direction: 1 | -1 };
 
 /** Who holds a string moved by touch or mouse (StringBoard.grab); hands have their own names (tools.ts). */
@@ -164,7 +164,7 @@ export class PlayPipeline {
         return strings(board.add(a.a, a.b, a.palm, a.instrument, t));
       case 'arrange':
         this.engine.board.dropLive(t);
-        return strings(board.arrange(a.strings, a.palm, a.instrument, t));
+        return strings(board.arrange(a.strings, a.palm, a.instrument, a.scale, t));
       case 'pluck': {
         const s = board.strings.find((x) => x.id === a.stringId);
         if (!s || !board.pluckable(s, t)) return strings([]);

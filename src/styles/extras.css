@@ -89,15 +89,37 @@
   position: absolute;
   right: calc(100% + 14px);
   top: 0;
+  width: 268px;
+}
+
+.song-tabs {
   display: flex;
-  flex-direction: column;
   gap: 6px;
-  width: 240px;
+  margin-bottom: 10px;
+}
+
+.song-list .song-tabs button {
+  flex: 1;
+  justify-content: center;
+  padding: 0 6px;
+}
+
+.song-list .song-tabs button[aria-pressed='true'] {
+  --shadow: var(--ui-outline);
+  background: var(--memphis-mint);
+  color: var(--memphis-indigo);
+}
+
+.song-rows {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  /* Six rows, whatever the tab: the tabs stay where a finger is pointing at them. */
+  min-height: 294px;
 }
 
 .song-list button {
-  width: 100%;
-  min-height: 46px;
+  min-height: 44px;
   border-radius: 14px;
   text-align: left;
 }
@@ -168,7 +190,7 @@ body:has(.style-picker.open) .extras {
     right: 0;
     top: auto;
     bottom: calc(100% + 10px);
-    width: 218px;
+    width: 236px;
   }
 }
 
@@ -184,6 +206,11 @@ body:has(.style-picker.open) .extras {
     right: 28px;
     top: auto;
     bottom: calc(100% + 10px);
+    width: min(430px, calc(100vw - 290px));
+  }
+  .song-rows {
+    min-height: 144px;
+    grid-template-columns: 1fr 1fr;
   }
   /* The guide's card may need this strip. */
   .coaching .extras {

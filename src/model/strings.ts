@@ -49,6 +49,7 @@ import { GESTURES } from '../gestures/config';
 import { instrumentForPair, type Finger, type InstrumentId } from './instruments';
 import { PitchTracker, clampOctave } from './pitch';
 import { DEFAULT_SCALE, type ScaleId } from './scales';
+import { SONG_STRINGS } from './songs';
 import { DEFAULT_STYLE, type StyleId } from './styles';
 import { dist, type Pt } from '../tracking/space';
 
@@ -656,18 +657,18 @@ export class StringBoard {
   }
 
   /** Clears the board and sets up these strings (a song's: model/songs.ts), all as one step for undo. Returns their events; ids in order. */
-  arrange(strings: readonly { a: Pt; b: Pt; note: number }[], palm: number, instrument: InstrumentId, t: number): StringEvent[] {
+  arrange(strings: readonly { a: Pt; b: Pt; note: number }[], palm: number, instrument: InstrumentId, scale: ScaleId, t: number): StringEvent[] {
     const before = this.snapshot();
     const events = this.clear(t);
     // One step, not two.
     if (before.length) this.history.pop();
     this.remember('make', before);
-    for (const { a, b, note } of strings.slice(0, this.cfg.maxStrings)) {
+    for (const { a, b, note } of strings.slice(0, SONG_STRINGS)) {
       const lengthPalms = dist(a, b) / palm;
       const s: TautString = {
         id: this.nextId++, instrument, style: DEFAULT_STYLE, fingers: ['index', 'index'], chosenBy: 'touch', a: { ...a }, b: { ...b },
         aHand: null, bHand: null, aSlip: null, bSlip: null, aPinAt: null, bPinAt: null,
-        note, scale: 'major', octave: 0, state: 'pinned', createdAt: t, pinnedAt: t, removedAt: null, lengthPalms, palm, maxLengthPalms: lengthPalms,
+        note, scale, octave: 0, state: 'pinned', createdAt: t, pinnedAt: t, removedAt: null, lengthPalms, palm, maxLengthPalms: lengthPalms,
       };
       this.list.push(s);
       events.push({ type: 'pinned', string: s });
