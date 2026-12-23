@@ -1,5 +1,6 @@
 /** Landing page (served at /). The app itself is at /play/. */
 import '../styles/fonts';
+import '../ui/theme';
 import { startChoir } from './choir';
 import { PICKER, startStage } from './stage';
 import { pluck, setMuted } from './sound';

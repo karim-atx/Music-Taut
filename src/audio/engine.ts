@@ -8,7 +8,6 @@
  */
 import workletUrl from './string.worklet.ts?worker&url';
 import type { BowMessage, FromWorklet, NoteMessage, ToWorklet, WorkletOptions } from './protocol';
-import { MASTER } from './voicing';
 
 export { workletUrl };
 
@@ -24,13 +23,8 @@ export function setPlaybackAudioSession(): boolean {
   }
 }
 
-/** The volume setting: 0 (silent) to 1, and where it starts. */
-export const DEFAULT_VOLUME = 0.7;
-
-/** Volume to gain: squared, so equal steps of the slider sound about equal. The default volume is the gain the voices are matched at. */
-export function volumeGain(volume: number): number {
-  return MASTER * (Math.max(0, Math.min(1, volume)) / DEFAULT_VOLUME) ** 2;
-}
+/** The volume setting: 0 (silent) to 1 (as made), where it starts. */
+export const DEFAULT_VOLUME = 1;
 
 export async function createStringNode(ctx: BaseAudioContext, options: WorkletOptions = {}): Promise<AudioWorkletNode> {
   await ctx.audioWorklet.addModule(workletUrl);
@@ -45,6 +39,8 @@ export async function createStringNode(ctx: BaseAudioContext, options: WorkletOp
 export class AudioEngine {
   readonly ctx: AudioContext;
   private node: AudioWorkletNode | null = null;
+  /** The player's volume: only what is heard, never what a video records. */
+  private readonly volume: GainNode;
   readonly ready: Promise<void>;
   readonly silentSwitchFix: boolean;
 
@@ -52,15 +48,16 @@ export class AudioEngine {
   constructor() {
     this.silentSwitchFix = setPlaybackAudioSession();
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
+    this.volume = new GainNode(this.ctx);
+    this.volume.connect(this.ctx.destination);
     this.resume();
     this.ready = createStringNode(this.ctx).then((node) => {
-      node.connect(this.ctx.destination);
+      node.connect(this.volume);
       node.port.onmessage = (e: MessageEvent<FromWorklet>) => {
         if (e.data.type === 'droning') this.droningNow = new Set(e.data.ids);
       };
       this.node = node;
       if (this.light) this.setLight(true);
-      if (this.volume !== DEFAULT_VOLUME) this.setVolume(this.volume);
     });
     // Nobody is playing a hidden page: nothing may go on sounding there, least of all a drone.
     document.addEventListener('visibilitychange', () => {
@@ -90,7 +87,7 @@ export class AudioEngine {
 
   private tapNode: MediaStreamAudioDestinationNode | null = null;
 
-  /** Everything the player hears as a stream, for recording. Null until the sound is ready. */
+  /** Everything played, at full volume, as a stream for recording. Null until the sound is ready. */
   recordingStream(): MediaStream | null {
     if (!this.node) return null;
     if (!this.tapNode) {
@@ -118,20 +115,17 @@ export class AudioEngine {
     this.send({ type: 'bowEnd', stringId });
   }
 
+  /** 0 (silent) to 1 (as made). Squared: the ear hears loudness that way, so half way sounds about half as loud. */
+  setVolume(v: number): void {
+    this.volume.gain.setTargetAtTime(v * v, this.ctx.currentTime, 0.02);
+  }
+
   private light = false;
 
   /** Cheaper sound for slow devices (the low tier). */
   setLight(on: boolean): void {
     this.light = on;
     this.send({ type: 'light', on });
-  }
-
-  private volume = DEFAULT_VOLUME;
-
-  /** Volume of everything (recordings too), 0..1. */
-  setVolume(volume: number): void {
-    this.volume = volume;
-    this.send({ type: 'master', gain: volumeGain(volume) });
   }
 
   /** Fades every sound (or one string's) out over `fadeMs`, with its notes to come and its drone: no click. */

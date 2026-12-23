@@ -1,11 +1,11 @@
 /** Scales, quarter tones, chords inside a scale, octave shifts and the volume: right notes, right names, in tune. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { centsOff, measureFrequency, peak } from '../../src/audio/analysis';
-import { DEFAULT_VOLUME, volumeGain } from '../../src/audio/engine';
+import { DEFAULT_VOLUME } from '../../src/audio/engine';
 import { Mixer } from '../../src/audio/mixer';
 import { Player } from '../../src/audio/player';
 import { chordNotes } from '../../src/audio/playStyles';
-import { MASTER, VOICING } from '../../src/audio/voicing';
+import { VOICING } from '../../src/audio/voicing';
 import { PlayPipeline } from '../../src/gestures/pipeline';
 import { INSTRUMENTS } from '../../src/model/instruments';
 import { midiToHz, noteWindow } from '../../src/model/pitch';
@@ -178,12 +178,6 @@ describe('sound settings', () => {
 });
 
 describe('volume', () => {
-  it('the default is the level the voices are matched at; 0 is silent', () => {
-    expect(volumeGain(DEFAULT_VOLUME)).toBe(MASTER);
-    expect(volumeGain(0)).toBe(0);
-    expect(volumeGain(1)).toBeLessThan(1.05);
-  });
-
   it('a change glides (no jump in the sound), and full volume stays under the ceiling', () => {
     const m = new Mixer(SR);
     for (let k = 0; k < 6; k++) m.pluck({ freq: midiToHz(48 + 4 * k), strength: 1, position: 0.3, direction: 1, pan: 0, voicing: VOICING.guitar, seed: k + 1 });
@@ -193,7 +187,7 @@ describe('volume', () => {
     let before = 0;
     let quiet = 0;
     for (let b = 0; b < 400; b++) {
-      if (b === 100) m.master = volumeGain(1);
+      if (b === 100) m.master = 1;
       if (b === 200) m.master = 0;
       m.render(L, R);
       quiet = peak(L);

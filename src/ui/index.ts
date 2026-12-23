@@ -1,3 +1,2 @@
-// src/ui: HUD, legend, settings, onboarding, error screens.
-// Phase 0 only has the start card and error message (see main.ts); the full HUD is Phase 3.
+// src/ui: everything on top of the picture: start card, settings, guide and tips, pickers, menus and what is remembered.
 export {};

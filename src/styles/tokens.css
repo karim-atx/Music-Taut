@@ -7,11 +7,11 @@
  * 2. Interface ("Art direction: Memphis"). Buttons, panels and text on top of
  *    the camera view use these.
  *
- * Dark mode is the default; light mode follows the device setting.
- * (The sun/moon switch arrives with the HUD in Phase 3.)
+ * Dark mode is the default. `data-theme` on <html> says which: the player's choice, else the device's
+ * (public/theme.js, src/ui/theme.ts).
  */
 :root {
-  color-scheme: dark light;
+  color-scheme: dark;
 
   /* ---- 1. Camera view and strings (dark) ---- */
   --color-bg: #15132b; /* deep indigo (Memphis), behind the camera image */
@@ -53,6 +53,8 @@
   --ui-on-accent: var(--memphis-ink);
   /* Hard offset shadow under the main button */
   --ui-shadow-strong: #000;
+  /* Focus rings: at least 3:1 on the panels and the background */
+  --focus: var(--memphis-sun);
   --ui-outline-width: 2.5px;
   --ui-shadow-offset: 3px;
 
@@ -61,34 +63,35 @@
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    /* ---- 1. Camera view and strings (light) ---- */
-    --color-bg: #fff4e2; /* Paper (Memphis), behind the camera image */
-    --color-surface: #ffffff;
-    --color-line: #dedcd5;
-    --color-ink: #16161d;
-    --color-muted: #5f5c70;
-    --color-record: #e5281e;
-    /* No white core in light mode */
-    --color-core: transparent;
+:root[data-theme='light'] {
+  color-scheme: light;
 
-    --string-guitar: #d98a00;
-    --string-violin: #e0245e;
-    --string-harp: #0094c6;
-    --string-oud: #6b47dc;
-    --string-bass: #00a36a;
-    --string-sitar: #e0561a;
+  /* ---- 1. Camera view and strings (light) ---- */
+  --color-bg: #fff4e2; /* Paper (Memphis), behind the camera image */
+  --color-surface: #ffffff;
+  --color-line: #dedcd5;
+  --color-ink: #16161d;
+  --color-muted: #5f5c70;
+  --color-record: #e5281e;
+  /* No white core in light mode */
+  --color-core: transparent;
 
-    /* Pale camera wash, tinted towards Paper */
-    --camera-wash: rgb(255 244 226 / 0.6);
+  --string-guitar: #d98a00;
+  --string-violin: #e0245e;
+  --string-harp: #0094c6;
+  --string-oud: #6b47dc;
+  --string-bass: #00a36a;
+  --string-sitar: #e0561a;
 
-    /* ---- 2. Interface (light): paper panels, ink text and outlines ---- */
-    --ui-panel: var(--memphis-paper);
-    --ui-button: #ffffff;
-    --ui-text: var(--memphis-ink);
-    --ui-text-muted: #4d4970;
-    --ui-outline: var(--memphis-ink);
-    --ui-shadow-strong: var(--memphis-ink);
-  }
+  /* Pale camera wash, tinted towards Paper */
+  --camera-wash: rgb(255 244 226 / 0.6);
+
+  /* ---- 2. Interface (light): paper panels, ink text and outlines ---- */
+  --ui-panel: var(--memphis-paper);
+  --ui-button: #ffffff;
+  --ui-text: var(--memphis-ink);
+  --ui-text-muted: #4d4970;
+  --ui-outline: var(--memphis-ink);
+  --ui-shadow-strong: var(--memphis-ink);
+  --focus: var(--memphis-cobalt);
 }

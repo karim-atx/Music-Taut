@@ -115,7 +115,7 @@ export class StringMotions {
     }
     const v = VOICING[s.instrument];
     const side = p.direction >= 0 ? 1 : -1;
-    const notes = styleNotes(s.style, { midi: s.note, instrument: s.instrument, direction: p.direction, strength: p.strength });
+    const notes = styleNotes(s.style, { midi: s.note, instrument: s.instrument, direction: p.direction, strength: p.strength, scale: s.scale });
     const lines = playingStyle(s.style).lines;
     e.vib.cancel(now);
     for (const n of notes) {

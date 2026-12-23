@@ -108,13 +108,13 @@ function toCameraError(err: unknown): CameraError {
   switch (name) {
     case 'NotAllowedError':
     case 'SecurityError':
-      return new CameraError('blocked', 'Camera access is blocked. Allow the camera for this site in your browser settings, then reload.');
+      return new CameraError('blocked', 'Camera access is blocked for this page.');
     case 'NotFoundError':
     case 'OverconstrainedError':
-      return new CameraError('not-found', 'No camera found. Plug in a webcam, then try again.');
+      return new CameraError('not-found', 'No camera found on this device.');
     case 'NotReadableError':
     case 'AbortError':
-      return new CameraError('in-use', 'The camera is being used by another app. Close it, then try again.');
+      return new CameraError('in-use', 'The camera is being used by another app.');
     default:
       return new CameraError('other', `The camera could not start (${err instanceof Error ? err.message : String(err)}).`);
   }
@@ -136,7 +136,7 @@ export function startSize(search = typeof location === 'undefined' ? '' : locati
 async function firstPicture(video: HTMLVideoElement): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new CameraError('in-use', 'The camera sends no picture. Close other apps that use it, then try again.')), 15_000);
+    timer = setTimeout(() => reject(new CameraError('in-use', 'The camera sends no picture.')), 15_000);
   });
   const picture = (async () => {
     await video.play();

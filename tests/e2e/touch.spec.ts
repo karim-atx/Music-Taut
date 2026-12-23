@@ -75,7 +75,7 @@ test('phone: two fingers draw a string, one finger swipes it; the page does not 
   await ctx.close();
 });
 
-for (const [name, why] of [['NotAllowedError', 'Camera access is blocked'], ['NotFoundError', 'No camera found']] as const) {
+for (const [name, why] of [['NotAllowedError', 'Camera access is blocked'], ['NotFoundError', 'No camera found on this device']] as const) {
   test(`camera failure (${name}): the start card says so and offers Play by touch first`, { tag: '@tracker' }, async ({ page }) => {
     await page.addInitScript((n) => {
       navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no', n));
@@ -111,7 +111,7 @@ test('strings drawn by touch stay when the camera is turned on, and touch still 
   };
   await draw(200);
   const [first] = await pinned(page);
-  await page.getByRole('button', { name: 'More controls' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Play with the camera' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
   expect(await pinned(page)).toEqual([expect.objectContaining({ id: first!.id, midi: first!.midi })]);

@@ -72,13 +72,14 @@ export interface HandBox {
   y1: number;
 }
 
-/** Draws the hands; returns each hand's bracket box (same order as `hands`), for placing tags. */
+/** Draws the hands (`lines` false: nothing); returns each hand's bracket box (same order as `hands`), for placing tags. */
 export function drawHandOverlay(
   ctx: CanvasRenderingContext2D,
   hands: readonly OverlayHand[],
   view: ViewTransform,
   theme: CanvasTheme,
   dpr: number,
+  lines = true,
 ): HandBox[] {
   const boxes: HandBox[] = new Array(hands.length);
   const ordered = orderHandsOnScreen(hands, view);
@@ -88,6 +89,15 @@ export function drawHandOverlay(
 
   let letter = 0;
   for (const { item, pts, index } of ordered) {
+    const xs = pts.map((p) => p.x);
+    const ys = pts.map((p) => p.y);
+    const pad = 14 * dpr;
+    const x0 = Math.min(...xs) - pad;
+    const y0 = Math.min(...ys) - pad;
+    const x1 = Math.max(...xs) + pad;
+    const y1 = Math.max(...ys) + pad;
+    boxes[index] = { x0, y0, x1, y1 };
+    if (!lines) continue;
     const fade = item.other ? 0.35 : 1;
     const a = item.opacity * fade;
     const ink = item.other ? theme.muted : (item.colour ?? theme.ink);
@@ -127,17 +137,9 @@ export function drawHandOverlay(
     }
 
     // Corner brackets around the hand.
-    const xs = pts.map((p) => p.x);
-    const ys = pts.map((p) => p.y);
-    const pad = 14 * dpr;
-    const x0 = Math.min(...xs) - pad;
-    const y0 = Math.min(...ys) - pad;
-    const x1 = Math.max(...xs) + pad;
-    const y1 = Math.max(...ys) + pad;
     ctx.strokeStyle = palm;
     ctx.lineWidth = 1.5 * dpr;
     brackets(ctx, x0, y0, x1, y1, Math.min(16 * dpr, (x1 - x0) / 3, (y1 - y0) / 3));
-    boxes[index] = { x0, y0, x1, y1 };
 
     // Label, e.g. "HAND A · INDEX PINCH · 98%". Other people's hands get no letter.
     const name = item.other ? 'HAND' : `HAND ${String.fromCharCode(65 + letter++)}`;

@@ -55,6 +55,15 @@ describe('chord notes', () => {
     }
   });
 
+  it('in minor every chord stays in the minor scale, without clashes', () => {
+    for (const midi of noteWindow('harp', 'minor')) {
+      const c = chordNotes(midi, 'harp', 'minor');
+      expect(c).toContain(midi);
+      for (const n of c) expect(SCALES.minor).toContain(n % 12);
+      for (const [a, b] of [[0, 1], [1, 2]] as const) expect([1, 2, 6]).not.toContain((c[b] - c[a]) % 12);
+    }
+  });
+
   it('works for notes outside the pentatonic scale and at the very top of the range', () => {
     expect(chordNotes(61, 'guitar')).toEqual([61, 68, 73]);
     expect(chordNotes(76, 'guitar')).toEqual([67, 72, 76]);

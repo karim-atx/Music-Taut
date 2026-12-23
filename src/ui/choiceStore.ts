@@ -1,99 +1,61 @@
+/**
+ * What the player chose, remembered on this device (localStorage). Reading and writing are wrapped: blocked storage,
+ * or a value this version does not know, just means the default, and the choice still applies until the page closes.
+ */
 import { DEFAULT_STYLE, isStyleId, type StyleId } from '../model/styles';
 
-/**
- * Remembers how the player chooses the instrument, on this device
- * (localStorage): the instrument picker (the default) or, under "Advanced:
- * choose instrument by finger", finger pairs. Every call is wrapped: blocked
- * storage just means the default. The playing style is remembered the same way.
- */
-export const FINGER_MODE_KEY = 'taut.fingerMode';
-
-function storage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
+export interface Stored<T> {
+  load(): T;
+  save(value: T): void;
 }
 
-/** True when the player chose finger pairs ("Advanced: choose instrument by finger"). */
-export function loadFingerMode(): boolean {
-  try {
-    return storage()?.getItem(FINGER_MODE_KEY) === '1';
-  } catch {
-    return false;
-  }
+/** `parse` gives undefined for a value that makes no sense. */
+function stored<T>(key: string, fallback: T, parse: (raw: string) => T | undefined, format: (value: T) => string = String): Stored<T> {
+  return {
+    load() {
+      try {
+        const raw = window.localStorage.getItem(key);
+        return raw === null ? fallback : (parse(raw) ?? fallback);
+      } catch {
+        return fallback;
+      }
+    },
+    save(value) {
+      try {
+        window.localStorage.setItem(key, format(value));
+      } catch {
+        // Not stored: it still applies until the page is closed.
+      }
+    },
+  };
 }
 
-export function saveFingerMode(on: boolean): void {
-  try {
-    if (on) storage()?.setItem(FINGER_MODE_KEY, '1');
-    else storage()?.removeItem(FINGER_MODE_KEY);
-  } catch {
-    // Not stored: it still applies until the page is closed.
-  }
-}
+const flag = (key: string, fallback: boolean) =>
+  stored(key, fallback, (raw) => (raw === '1' ? true : raw === '0' ? false : undefined), (on) => (on ? '1' : '0'));
 
-export const STYLE_KEY = 'taut.style';
+const oneOf = <T extends string>(key: string, values: readonly T[], fallback: T) => stored<T>(key, fallback, (raw) => values.find((v) => v === raw));
 
-/** The playing style chosen last (Single if none, or if it is not one we know). */
-export function loadStyle(): StyleId {
-  try {
-    const v = storage()?.getItem(STYLE_KEY);
-    return isStyleId(v) ? v : DEFAULT_STYLE;
-  } catch {
-    return DEFAULT_STYLE;
-  }
-}
+export const THEMES = ['auto', 'light', 'dark'] as const;
+export type ThemeChoice = (typeof THEMES)[number];
+/** Also read by public/theme.js. */
+export const themeChoice = oneOf('taut.theme', THEMES, 'auto');
 
-export function saveStyle(style: StyleId): void {
-  try {
-    storage()?.setItem(STYLE_KEY, style);
-  } catch {
-    // Not stored: it still applies until the page is closed.
-  }
-}
+export const styleChoice = stored<StyleId>('taut.style', DEFAULT_STYLE, (raw) => (isStyleId(raw) ? raw : undefined));
 
-export const HAND_TOOLS_KEY = 'taut.handTools';
+/** On: the fingers pinched choose the instrument. Off (the default): the instrument picker does. */
+export const fingerModeChoice = flag('taut.fingerMode', false);
 
 /**
  * Hand tools (mute, move and re-tune with one hand): off until the player turns them on. They have only been checked
  * on recordings, none of them real playing with strings on screen (PLAN.md, One-hand tools).
  */
-export const HAND_TOOLS_DEFAULT = false;
+export const handToolsChoice = flag('taut.handTools', false);
 
-export function loadHandTools(): boolean {
-  try {
-    const v = storage()?.getItem(HAND_TOOLS_KEY);
-    return v === '1' ? true : v === '0' ? false : HAND_TOOLS_DEFAULT;
-  } catch {
-    return HAND_TOOLS_DEFAULT;
-  }
-}
-
-export function saveHandTools(on: boolean): void {
-  try {
-    storage()?.setItem(HAND_TOOLS_KEY, on ? '1' : '0');
-  } catch {
-    // Not stored: it still applies until the page is closed.
-  }
-}
-
-export const CAMERA_KEY = 'taut.camera';
+/** The lines and dots drawn on the hands while playing (a video has its own switch, src/record). */
+export const handLinesChoice = flag('taut.handLines', true);
 
 /** The camera the player chose (the browser's own id for it), or null for the front camera. */
-export function loadCamera(): string | null {
-  try {
-    return storage()?.getItem(CAMERA_KEY) || null;
-  } catch {
-    return null;
-  }
-}
+export const cameraChoice = stored<string | null>('taut.camera', null, (raw) => raw || undefined, (id) => id ?? '');
 
-export function saveCamera(deviceId: string): void {
-  try {
-    storage()?.setItem(CAMERA_KEY, deviceId);
-  } catch {
-    // Not stored: it still applies until the page is closed.
-  }
-}
+/** The first-visit guide was finished or skipped. */
+export const guideSeen = flag('taut.guide', false);

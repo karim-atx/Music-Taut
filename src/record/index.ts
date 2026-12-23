@@ -96,6 +96,11 @@ export class VideoRecording {
     return this.flow.phase === 'preview';
   }
 
+  /** Counting down, recording or making the file: the button is needed. */
+  get busy(): boolean {
+    return this.flow.phase !== 'idle';
+  }
+
   /** True when the next frames need the hands. */
   get wantsHands(): boolean {
     return this.handsToggle.checked;
