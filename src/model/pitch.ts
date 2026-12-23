@@ -68,6 +68,16 @@ export class PitchTracker {
     this.notes = noteWindow(instrument, scale);
   }
 
+  /**
+   * Goes on from a string already made (re-tuning it): its note holds until the length really passes a boundary. A
+   * note outside this instrument's window (its instrument was changed since) starts from the length instead.
+   */
+  resume(note: number): this {
+    const i = this.notes.indexOf(note);
+    if (i >= 0) this.step = this.notes.length - 1 - i;
+    return this;
+  }
+
   /** Feed the current length in palm lengths; returns the MIDI note. */
   update(lengthPalms: number): number {
     const n = this.notes.length;

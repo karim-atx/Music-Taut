@@ -325,6 +325,8 @@ export class PlayEngine {
 
   private resetAll(t: number): StringEvent[] {
     const events = this.board.clear(t);
+    // The strings were the other player's: Undo never brings them back.
+    this.board.forgetHistory();
     this.pinches.reset();
     // A new player: their own touching distance is learnt afresh.
     this.pinches.selfCal.reset();
