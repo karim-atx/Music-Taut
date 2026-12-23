@@ -73,7 +73,7 @@ export class Coach {
       const picture = 'tip' in what ? TIP_PICTURE[what.tip] : what.step === 'style' ? null : `step-${what.step}`;
       this.picture.hidden = picture === null;
       if (picture) this.picture.src = `${import.meta.env.BASE_URL}illustrations/${picture}.webp`;
-      $('coach-count').textContent = step && step !== 'style' ? `${STEPS.indexOf(step) + 1} of 3` : '';
+      $('coach-count').textContent = step && step !== 'style' ? `${STEPS.indexOf(step) + 1}/3` : '';
       this.button.hidden = step === null;
       this.button.textContent = step === 'style' ? 'Got it' : 'Skip';
     }
