@@ -76,7 +76,7 @@ describe('note windows', () => {
         const p = new Player(SR);
         p.mixer.withRoom = false;
         p.handle({ type: 'pluck', instrument: i.id, freq: midiToHz(midi), midi, strength: 0.6, position: 0.3, direction: 1, pan: 0, stringId: 1 });
-        const L = new Float32Array(128 * 375);
+        const L = new Float32Array(128 * 244);
         const R = new Float32Array(L.length);
         for (let b = 0; b < L.length; b += 128) p.render(L.subarray(b, b + 128), R.subarray(b, b + 128));
         const c = centsOff(measureFrequency(L, SR, midiToHz(midi)), midiToHz(midi));
