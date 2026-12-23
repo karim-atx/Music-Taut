@@ -295,8 +295,10 @@ export class PlayEngine {
   }
 
   /** Everything back to the start (new camera session or replay). */
-  reset(): void {
-    this.board.reset();
+  /** Starts over. `keepStrings`: the pinned strings stay (the camera stopped and comes back); hands start afresh. */
+  reset(keepStrings = false): void {
+    if (keepStrings) this.board.dropLive();
+    else this.board.reset();
     this.people.reset();
     this.player.reset();
     this.pinches.reset();

@@ -98,9 +98,9 @@ export class PlayPipeline {
     }
   }
 
-  reset(): void {
+  reset(keepStrings = false): void {
     this.persistence.reset();
-    this.engine.reset();
+    this.engine.reset(keepStrings);
     this.tracked = [];
   }
 }
