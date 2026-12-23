@@ -696,6 +696,7 @@ function draw(now: number): void {
   // Nobody to look for once there are strings to play, or one being drawn by touch.
   if (state.mode === 'live') lookingEl.hidden = !guiding();
   placeHintsBetweenSides(now);
+  if (state.mode === 'live') placeLookingBelowHints(now);
 
   // Strings.
   // Hands as drawn now: tracked hands predicted between detections (renderPredict.ts).
@@ -1106,7 +1107,8 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
     tip = toCanvasPt(h.hand.landmarks[LM.INDEX_TIP]!, view);
     break;
   }
-  const c = canvas.getBoundingClientRect();
+  // Nothing is measured while nobody points: reading boxes makes the browser lay the page out again.
+  const c = tip ? canvas.getBoundingClientRect() : { left: 0, top: 0 };
   stylePicker.point(now, tip, (el) => {
     const r = el.getBoundingClientRect();
     const pad = 3;
@@ -1114,13 +1116,16 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
   });
   // Palette chips: their screen boxes, in canvas pixels.
   if (!paletteEl.hidden) {
-    const targets: DwellTarget<InstrumentId>[] = paletteChips.map((b) => {
+    const targets: DwellTarget<InstrumentId>[] = (tip ? paletteChips : []).map((b) => {
       const r = b.getBoundingClientRect();
       const pad = 6;
       return { key: b.dataset.instrument as InstrumentId, x0: (r.left - c.left - pad) * dpr, y0: (r.top - c.top - pad) * dpr, x1: (r.right - c.left + pad) * dpr, y1: (r.bottom - c.top + pad) * dpr };
     });
     const st = paletteDwell.update(now, tip, targets);
-    for (const b of paletteChips) b.style.setProperty('--dwell', b.dataset.instrument === st.hover ? st.progress.toFixed(2) : '0');
+    for (const b of paletteChips) {
+      const v = b.dataset.instrument === st.hover ? st.progress.toFixed(2) : '0';
+      if (b.style.getPropertyValue('--dwell') !== v) b.style.setProperty('--dwell', v);
+    }
     if (st.selected) choosePicked(st.selected, now);
   }
   const pad = 10 * dpr;
@@ -1373,8 +1378,9 @@ function updateDebug(now: number): void {
 // ---------- HUD: string count, Clear all, Switch player; toast; confirm ----------
 
 function updateHud(): void {
-  const n = engine.board.pinnedCount;
-  stringCount.value = `${n}/6`;
+  // (Called on every detection: the text is only written when it changes, or the browser lays the page out each time.)
+  const count = `${engine.board.pinnedCount}/6`;
+  if (stringCount.value !== count) stringCount.value = count;
   clearButton.disabled = engine.board.strings.every((s) => s.state === 'removing');
   undoButton.disabled = !engine.board.canUndo;
   const people = engine.persons.filter((p) => p.handIds.length > 0);
@@ -1874,7 +1880,6 @@ function enterLive(): void {
     if (video.videoWidth > 0 && (video.videoWidth !== state.source?.width || video.videoHeight !== state.source.height)) syncSource();
     stats.addCameraFrame(now);
     cameraFpsHint.frame(now);
-    placeLookingBelowHints(now);
     videoLayer.markDirty();
     // Watching a video just recorded: play waits (no hands), so nothing is plucked or chosen behind the card.
     // The hands start afresh afterwards: a long look at a video must not count as the player leaving.
