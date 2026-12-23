@@ -1,6 +1,5 @@
 /**
- * Taut, Phase 1: make, pin and pluck strings with sound (Simple mode:
- * single-finger pinches), the hand skeleton coloured by instrument, phone
+ * Taut: make, pin and pluck strings with sound (single-finger pinches), the hand skeleton coloured by instrument, phone
  * portrait and landscape, and the main player when several people are on
  * camera. Plus the dev tools (landmark recorder and replayer, debug readout).
  *
@@ -1211,6 +1210,8 @@ const stylePicker = new StylePicker($('style-picker'), (style, now) => {
 
 /** Shows the palette and its chosen chip as the board has them (also after a replayed picker action). */
 function syncPickerUi(): void {
+  // The controls come or go: messages find their place among them at once.
+  lastSidesPlaced = -Infinity;
   const picked = engine.board.picker;
   paletteEl.hidden = picked === null || hud.hidden;
   settings.show({ handLines: choice.handLines, handTools: engine.tools.enabled, fingerMode: picked === null, calibrated: loadCalibration() !== null, live: state.mode === 'live', touch: state.mode === 'touch' });

@@ -130,8 +130,8 @@ body {
 }
 
 .confetti .c8 {
-  right: 3%;
-  top: 52%;
+  left: 3%;
+  top: 62%;
 }
 
 /* ---------- Buttons ---------- */
@@ -774,7 +774,7 @@ button[aria-pressed='true'] {
   background: var(--chip);
   color: var(--memphis-ink);
   border-color: var(--memphis-ink);
-  --shadow: var(--memphis-ink);
+  --shadow: var(--ui-outline);
 }
 
 .palette [data-instrument='guitar'] { --chip: #FFC24B; }
@@ -901,7 +901,7 @@ button[aria-pressed='true'] {
 }
 
 .style-list button[aria-pressed='true'] {
-  --shadow: var(--memphis-ink);
+  --shadow: var(--ui-outline);
   background: var(--memphis-pink);
 }
 

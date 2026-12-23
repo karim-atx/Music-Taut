@@ -322,6 +322,7 @@
     bottom: calc(var(--below) - 20px);
     translate: 50% 0;
     width: calc(100vw - 24px);
+    max-height: calc(100dvh - var(--below) - 8px);
   }
   /* The controls start at the left there (record.css), not in the middle. */
   .short-band .settings {
@@ -335,9 +336,12 @@
   .settings {
     right: calc(100% + 14px);
     /* Under the strip where messages show. */
-    top: 52px;
+    top: 56px;
     bottom: auto;
-    max-height: calc(100dvh - 78px);
+    max-height: calc(100dvh - 82px);
+  }
+  .settings-head {
+    padding-block: 0;
   }
 }
 
