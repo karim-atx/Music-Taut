@@ -33,6 +33,10 @@ export interface CameraSession {
    * update when the camera has switched.
    */
   setOrientation(portrait: boolean): Promise<void>;
+  /** Which camera this is, as the browser names it (remembered for next time), or null if it doesn't say. */
+  deviceId: string | null;
+  /** Shown like a mirror: every camera but one on the back of a phone or tablet. */
+  mirrored: boolean;
   /** True if the image is taller than wide. */
   readonly portrait: boolean;
   stop(): void;
@@ -48,14 +52,14 @@ export function prefersLowFrameRate(): boolean {
  * Phones and tablets ask for 30 fps (PLAN.md: phones stay at 30 to save power and heat).
  * Upright (portrait) asks for 3:4, e.g. 960×1280: front cameras are 4:3, so a 9:16 picture would cut a quarter of
  * the sensor's width, and upright that width is what both hands need. Sideways stays 16:9.
- * `strict: false` drops the 30 fps minimum, for cameras that cannot reach it.
+ * `strict: false` drops the 30 fps minimum, for cameras that cannot reach it. `deviceId`: that camera and no other.
  */
-export function videoConstraints(lowFrameRate: boolean, strict = true, portrait = false, size: { width: number; height: number } = { width: 1280, height: 720 }): MediaTrackConstraints {
+export function videoConstraints(lowFrameRate: boolean, strict = true, portrait = false, size: { width: number; height: number } = { width: 1280, height: 720 }, deviceId: string | null = null): MediaTrackConstraints {
   const long = Math.max(size.width, size.height);
   const short = Math.min(size.width, size.height);
   const portraitWidth = Math.round((long * 3) / 4);
   return {
-    facingMode: 'user',
+    ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: 'user' }),
     width: { ideal: portrait ? portraitWidth : long },
     height: { ideal: portrait ? long : short },
     aspectRatio: { ideal: portrait ? 3 / 4 : long / short },
@@ -105,7 +109,46 @@ export function startSize(search = typeof location === 'undefined' ? '' : locati
   return { width: 1280, height: 720 };
 }
 
-export async function startCamera(video: HTMLVideoElement): Promise<CameraSession> {
+/**
+ * Is it a camera on the back of a phone or tablet? Its picture is shown as it is; a mirrored view of what is behind the
+ * phone would be confusing. The browser usually says (facingMode); if not, the camera's name does. Webcams are mirrored.
+ */
+export function isBackCamera(facingMode: string | undefined, label: string): boolean {
+  if (facingMode) return facingMode === 'environment';
+  return /\b(back|rear|environment)\b/i.test(label);
+}
+
+export interface CameraChoice {
+  id: string;
+  name: string;
+}
+
+/** The cameras to choose from. Browsers give their names only once the camera has been allowed. */
+export async function listCameras(): Promise<CameraChoice[]> {
+  try {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    return all.filter((d) => d.kind === 'videoinput' && d.deviceId).map((d, i) => ({ id: d.deviceId, name: d.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '') || `Camera ${i + 1}` }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Starts the camera. `deviceId`: this one; if it is gone, the usual front camera instead, unless `only` (switching
+ * cameras: then the caller goes back to the one before).
+ */
+export async function startCamera(video: HTMLVideoElement, choice: { deviceId?: string | null; only?: boolean } = {}): Promise<CameraSession> {
+  const { deviceId = null, only = false } = choice;
+  if (!deviceId || only) return openCamera(video, deviceId);
+  try {
+    return await openCamera(video, deviceId);
+  } catch (err) {
+    if (!(err instanceof CameraError && err.kind === 'not-found')) throw err;
+    return openCamera(video, null);
+  }
+}
+
+async function openCamera(video: HTMLVideoElement, deviceId: string | null): Promise<CameraSession> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new CameraError('unsupported', 'This browser cannot use the camera here. Use an up-to-date browser over https.');
   }
@@ -114,12 +157,12 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
   let portrait = screenIsPortrait();
   let size: { width: number; height: number } = startSize();
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, true, portrait, size), audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, true, portrait, size, deviceId), audio: false });
   } catch (err) {
     // A camera that cannot do 30 fps rejects the minimum: try again without it.
     if (!(err instanceof DOMException && err.name === 'OverconstrainedError')) throw toCameraError(err);
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, false, portrait, size), audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, false, portrait, size, deviceId), audio: false });
     } catch (err2) {
       throw toCameraError(err2);
     }
@@ -127,7 +170,13 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
   video.srcObject = stream;
   video.muted = true;
   video.playsInline = true;
-  await video.play();
+  try {
+    await video.play();
+  } catch (err) {
+    // Never leave a camera on that nobody can see.
+    for (const track of stream.getTracks()) track.stop();
+    throw toCameraError(err);
+  }
   if (video.videoWidth === 0) {
     await new Promise<void>((resolve) => video.addEventListener('loadedmetadata', () => resolve(), { once: true }));
   }
@@ -143,6 +192,8 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
     stream,
     width: video.videoWidth,
     height: video.videoHeight,
+    deviceId: settings.deviceId ?? deviceId,
+    mirrored: !isBackCamera(settings.facingMode, stream.getVideoTracks()[0]?.label ?? ''),
     settings() {
       const s = stream.getVideoTracks()[0]?.getSettings() ?? {};
       const out: { width?: number; height?: number; frameRate?: number } = {};
@@ -158,7 +209,7 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
       const track = stream.getVideoTracks()[0];
       if (!track || wantPortrait === portrait) return;
       portrait = wantPortrait;
-      await track.applyConstraints(videoConstraints(low, false, portrait, size));
+      await track.applyConstraints(videoConstraints(low, false, portrait, size, deviceId));
       await waitForResize();
       session.width = video.videoWidth;
       session.height = video.videoHeight;
@@ -167,7 +218,7 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
       const track = stream.getVideoTracks()[0];
       if (!track) return;
       size = { ...LOW_RESOLUTION };
-      await track.applyConstraints(videoConstraints(low, false, portrait, size));
+      await track.applyConstraints(videoConstraints(low, false, portrait, size, deviceId));
       // The video element reports the new size once the next frame arrives.
       await waitForResize();
       session.width = video.videoWidth;

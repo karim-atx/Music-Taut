@@ -78,3 +78,22 @@ export function saveHandTools(on: boolean): void {
     // Not stored: it still applies until the page is closed.
   }
 }
+
+export const CAMERA_KEY = 'taut.camera';
+
+/** The camera the player chose (the browser's own id for it), or null for the front camera. */
+export function loadCamera(): string | null {
+  try {
+    return storage()?.getItem(CAMERA_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCamera(deviceId: string): void {
+  try {
+    storage()?.setItem(CAMERA_KEY, deviceId);
+  } catch {
+    // Not stored: it still applies until the page is closed.
+  }
+}

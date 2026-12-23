@@ -624,9 +624,15 @@ button[aria-pressed='true'] {
 }
 
 /* Rarely needed controls: above the row on laptops and upright phones, beside the column on phones sideways. */
+/* Open, the panel is in front of the palette and the style button it may reach on a small screen. */
+.hud:has(.more-panel:not([hidden])) {
+  z-index: 4;
+}
+
 .more-panel {
   position: absolute;
-  right: 0;
+  /* Left of the palette and the style button. */
+  right: 128px;
   bottom: calc(100% + 14px);
   display: flex;
   flex-direction: column;
@@ -640,7 +646,7 @@ button[aria-pressed='true'] {
   z-index: 4;
 }
 
-.more-panel button {
+.hud .more-panel button {
   width: 100%;
   min-height: 48px;
   padding: 6px 14px;
@@ -652,6 +658,26 @@ button[aria-pressed='true'] {
 
 #finger-mode-button {
   --shadow: var(--memphis-lilac);
+}
+
+.camera-row {
+  display: grid;
+  gap: 6px;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.camera-row select {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 10px;
+  /* 16px: Safari zooms the page into smaller fields. */
+  font: 400 16px var(--font-ui);
+  border-radius: 14px;
+  border: var(--ui-outline-width) solid var(--ui-outline);
+  background: var(--ui-button);
+  color: var(--ui-text);
 }
 
 .more-panel small {
@@ -689,6 +715,7 @@ button[aria-pressed='true'] {
   .more-panel {
     right: 50%;
     transform: translateX(50%);
+    width: calc(100vw - 24px);
   }
   .dev-panel {
     left: auto;

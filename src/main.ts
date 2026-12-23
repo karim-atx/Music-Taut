@@ -43,9 +43,10 @@ import { decisionOf } from './dev/decisionLog';
 import { LoopStats, formatLoop, type FrameLoop } from './dev/loopStats';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
-import { loadFingerMode, loadHandTools, loadStyle, saveFingerMode, saveHandTools, saveStyle } from './ui/choiceStore';
+import { loadCamera, loadFingerMode, loadHandTools, loadStyle, saveCamera, saveFingerMode, saveHandTools, saveStyle } from './ui/choiceStore';
 import { StylePicker } from './ui/stylePicker';
 import { MorePanel } from './ui/morePanel';
+import { CameraPicker } from './ui/cameraPicker';
 import { StringMenu } from './ui/stringMenu';
 import { listenToStage } from './ui/stageInput';
 import { TOUCH_PLAY, TouchPlay } from './gestures/touchPlay';
@@ -721,6 +722,7 @@ function draw(now: number): void {
     cameraFpsHintEl.hidden = !cameraFpsHint.update(now);
     slowHintEl.hidden = !slowHint.update(stats.fps, state.hands.length, now) || !cameraFpsHintEl.hidden;
   }
+  if (state.mode === 'live' && state.camera) cameraPicker.setBusy(recorder.isRecording);
   updateDebug(now);
   requestAnimationFrame(draw);
 }
@@ -1201,7 +1203,7 @@ function updateDebug(now: number): void {
   if (state.mode === 'live' && state.camera) {
     // What the camera says it is doing right now (track.getSettings()).
     const cs = state.camera.settings();
-    info.source = `${cs.width ?? '?'}×${cs.height ?? '?'}${cs.frameRate ? ` @${Math.round(cs.frameRate)}` : ''} mirrored`;
+    info.source = `${cs.width ?? '?'}×${cs.height ?? '?'}${cs.frameRate ? ` @${Math.round(cs.frameRate)}` : ''}${state.camera.mirrored ? ' mirrored' : ''}`;
   }
   // How much of the camera image is on screen (upright phones: all of it; cover crops the rest).
   if (info.source) info.source += ` · ${Math.round(visibleShare(currentView(), canvas.width, canvas.height) * 100)}% shown`;
@@ -1431,6 +1433,7 @@ function enterTouch(): void {
   state.mode = 'touch';
   state.source = touchSource();
   resetHands(true);
+  placeStringsFor(true);
   void wakeLock.request();
   startCard.hidden = true;
   lookingEl.hidden = true;
@@ -1480,7 +1483,7 @@ function updateStringMenu(view: ViewTransform, dpr: number): void {
 let cameraInfo: string | null = null;
 
 function cameraSource(cam: CameraSession, tracker: Tracker): SourceInfo {
-  const s: SourceInfo = { width: cam.width, height: cam.height, mirrored: true };
+  const s: SourceInfo = { width: cam.width, height: cam.height, mirrored: cam.mirrored };
   if (cameraInfo) s.camera = cameraInfo;
   if (cam.frameRate !== undefined) s.frameRate = cam.frameRate;
   s.delegate = tracker.delegate;
@@ -1513,7 +1516,7 @@ async function startLive(): Promise<void> {
     state.trackerError = null;
     trackerReady = loadTracker();
   }
-  const [camResult, trackerResult] = await Promise.allSettled([state.camera ? Promise.resolve(state.camera) : startCamera(video), trackerReady]);
+  const [camResult, trackerResult] = await Promise.allSettled([state.camera ? Promise.resolve(state.camera) : startCamera(video, { deviceId: loadCamera() }), trackerReady]);
   if (camResult.status === 'fulfilled' && trackerResult.status === 'fulfilled') {
     state.camera = camResult.value;
     state.tracker = trackerResult.value;
@@ -1534,18 +1537,81 @@ async function startLive(): Promise<void> {
   watchCameraEnd(state.camera);
   enterLive();
   state.timing.startToLive = performance.now() - state.startedAt;
-  // In the background: drop to 640×480 if this camera is too slow at 1280×720,
-  // then (phones) camera settings against motion blur (camera/blur.ts).
-  const cam = state.camera;
+  tuneCamera(state.camera);
+}
+
+/**
+ * In the background: drop to 640×480 if this camera is too slow at 1280×720, then (phones) camera settings against
+ * motion blur (camera/blur.ts).
+ */
+function tuneCamera(cam: CameraSession): void {
   void checkFrameRate(cam)
     .then(async (switched) => {
-      if (switched && state.camera && state.tracker && state.mode === 'live') state.source = cameraSource(state.camera, state.tracker);
+      // Another camera by now: this one is off.
+      if (state.camera !== cam) return;
+      if (switched && state.tracker && state.mode === 'live') state.source = cameraSource(cam, state.tracker);
       const track = cam.stream.getVideoTracks()[0];
       if (!track) return;
-      cameraInfo = await applyBlurSettings(track, video, { mobile: prefersLowFrameRate(), shortExposure: new URLSearchParams(location.search).get('exposure') === 'short' });
-      if (state.camera === cam && state.tracker && state.mode === 'live') state.source = cameraSource(cam, state.tracker);
+      const info = await applyBlurSettings(track, video, { mobile: prefersLowFrameRate(), shortExposure: new URLSearchParams(location.search).get('exposure') === 'short' });
+      if (state.camera !== cam) return;
+      cameraInfo = info;
+      if (state.tracker && state.mode === 'live') state.source = cameraSource(cam, state.tracker);
     })
     .catch((err: unknown) => console.warn('Could not read or set the camera settings.', err));
+}
+
+const cameraPicker = new CameraPicker($('camera-row'), $<HTMLSelectElement>('camera-select'), (id) => void switchCamera(id));
+
+/**
+ * Another camera while playing: the old one is turned off first (phones can't run two), strings and undo stay. If the
+ * new one can't start, the one before comes back, with a message.
+ */
+async function switchCamera(deviceId: string): Promise<void> {
+  const before = state.camera;
+  const tracker = state.tracker;
+  if (state.mode !== 'live' || !before || !tracker || before.deviceId === deviceId || recorder.isRecording) return;
+  cameraPicker.setBusy(true);
+  before.stop();
+  // Until the next one runs there is no camera: results still on their way from the old one are dropped.
+  state.camera = null;
+  let cam: CameraSession;
+  try {
+    cam = await startCamera(video, { deviceId, only: true });
+    saveCamera(deviceId);
+  } catch (err) {
+    console.warn('Could not switch cameras.', err);
+    try {
+      cam = await startCamera(video, { deviceId: before.deviceId });
+      showToast('That camera could not start, so the one before is back');
+    } catch (err2) {
+      cameraPicker.setBusy(false);
+      if (state.mode === 'live') {
+        leaveLive(err2 instanceof CameraError ? err2.message : 'The camera could not start again. Press Start camera to try once more.');
+        offerTouch(true);
+      }
+      return;
+    }
+  }
+  cameraPicker.setBusy(false);
+  // Something else took over meanwhile (a replay, for example).
+  if (state.mode !== 'live') return cam.stop();
+  state.camera = cam;
+  cameraInfo = null;
+  state.source = { ...cameraSource(cam, tracker), tier: tiers.tier, ...(device ? { device: describeDevice(device) } : {}) };
+  resetHands(true);
+  placeStringsFor(cam.mirrored);
+  stats.reset();
+  watchCameraEnd(cam);
+  tuneCamera(cam);
+  void cameraPicker.show(cam.deviceId, true);
+}
+
+/** Whether the picture was a mirror image when the strings on screen were placed. */
+let stringsMirrored = true;
+/** Strings stay where they are on screen when a mirrored picture gives way to one that is not, or back. */
+function placeStringsFor(mirrored: boolean): void {
+  if (mirrored !== stringsMirrored) engine.board.flip();
+  stringsMirrored = mirrored;
 }
 
 /**
@@ -1569,6 +1635,7 @@ function toStartCard(): void {
   startCard.hidden = false;
   hud.hidden = true;
   lookingEl.hidden = true;
+  void cameraPicker.show(null, false);
   syncPickerUi();
 }
 
@@ -1596,6 +1663,8 @@ function enterLive(): void {
   state.source = cameraSource(cam, tracker);
   offerTouch(false);
   resetHands(keep);
+  placeStringsFor(cam.mirrored);
+  void cameraPicker.show(cam.deviceId, true);
   void wakeLock.request();
   stats.reset();
   loopStats.reset();
@@ -1624,7 +1693,8 @@ function enterLive(): void {
   calibrateButton.disabled = false;
   state.stopFrameLoop?.();
   state.stopFrameLoop = onEachVideoFrame(video, (now, captured) => {
-    if (state.mode !== 'live') return;
+    const from = state.camera;
+    if (state.mode !== 'live' || !from) return;
     stats.addCameraFrame(now);
     cameraFpsHint.frame(now);
     placeLookingBelowHints(now);
@@ -1641,7 +1711,7 @@ function enterLive(): void {
       tracker.canPose && engine.wantsPose(pt(now), state.hands.length, { fps: TRACKING.poseFps, searchMs: TRACKING.poseSearchMs, censusMs: TRACKING.poseCensusMs });
     tracker.detect(video, now, { pose }).then(
       ({ hands, detectionMs, poses, poseMs, zoom, refind, workerMs }) => {
-        if (state.mode !== 'live' || state.tracker !== tracker) return;
+        if (state.mode !== 'live' || state.tracker !== tracker || state.camera !== from) return;
         const done = performance.now();
         if (state.timing.startToFirstResult === null) state.timing.startToFirstResult = done - state.startedAt;
         if (poseMs !== undefined) state.poseMs = poseMs;
@@ -1871,6 +1941,8 @@ loadInput.addEventListener('change', async () => {
     state.replayer.start(performance.now());
     state.replayFrameIndex = -1;
     state.source = recording.source;
+    stringsMirrored = recording.source.mirrored;
+    void cameraPicker.show(null, false);
     state.mode = 'replay';
     resetHands();
     stats.reset();

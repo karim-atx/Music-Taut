@@ -670,6 +670,15 @@ export class StringBoard {
     this.resetHands();
   }
 
+  /** Swaps left and right: a mirrored camera gave way to one that is not (or back), and strings stay where they are on screen. */
+  flip(): void {
+    const all = [...this.list, ...this.history.flatMap((h) => h.before)];
+    for (const s of all) {
+      s.a = { x: -s.a.x, y: s.a.y };
+      s.b = { x: -s.b.x, y: s.b.y };
+    }
+  }
+
   /** The hands are gone for good (the camera stopped or changed): a string being stretched fades, the others stay. */
   dropLive(t: number): void {
     const s = this.live;
