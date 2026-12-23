@@ -17,11 +17,7 @@
  *   leaving out the first and last `edgeMs` of the step;
  * - get-ready, intro and come-back steps: left out.
  */
-import { readFileSync } from 'node:fs';
 import type { LandmarkRecording } from '../../src/dev/recordingFormat';
-import { GESTURES } from '../../src/gestures/config';
-import { checkModel, type PinchModel } from '../../src/gestures/pinchModel';
-import type { PinchOptions } from '../../src/gestures/pinch';
 import { HandPoseTracker } from '../../src/gestures/handPose';
 import { PinchFeatureTracker } from '../../src/gestures/pinchFeatures';
 import { pinchInputHand } from '../../src/gestures/pinch';
@@ -109,19 +105,4 @@ export function samples(rec: LandmarkRecording): Sample[] {
     if (y !== null) out.push({ x: r.x, y: CLASSES.indexOf(y), t: r.t, step: r.step, where: r.where });
   }
   return out;
-}
-
-/**
- * Pinch options with a model from a JSON file (for example
- * scripts/pinchModel.pr7.json, the PR #7 model, trained on the 'display'
- * landmarks). `input` picks the landmarks the detector reads; the levels
- * are the current GESTURES.pinch ones unless `levels` is given.
- */
-export function loadModelFor(
-  path: string,
-  input: 'contact' | 'display' = GESTURES.pinch.input,
-  levels?: Partial<typeof GESTURES.pinch.model>,
-): PinchOptions {
-  const model = checkModel(JSON.parse(readFileSync(path, 'utf8')) as PinchModel);
-  return { model, cfg: { ...GESTURES.pinch, input, model: { ...GESTURES.pinch.model, ...levels } } };
 }

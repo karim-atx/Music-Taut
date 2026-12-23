@@ -6,7 +6,6 @@
  *   npm run angles            (tests/fixtures/angles/*.json)
  *   ANGLES_FILES=a.json npm run angles
  */
-import { writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { it } from 'vitest';
 import { anglesReport, evaluateAngles } from '../tests/helpers/anglesEval';
@@ -23,6 +22,5 @@ it('angles report', () => {
     out.push(anglesReport(`${name} · hand tracker alone (crop-found hands removed)`, evaluateAngles(rec, { withoutCrops: true })));
   }
   const text = out.length ? out.join('\n') : 'No Angles test recordings yet (tests/fixtures/angles/ is empty).';
-  writeFileSync(new URL('./angles.last.txt', import.meta.url), text + '\n');
   console.log(text);
 });
