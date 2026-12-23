@@ -6,7 +6,7 @@
 import { LOOP } from '../audio/looper';
 import type { LoopInfo } from '../audio/protocol';
 import { DWELL, DwellSelector, type DwellTarget } from '../gestures/dwell';
-import { SONGS, type Song } from '../model/songs';
+import { SONGS, SONG_GROUPS, type Song, type SongGroup } from '../model/songs';
 
 export interface ExtrasHost {
   song(song: Song, now: number): void;
@@ -62,6 +62,8 @@ const el = (id: string) => document.getElementById(id)!;
 
 export class Extras {
   private readonly list = document.createElement('div');
+  private readonly rows = document.createElement('div');
+  private group: SongGroup = 'english';
   private readonly songs = button('songs-button', () => this.setOpen(!!this.list.hidden));
   private readonly loop = button('loop-button', () => this.host.loop('press', performance.now()));
   private readonly loopUndo = button('loop-undo', () => this.host.loop('undo', performance.now()));
@@ -81,10 +83,21 @@ export class Extras {
     this.list.className = 'song-list';
     this.list.setAttribute('role', 'group');
     this.list.setAttribute('aria-label', 'Songs');
+    const tabs = document.createElement('div');
+    tabs.className = 'song-tabs';
+    for (const g of SONG_GROUPS) {
+      const b = button(`songs-${g.id}`, () => this.showGroup(g.id));
+      b.textContent = g.name;
+      b.dataset.group = g.id;
+      tabs.append(b);
+    }
+    this.rows.className = 'song-rows';
+    this.list.append(tabs, this.rows);
     for (const s of SONGS) {
       const b = button(`song-${s.id}`, () => this.choose(s));
-      b.innerHTML = `${ICON.song}<span class="style-text"><span class="style-name">${s.name}</span><span class="style-hint">${s.hint}</span></span>`;
-      this.list.append(b);
+      b.innerHTML = `${ICON.song}<span class="style-text"><span class="style-name">${s.name}</span>${s.arabic ? `<span class="style-hint" lang="ar" dir="rtl">${s.arabic}</span>` : `<span class="style-hint">${s.hint}</span>`}</span>`;
+      b.dataset.song = s.group;
+      this.rows.append(b);
     }
     this.songs.innerHTML = `${ICON.song}<span>Songs</span>`;
     this.songs.setAttribute('aria-controls', 'song-list');
@@ -96,6 +109,7 @@ export class Extras {
     row.className = 'loop-row';
     row.append(this.loopUndo, this.loopStop, this.loop);
     root.append(this.list, this.songs, row);
+    this.showGroup(this.group);
     this.setOpen(false);
     this.showLoop({ state: 'off', layers: 0 });
     el('song-again').addEventListener('click', () => this.current && this.choose(this.current));
@@ -130,6 +144,13 @@ export class Extras {
     this.list.hidden = !open;
     this.root.classList.toggle('open', open);
     this.songs.setAttribute('aria-expanded', String(open));
+  }
+
+  private showGroup(group: SongGroup): void {
+    this.group = group;
+    this.lastUse = performance.now();
+    for (const b of this.list.querySelectorAll<HTMLButtonElement>('[data-group]')) b.setAttribute('aria-pressed', String(b.dataset.group === group));
+    for (const b of this.rows.querySelectorAll<HTMLButtonElement>('[data-song]')) b.hidden = b.dataset.song !== group;
   }
 
   setHidden(hidden: boolean): void {

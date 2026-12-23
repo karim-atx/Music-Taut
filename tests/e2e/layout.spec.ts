@@ -77,6 +77,22 @@ for (const [w, h] of [[390, 844], [390, 664], [375, 667], [360, 640], [844, 390]
       expect(b.y).toBeGreaterThanOrEqual(0);
       expect(b.y + b.height).toBeLessThanOrEqual(h);
     }
+    // The song list, longest first: inside the screen, 44 px, off the buttons that open it.
+    await page.keyboard.press('Escape');
+    await page.locator('#songs-button').click();
+    for (const tab of ['English', 'Arabic', 'Lebanese']) {
+      await page.locator('#song-list').getByRole('button', { name: tab, exact: true }).click();
+      const songs = await boxes(page, '#song-list button');
+      expect(songs.length).toBeGreaterThanOrEqual(6);
+      clear([...songs, ...(await boxes(page, '#songs-button, #loop-button'))]);
+      for (const b of songs) {
+        expect(b.height, b.name).toBeGreaterThanOrEqual(43.5);
+        expect(b.x, b.name).toBeGreaterThanOrEqual(0);
+        expect(b.y, b.name).toBeGreaterThanOrEqual(0);
+        expect(b.x + b.width, b.name).toBeLessThanOrEqual(w);
+        expect(b.y + b.height, b.name).toBeLessThanOrEqual(h);
+      }
+    }
     // Recording started from the keyboard, with Settings open: it closes; opened again it leaves Stop free.
     await page.locator('#settings-button').click();
     await expect(page.locator('#style-list')).toBeHidden();
@@ -206,7 +222,10 @@ if (shots)
         await page.locator('#songs-button').click();
         await page.waitForTimeout(200);
         await page.screenshot({ path: `${shots}/${w}x${h}-${scheme}-4songs.png` });
-        await page.locator('#song-twinkle').click();
+        await page.locator('#songs-lebanese').click();
+        await page.waitForTimeout(200);
+        await page.screenshot({ path: `${shots}/${w}x${h}-${scheme}-6lebanese.png` });
+        await page.locator('#song-shalabiya').click();
         await page.waitForTimeout(900);
         await page.screenshot({ path: `${shots}/${w}x${h}-${scheme}-5song.png` });
         await page.context().close();

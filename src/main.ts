@@ -1286,7 +1286,7 @@ function startSong(s: Song, now: number): void {
   });
   audio?.stopStrings();
   arranging = true;
-  doAction({ type: 'arrange', strings, palm: TOUCH_PLAY.palm, instrument: id }, now);
+  doAction({ type: 'arrange', strings, palm: TOUCH_PLAY.palm, instrument: id, scale: s.scale }, now);
   arranging = false;
   const made = engine.board.strings.filter((x) => x.state === 'pinned');
   song = { play: new SongPlay(s, new Map(made.map((x) => [x.note - up, x.id]))), doneAt: null };
@@ -1299,9 +1299,9 @@ function songDone(): void {
   const mine = song!;
   mine.doneAt = performance.now();
   const last = engine.board.strings.filter((s) => mine.play.owns(s.id) && s.state === 'pinned');
-  const root = last[0]?.note ?? 0;
+  const home = mine.play.home;
   last
-    .filter((s) => [0, 4, 7].includes((s.note - root) % 12))
+    .filter((s) => [0, 3, 3.5, 4, 7].includes((((s.note - home) % 12) + 12) % 12))
     .forEach((s, i) =>
       window.setTimeout(() => {
         if (song === mine && engine.board.strings.includes(s) && s.state === 'pinned') sound(s, { strength: 0.6, position: 0.4, direction: 1 });
@@ -1566,7 +1566,8 @@ function updateDebug(now: number): void {
 
 function updateHud(): void {
   // (Called on every detection: the text is only written when it changes, or the browser lays the page out each time.)
-  const count = `${engine.board.pinnedCount}/6`;
+  // (A song may have more strings than a player can make.)
+  const count = `${engine.board.pinnedCount}/${Math.max(GESTURES.string.maxStrings, engine.board.pinnedCount)}`;
   if (stringCount.value !== count) stringCount.value = count;
   clearButton.disabled = engine.board.strings.every((s) => s.state === 'removing');
   undoButton.disabled = !engine.board.canUndo;
