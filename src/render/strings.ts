@@ -53,6 +53,8 @@ export function drawStrings(
   reducedMotion: boolean,
   /** Bloom and glow layers (off on the low capability tier: shadow blur is costly on phones). */
   glow = true,
+  /** A dark edge under the strings and note names, in this colour (saved videos: the picture is not darkened there). */
+  edge: string | null = null,
 ): void {
   const dark = theme.mode === 'dark';
   ctx.save();
@@ -75,6 +77,13 @@ export function drawStrings(
     const amp = s.vibration && !s.live ? s.vibration.amplitude(now) : 0;
     const base = s.alpha * (s.live ? 0.8 : 1);
 
+    if (edge) {
+      ctx.strokeStyle = edge;
+      ctx.globalAlpha = base * 0.75;
+      ctx.lineWidth = 6.5 * dpr;
+      path(ctx, pts);
+      ctx.stroke();
+    }
     ctx.strokeStyle = s.colour;
     if (glow) {
       // Bloom: wide haze; brighter while the string swings.
@@ -145,6 +154,11 @@ export function drawStrings(
     ctx.font = `500 ${11 * dpr}px "JetBrains Mono", ui-monospace, monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    if (edge) {
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 4 * dpr;
+      ctx.strokeText(s.label, mid.x + nx * side * 16 * dpr, mid.y + ny * side * 16 * dpr);
+    }
     ctx.fillStyle = dark ? theme.ink : theme.memphisInk;
     ctx.fillText(s.label, mid.x + nx * side * 16 * dpr, mid.y + ny * side * 16 * dpr);
   }
