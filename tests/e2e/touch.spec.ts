@@ -62,7 +62,10 @@ test('phone: two fingers draw a string, one finger swipes it; the page does not 
   expect(Math.max(...s!.screen.map((p) => p.x))).toBeCloseTo(310, 0);
   await page.waitForTimeout(400);
   await touch(cdp, 'touchStart', [{ x: 200, y: 260, id: 1 }]);
-  for (let i = 1; i <= 6; i++) await touch(cdp, 'touchMove', [{ x: 200, y: 260 + i * 25, id: 1 }]);
+  for (let i = 1; i <= 6; i++) {
+    await touch(cdp, 'touchMove', [{ x: 200, y: 260 + i * 25, id: 1 }]);
+    await page.waitForTimeout(16);
+  }
   await touch(cdp, 'touchEnd', []);
   await expect.poll(async () => (await state(page)).touchPlucks).toBeGreaterThan(0);
   expect(await pinned(page)).toHaveLength(1);

@@ -238,8 +238,8 @@ async function openCamera(video: HTMLVideoElement, deviceId: string | null): Pro
     await track.applyConstraints(turned);
     if (advanced?.length) await track.applyConstraints({ ...turned, advanced }).catch(() => {});
   };
-  const waitForMatch = async (p: boolean) => {
-    for (let i = 0; i < 20 && !matches(p); i++) await new Promise((r) => setTimeout(r, 50));
+  const waitForMatch = async (p: boolean, ms = 1000) => {
+    for (let i = 0; i < ms / 50 && !matches(p); i++) await new Promise((r) => setTimeout(r, 50));
     return matches(p);
   };
   const turn = async (p: boolean) => {
@@ -247,11 +247,14 @@ async function openCamera(video: HTMLVideoElement, deviceId: string | null): Pro
     const key = keyOf(p);
     if (!track || (asked === p && (matches(p) || hopeless[key]))) return;
     try {
+      // A camera that is turning can take a while; swapping the sides too early would turn it back for a moment.
+      let patience = 1000;
       if (asked !== p) {
         asked = p;
+        patience = 2500;
         await ask(track, p);
       }
-      if (!(await waitForMatch(p)) && !hopeless[key] && low && wanted === p) {
+      if (!(await waitForMatch(p, patience)) && !hopeless[key] && low && wanted === p) {
         swapped[key] = !swapped[key];
         await ask(track, p);
         if (!(await waitForMatch(p)) && wanted === p) {
