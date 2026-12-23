@@ -8,6 +8,7 @@
  */
 import workletUrl from './string.worklet.ts?worker&url';
 import type { BowMessage, FromWorklet, NoteMessage, ToWorklet, WorkletOptions } from './protocol';
+import { MASTER } from './voicing';
 
 export { workletUrl };
 
@@ -21,6 +22,14 @@ export function setPlaybackAudioSession(): boolean {
   } catch {
     return false;
   }
+}
+
+/** The volume setting: 0 (silent) to 1, and where it starts. */
+export const DEFAULT_VOLUME = 0.7;
+
+/** Volume to gain: squared, so equal steps of the slider sound about equal. The default volume is the gain the voices are matched at. */
+export function volumeGain(volume: number): number {
+  return MASTER * (Math.max(0, Math.min(1, volume)) / DEFAULT_VOLUME) ** 2;
 }
 
 export async function createStringNode(ctx: BaseAudioContext, options: WorkletOptions = {}): Promise<AudioWorkletNode> {
@@ -51,6 +60,7 @@ export class AudioEngine {
       };
       this.node = node;
       if (this.light) this.setLight(true);
+      if (this.volume !== DEFAULT_VOLUME) this.setVolume(this.volume);
     });
     // Nobody is playing a hidden page: nothing may go on sounding there, least of all a drone.
     document.addEventListener('visibilitychange', () => {
@@ -114,6 +124,14 @@ export class AudioEngine {
   setLight(on: boolean): void {
     this.light = on;
     this.send({ type: 'light', on });
+  }
+
+  private volume = DEFAULT_VOLUME;
+
+  /** Volume of everything (recordings too), 0..1. */
+  setVolume(volume: number): void {
+    this.volume = volume;
+    this.send({ type: 'master', gain: volumeGain(volume) });
   }
 
   /** Fades every sound (or one string's) out over `fadeMs`, with its notes to come and its drone: no click. */

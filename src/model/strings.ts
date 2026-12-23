@@ -47,7 +47,8 @@
  */
 import { GESTURES } from '../gestures/config';
 import { instrumentForPair, type Finger, type InstrumentId } from './instruments';
-import { PitchTracker } from './pitch';
+import { PitchTracker, clampOctave } from './pitch';
+import { DEFAULT_SCALE, type ScaleId } from './scales';
 import { DEFAULT_STYLE, type StyleId } from './styles';
 import { dist, type Pt } from '../tracking/space';
 
@@ -99,8 +100,12 @@ export interface TautString {
   /** While slipping: when that end will pin unless it is re-grabbed (for the countdown ring). */
   aPinAt: number | null;
   bPinAt: number | null;
-  /** MIDI note. */
+  /** MIDI note; a half (63.5) is a quarter tone. */
   note: number;
+  /** The scale its note was chosen from (for its name and its chords). */
+  scale: ScaleId;
+  /** Octaves its instrument was moved by when it was made. */
+  octave: number;
   state: StringState;
   createdAt: number;
   pinnedAt: number | null;
@@ -150,6 +155,7 @@ interface Grab {
   a: Pt;
   b: Pt;
   note: number;
+  scale: ScaleId;
   lengthPalms: number;
   pitch: PitchTracker;
   moved: boolean;
@@ -194,6 +200,26 @@ export class StringBoard {
     return this.styleNow;
   }
 
+  /** The scale chosen in the settings: new strings take their notes from it, and so does a string that is re-tuned. */
+  scale: ScaleId = DEFAULT_SCALE;
+
+  /** Octave shifts chosen in the settings, for new strings. */
+  private shifts: Partial<Record<InstrumentId, number>> = {};
+
+  octave(id: InstrumentId): number {
+    return this.shifts[id] ?? 0;
+  }
+
+  /** Moves an instrument's 2 octaves up or down (kept within Instrument.octaves). */
+  setOctave(id: InstrumentId, octave: number): void {
+    this.shifts[id] = clampOctave(id, octave);
+  }
+
+  /** Length to note for a new string of this instrument. */
+  tracker(id: InstrumentId, octave = this.octave(id)): PitchTracker {
+    return new PitchTracker(id, this.scale, octave);
+  }
+
   /** Changes a string's style. Returns the event, or null if nothing changed. */
   setStringStyle(id: number, style: StyleId): StringEvent | null {
     const s = this.list.find((x) => x.id === id && x.state !== 'removing');
@@ -231,7 +257,7 @@ export class StringBoard {
       .filter((s) => s.state === 'pinned')
       .map((s) => {
         const g = held.get(s.id);
-        return structuredClone(g ? { ...s, a: g.a, b: g.b, note: g.note, lengthPalms: g.lengthPalms } : s);
+        return structuredClone(g ? { ...s, a: g.a, b: g.b, note: g.note, scale: g.scale, lengthPalms: g.lengthPalms } : s);
       });
   }
 
@@ -291,7 +317,7 @@ export class StringBoard {
   grab(holder: string, id: number, part: StringPart, at: Pt): boolean {
     const s = this.pinnedString(id);
     if (!s || this.held(id) || this.grabs.has(holder)) return false;
-    this.grabs.set(holder, { id, part, from: { ...at }, a: { ...s.a }, b: { ...s.b }, note: s.note, lengthPalms: s.lengthPalms, pitch: new PitchTracker(s.instrument).resume(s.note), moved: false, before: this.snapshot() });
+    this.grabs.set(holder, { id, part, from: { ...at }, a: { ...s.a }, b: { ...s.b }, note: s.note, scale: s.scale, lengthPalms: s.lengthPalms, pitch: this.tracker(s.instrument, s.octave).resume(s.note), moved: false, before: this.snapshot() });
     return true;
   }
 
@@ -325,6 +351,7 @@ export class StringBoard {
     const note = g.pitch.update(s.lengthPalms);
     if (note === s.note) return [];
     s.note = note;
+    s.scale = this.scale;
     return [{ type: 'note', string: s }];
   }
 
@@ -351,6 +378,7 @@ export class StringBoard {
     s.a = g.a;
     s.b = g.b;
     s.note = g.note;
+    s.scale = g.scale;
     s.lengthPalms = g.lengthPalms;
   }
 
@@ -425,7 +453,7 @@ export class StringBoard {
     }
     // Hand A is whichever is further left in camera space.
     const [ha, hb] = h1.point.x <= h2.point.x ? [h1, h2] : [h2, h1];
-    this.pitch = new PitchTracker(id);
+    this.pitch = this.tracker(id);
     this.palm = (ha.palm + hb.palm) / 2;
     const lengthPalms = dist(ha.point, hb.point) / this.palm;
     const s: TautString = {
@@ -443,6 +471,8 @@ export class StringBoard {
       aPinAt: null,
       bPinAt: null,
       note: this.pitch.update(lengthPalms),
+      scale: this.scale,
+      octave: this.octave(id),
       state: 'live',
       createdAt: t,
       pinnedAt: null,
@@ -607,7 +637,9 @@ export class StringBoard {
       bSlip: null,
       aPinAt: null,
       bPinAt: null,
-      note: new PitchTracker(instrument).update(lengthPalms),
+      note: this.tracker(instrument).update(lengthPalms),
+      scale: this.scale,
+      octave: this.octave(instrument),
       state: 'live',
       createdAt: t,
       pinnedAt: null,

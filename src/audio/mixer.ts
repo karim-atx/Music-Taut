@@ -5,7 +5,7 @@
  * offline renders and in Node tests.
  */
 import { KsVoice, SustainVoice, type PluckParams, type Voice } from './dsp';
-import type { Mode, Voicing } from './voicing';
+import { MASTER, type Mode, type Voicing } from './voicing';
 
 /** Samples worked on at a time. */
 const BLOCK = 128;
@@ -199,7 +199,9 @@ export class Mixer {
   private readonly wood = new Float32Array(BLOCK);
   private clock = 0;
   private serial = 0;
-  master = 0.5;
+  /** Volume of everything. A change while playing glides over ~10 ms, so moving the slider never clicks. */
+  master: number = MASTER;
+  private gain: number | null = null;
   /** Cheaper sound for slow devices. */
   light = false;
   /** The room can be left out (the landing page adds its own). */
@@ -316,10 +318,20 @@ export class Mixer {
       }
     }
     if (this.withRoom && !this.light) this.room.run(this.roomSend, left, right, n);
-    if (this.master !== 1) {
+    let g = (this.gain ??= this.master);
+    if (g !== this.master) {
+      const step = (Math.sign(this.master - g) * n) / (0.01 * this.sampleRate);
+      const to = Math.abs(step) >= Math.abs(this.master - g) ? this.master : g + step;
       for (let i = 0; i < n; i++) {
-        left[i]! *= this.master;
-        right[i]! *= this.master;
+        g += (to - this.gain) / n;
+        left[i]! *= g;
+        right[i]! *= g;
+      }
+      this.gain = to;
+    } else if (g !== 1) {
+      for (let i = 0; i < n; i++) {
+        left[i]! *= g;
+        right[i]! *= g;
       }
     }
     this.limiter.run(left, right, 0, n);

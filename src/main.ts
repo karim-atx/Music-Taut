@@ -23,6 +23,7 @@ import { FINGERS, INSTRUMENTS, instrument, instrumentForSingleFinger, type Finge
 import { personAt } from './model/players';
 import { midiToHz, noteName } from './model/pitch';
 import type { StringEvent, TautString } from './model/strings';
+import { DEFAULT_SCALE } from './model/scales';
 import { DEFAULT_STYLE, playingStyle, type StyleId } from './model/styles';
 import { DistanceHint } from './tracking/distanceHint';
 import { FAR_HINT, FarHint } from './tracking/farHint';
@@ -47,6 +48,7 @@ import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
 import { loadCamera, loadFingerMode, loadHandTools, loadStyle, saveCamera, saveFingerMode, saveHandTools, saveStyle } from './ui/choiceStore';
 import { SoundHint } from './ui/soundHint';
+import { SoundSettings } from './ui/soundSettings';
 import { StylePicker } from './ui/stylePicker';
 import { MorePanel } from './ui/morePanel';
 import { CameraPicker } from './ui/cameraPicker';
@@ -302,8 +304,10 @@ function resumeCamera(): void {
 
 /** Starts sound. Must run inside a tap or click handler. */
 function ensureAudio(): void {
-  if (!audio) audio = new AudioEngine();
-  else audio.resume();
+  if (!audio) {
+    audio = new AudioEngine();
+    audio.setVolume(soundSettings.volume);
+  } else audio.resume();
 }
 
 // ---------- preload: model and warm-up while the start screen shows ----------
@@ -439,7 +443,7 @@ let touchPlucks = 0;
 function sound(s: TautString, p: { strength: number; position: number; direction: 1 | -1; pan?: number }): void {
   const pan = p.pan ?? panOf(s.a.x + (s.b.x - s.a.x) * p.position);
   const others = otherStrings(s);
-  audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan, stringId: s.id, style: s.style, midi: s.note, others });
+  audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan, stringId: s.id, style: s.style, midi: s.note, scale: s.scale, others });
   // Moves as it sounds: from now, not from when the camera saw it.
   motion.pluck(s, p, others, performance.now());
 }
@@ -663,6 +667,7 @@ function draw(now: number): void {
           doAction({ type: 'calibration', calibration: null }, frameNow);
           doAction({ type: 'picker', instrument: null }, frameNow);
           doAction({ type: 'style', style: DEFAULT_STYLE }, frameNow);
+          soundSettings.standard(frameNow);
           doAction({ type: 'tools', on: false }, frameNow);
           for (const a of logged) if (a.afterFrame < 0) doAction(a.action, frameNow);
         }
@@ -713,13 +718,13 @@ function draw(now: number): void {
     // Share of the slipping end's re-grab time left (the countdown ring).
     const left = (since: number | null, until: number | null) =>
       since === null || until === null || s.state !== 'live' ? null : Math.max(0, Math.min(1, (until - pt(now)) / Math.max(1, until - since)));
-    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade * (s.id === dragged?.id && dragged.off ? 0.35 : 1), selected: s.id === stringMenu.selected || engine.board.held(s.id), label: noteName(s.note), vibration: motion.vibration(s.id), fx: motion.fx(s.id), live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
+    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade * (s.id === dragged?.id && dragged.off ? 0.35 : 1), selected: s.id === stringMenu.selected || engine.board.held(s.id), label: noteName(s.note, s.scale), vibration: motion.vibration(s.id), fx: motion.fx(s.id), live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
     drawnStrings.push(s);
   }
   const drawing = touchPlay.preview && screenSegment(touchPlay.preview, view);
   if (touchPlay.preview && drawing) {
     const { instrument, note } = touchPlay.preview;
-    drawable.push({ a: drawing[0], b: drawing[1], colour: theme.instrument[instrument], style: engine.board.style, alpha: 1, label: noteName(note), vibration: null, live: true });
+    drawable.push({ a: drawing[0], b: drawing[1], colour: theme.instrument[instrument], style: engine.board.style, alpha: 1, label: noteName(note, engine.board.scale), vibration: null, live: true });
     drawnStrings.push(touchPlay.preview);
   }
   drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches, glow);
@@ -1013,6 +1018,8 @@ function logSettings(): Record<string, unknown> {
  */
 function startRecording(now: number, decisions: boolean, test: GuidedTest | null): void {
   if (!state.source) return;
+  // The tests ask for notes of the standard scale.
+  if (test) soundSettings.standard(now);
   if (decisions) {
     audio?.stop(150);
     resetHands();
@@ -1026,6 +1033,8 @@ function startRecording(now: number, decisions: boolean, test: GuidedTest | null
     if (cal) doAction({ type: 'calibration', calibration: cal }, now);
     if (engine.board.picker) doAction({ type: 'picker', instrument: engine.board.picker }, now);
     doAction({ type: 'style', style: engine.board.style }, now);
+    if (engine.board.scale !== DEFAULT_SCALE) doAction({ type: 'scale', scale: engine.board.scale }, now);
+    for (const { id } of INSTRUMENTS) if (engine.board.octave(id)) doAction({ type: 'octave', instrument: id, octave: engine.board.octave(id) }, now);
     doAction({ type: 'tools', on: engine.tools.enabled }, now);
   }
   updateWrongButton();
@@ -1057,7 +1066,7 @@ function drawStringTags(view: ViewTransform, dpr: number): void {
   const y0 = Math.max(0, view.offsetY);
   const y1 = Math.min(canvas.height, view.offsetY + view.drawHeight);
   // Every string's note name, so no tag covers one (tagLayout.ts).
-  const notes = onScreen.filter((x) => x.seg).map((x) => noteLabelBox(x.seg![0], x.seg![1], noteName(x.s.note), dpr));
+  const notes = onScreen.filter((x) => x.seg).map((x) => noteLabelBox(x.seg![0], x.seg![1], noteName(x.s.note, x.s.scale), dpr));
   const pinned = onScreen.filter((x): x is { s: TautString; seg: [Pt, Pt] } => x.s.state === 'pinned' && x.seg !== null);
   // Where a tag is not drawn there is nothing to tap or point at either.
   const tags = pinned.map(({ s, seg }) => ({ a: seg[0], b: seg[1], ...measureTag(ctx, withStyle(instrument(s.instrument).name, s.style), { size: 11 }, dpr) }));
@@ -1130,6 +1139,9 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
  */
 const choice = { fingers: loadFingerMode(), picked: 'guitar' as InstrumentId, style: loadStyle(), handTools: loadHandTools() };
 
+/** Scale, octaves and volume, for the settings panel (ui/soundSettings.ts). */
+const soundSettings = new SoundSettings({ board: engine.board, act: (a, now) => doAction(a, now), volume: (v) => audio?.setVolume(v) });
+
 /** The playing style for new strings: chosen on screen, remembered (ui/stylePicker.ts). */
 const stylePicker = new StylePicker($('style-picker'), (style, now) => {
   ensureAudio();
@@ -1159,6 +1171,7 @@ function syncPickerUi(): void {
 /** Puts the player's own choice on the board (at start, entering live play, and before a replay). */
 function applyChoice(now = performance.now()): void {
   if (engine.board.style !== choice.style) doAction({ type: 'style', style: choice.style }, now);
+  soundSettings.apply(now);
   if (engine.tools.enabled !== choice.handTools) doAction({ type: 'tools', on: choice.handTools }, now);
   // By touch there are no fingers to read: always the palette.
   const want = choice.fingers && state.mode !== 'touch' ? null : choice.picked;
@@ -1488,7 +1501,7 @@ function onTouch(intents: readonly TouchIntent[], now: number): void {
       dragged = null;
     } else if (i.type === 'draw') {
       stringMenu.close();
-      if (touchPlay.draw(space(i.a), space(i.b), engine.board.picker ?? choice.picked)) {
+      if (touchPlay.draw(space(i.a), space(i.b), engine.board.picker ?? choice.picked, () => engine.board.tracker(engine.board.picker ?? choice.picked))) {
         const { note, instrument } = touchPlay.preview!;
         audio?.play({ instrument, freq: midiToHz(note), strength: TICK.strength, position: 0.5, direction: 1, pan: 0, kind: 'tick' });
       }
@@ -1992,6 +2005,7 @@ const pinchTest = new PinchTestRunner(
   recorder,
   (message) => {
     devStatus.textContent = message;
+    soundSettings.apply();
     for (const b of testButtons) b.disabled = state.mode !== 'live';
     recordButton.disabled = state.mode !== 'live';
     updateWrongButton();
@@ -2029,6 +2043,7 @@ pipeline.act({ type: 'calibration', calibration: loadCalibration() }, 0);
 pipeline.act({ type: 'picker', instrument: choice.fingers ? null : choice.picked }, 0);
 pipeline.act({ type: 'style', style: choice.style }, 0);
 pipeline.act({ type: 'tools', on: choice.handTools }, 0);
+soundSettings.apply();
 syncPickerUi();
 resetCalibrationButton.disabled = loadCalibration() === null;
 
@@ -2212,7 +2227,7 @@ if (devMode) {
             style: s.style,
             fingers: s.fingers,
             chosenBy: s.chosenBy,
-            note: noteName(s.note),
+            note: noteName(s.note, s.scale),
             midi: s.note,
             state: s.state,
             swing: motion.vibration(s.id)?.amplitude(now) ?? 0,
@@ -2276,6 +2291,8 @@ if (devMode) {
     pinchTestSpeed: (speed: number) => {
       pinchTest.speed = speed;
     },
+    /** Scale, octaves and volume (ui/soundSettings.ts). */
+    soundSettings,
     /** Shows a message (for the layout tests). */
     toast: (text: string) => showToast(text),
     /** Plays an action as the app would (tests: settle the switch question without its buttons). */

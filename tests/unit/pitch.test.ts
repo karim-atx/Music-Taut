@@ -41,8 +41,8 @@ describe('length to pitch', () => {
       expect(w[10]!).toBeLessThanOrEqual(inst.range[1]);
       for (const m of w) expect([0, 2, 4, 7, 9]).toContain(m % 12);
     }
-    expect(noteWindow('guitar').map(noteName)).toEqual(['C3', 'D3', 'E3', 'G3', 'A3', 'C4', 'D4', 'E4', 'G4', 'A4', 'C5']);
-    expect(noteWindow('bass').map(noteName)[0]).toBe('G1');
+    expect(noteWindow('guitar').map((m) => noteName(m))).toEqual(['C3', 'D3', 'E3', 'G3', 'A3', 'C4', 'D4', 'E4', 'G4', 'A4', 'C5']);
+    expect(noteWindow('bass').map((m) => noteName(m))[0]).toBe('G1');
   });
 
   it('shortest (1 palm) plays the top note, longest (7 palms) the bottom note, evenly spaced', () => {

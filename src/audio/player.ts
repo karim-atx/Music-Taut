@@ -111,7 +111,7 @@ export class Player {
     // A new flick replaces what the string still had to play.
     if (id !== undefined) this.mixer.cancel(id);
     const midi = m.midi ?? Math.round(midiOf(m.freq));
-    for (const n of styleNotes(style, { midi, instrument: m.instrument, direction: m.direction, strength: m.strength })) {
+    for (const n of styleNotes(style, { midi, instrument: m.instrument, direction: m.direction, strength: m.strength, ...(m.scale ? { scale: m.scale } : {}) })) {
       if (accent && n.voice === 'drone') continue;
       this.mixer.pluck(
         {
