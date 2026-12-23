@@ -12,6 +12,7 @@ import './styles/app.css';
 import { CameraError, checkFrameRate, onEachVideoFrame, prefersLowFrameRate, screenIsPortrait, startCamera, type CameraSession } from './camera';
 import { applyBlurSettings } from './camera/blur';
 import { AudioEngine } from './audio/engine';
+import type { OtherString } from './audio/sympathy';
 import { TICK, TWANG, VOICING } from './audio/voicing';
 import { pinchTips, type EngineOutput } from './gestures/engine';
 import { TIP, pinchPoint } from './gestures/pinch';
@@ -222,6 +223,7 @@ let lastDrawAt = -Infinity;
 /** Applies a capability tier's settings (pose, display filter; frame rate and glow are read where used). */
 function applyTier(tier: Tier): void {
   const s = TIERS[tier];
+  audio?.setLight(tier === 'low');
   TRACKING.poseSearchMs = Math.max(profilePose.searchMs, s.poseSearchMs);
   TRACKING.poseCensusMs = Math.max(profilePose.censusMs, s.poseCensusMs);
   // The display filter follows the tier only for the default profile (the others are kept as they are, to compare).
@@ -371,11 +373,21 @@ function doAction(a: PlayAction, now = performance.now()): void {
   handleOutput({ strings: r.strings, plucks: [], player: r.player }, now);
 }
 
+/** Where a point sounds, −1 (left) … 1 (right), as for a pluck there (gestures/engine.ts). */
+const panOf = (x: number) => Math.max(-1, Math.min(1, ((state.source?.mirrored ?? true) ? -x : x) / 0.9));
+
+/** The other pinned strings, for the ones that ring along with a pluck (audio/sympathy.ts). */
+function otherStrings(s: TautString): OtherString[] {
+  return engine.board.strings
+    .filter((o) => o.id !== s.id && o.state === 'pinned')
+    .map((o) => ({ stringId: o.id, instrument: o.instrument, midi: o.note, pan: panOf((o.a.x + o.b.x) / 2) }));
+}
+
 function handleOutput(out: Pick<EngineOutput, 'strings' | 'plucks' | 'player'>, nowMs: number): void {
   handleStringEvents(out.strings, nowMs);
   for (const p of out.plucks) {
     const s = p.string;
-    audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan: p.pan, stringId: s.id, style: s.style, midi: s.note });
+    audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan: p.pan, stringId: s.id, style: s.style, midi: s.note, others: otherStrings(s) });
     vibrationFor(s).excite(nowMs, p.strength, p.position);
   }
   for (const e of out.player) {
