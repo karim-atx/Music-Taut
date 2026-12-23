@@ -11,6 +11,7 @@ import './styles/app.css';
 import { CameraError, checkFrameRate, onEachVideoFrame, prefersLowFrameRate, screenIsPortrait, startCamera, type CameraSession } from './camera';
 import { applyBlurSettings, measureLuma } from './camera/blur';
 import { FAR_SIZE, FarSize } from './camera/farSize';
+import { HandGlide, StringGlide, type Holder } from './render/glide';
 import { AudioEngine } from './audio/engine';
 import type { OtherString } from './audio/sympathy';
 import { TICK, TWANG } from './audio/voicing';
@@ -33,7 +34,7 @@ import { handSize } from './tracking/handBox';
 import { CameraFpsHint } from './tracking/cameraFpsHint';
 import { IdleWatch } from './tracking/idle';
 import { TRACKING } from './tracking/config';
-import { canvasToSpace, screenSegment as segmentOnScreen, spaceToCanvas, type Pt, type ScreenInfo } from './tracking/space';
+import { canvasToSpace, screenSegment as segmentOnScreen, spaceToCanvas, toSpace, type Pt, type ScreenInfo } from './tracking/space';
 import type { PoseFrame } from './tracking/workerProtocol';
 import { FrameStats, formatDebug } from './dev/debugOverlay';
 import { LandmarkRecorder, downloadRecording } from './dev/recorder';
@@ -67,7 +68,7 @@ import { ScreenWakeLock } from './ui/wakeLock';
 import { baseThresholds } from './gestures/pinch';
 import { SideOnHint } from './gestures/sideHint';
 import {
-  PULSE_MS,
+  PULSE_MS, ringScale,
   StringMotions,
   VideoLayer,
   bandHeights,
@@ -297,6 +298,21 @@ function onTierChange(ch: TierChange): void {
 }
 let audio: AudioEngine | null = null;
 /** How the strings move and what flies off them (render/stringMotion.ts). */
+const handGlide = new HandGlide();
+const stringGlide = new StringGlide();
+/** The camera picture the glides are in: another one starts them over. */
+let glidePicture = '';
+
+/** The pinching hands' pinch points, as measured (where the strings' ends are) and as drawn. */
+function holdersOf(measured: readonly ShownHand[], drawn: readonly ShownHand[]): Holder[] {
+  const size = state.source ?? { width: 1280, height: 720 };
+  return (state.play?.hands ?? []).flatMap((ph) => {
+    const i = measured.findIndex((h) => h.id === ph.id);
+    if (i < 0 || !ph.pinch.finger) return [];
+    return [{ measured: toSpace(pinchPoint(measured[i]!.hand, ph.pinch.finger), size), drawn: toSpace(pinchPoint(drawn[i]!.hand, ph.pinch.finger), size) }];
+  });
+}
+
 const motion = new StringMotions((id) => engine.board.strings.find((s) => s.id === id));
 
 const wakeLock = new ScreenWakeLock();
@@ -691,7 +707,16 @@ function draw(now: number): void {
   if (state.mode === 'live') placeLookingBelowHints(now);
 
   // Strings.
-  const shown = persistence.view(pt(now));
+  const measured = persistence.view(pt(now));
+  // Drawn smoothly between the measurements (render/glide.ts); gestures and notes use the measurements.
+  const pictureKey = `${state.mode} ${state.source?.width}x${state.source?.height}`;
+  if (pictureKey !== glidePicture) {
+    glidePicture = pictureKey;
+    handGlide.reset();
+    stringGlide.reset();
+  }
+  const shown = handGlide.frame(measured, pt(now), state.source ?? { width: 1280, height: 720 });
+  const holders = holdersOf(measured, shown);
   const drawable: DrawableString[] = [];
   /** What each entry of `drawable` is, with its ends in camera space (the video places them itself). */
   const drawnStrings: Pick<TautString, 'instrument' | 'a' | 'b'>[] = [];
@@ -702,15 +727,17 @@ function draw(now: number): void {
   motion.mirrored = size.mirrored;
   motion.scale = (view.drawHeight / dpr) * (Math.min(size.width, size.height) / size.height);
   motion.frame(now, audio?.droning);
+  stringGlide.keep(new Set(engine.board.strings.map((s) => s.id)));
   for (const s of engine.board.strings) {
-    const seg = screenSegment(s, view);
+    const ends = stringGlide.frame(s, holders, pt(now), state.mode === 'touch' || dragged?.id === s.id);
+    const seg = screenSegment(ends, view);
     if (!seg) continue;
     const fade = s.state === 'removing' ? Math.max(0, 1 - (pt(now) - (s.removedAt ?? pt(now))) / 450) : 1;
     // Share of the slipping end's re-grab time left (the countdown ring).
     const left = (since: number | null, until: number | null) =>
       since === null || until === null || s.state !== 'live' ? null : Math.max(0, Math.min(1, (until - pt(now)) / Math.max(1, until - since)));
     drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade * (s.id === dragged?.id && dragged.off ? 0.35 : 1), selected: s.id === stringMenu.selected || engine.board.held(s.id), label: noteName(s.note, s.scale), vibration: motion.vibration(s.id), fx: motion.fx(s.id), live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
-    drawnStrings.push(s);
+    drawnStrings.push({ instrument: s.instrument, ...ends });
   }
   const drawing = touchPlay.preview && screenSegment(touchPlay.preview, view);
   if (touchPlay.preview && drawing) {
@@ -753,12 +780,18 @@ function draw(now: number): void {
   const boxes = rawOnly ? (drawHandOverlay(ctx, raw, view, theme, dpr), []) : drawHandOverlay(ctx, overlay, view, theme, dpr, choice.handLines);
 
   // Tags: instrument names near pinching hands, "Main player" when others are visible.
+  // A string being pulled has one tag, above its middle: one at each hand said the same twice and hid a short string.
+  const pulling = engine.board.live ? shown.flatMap((h, i) => (playHands.get(h.id)?.tag && !overlay[i]!.other && boxes[i] ? [{ tag: playHands.get(h.id)!.tag, box: boxes[i]! }] : [])) : [];
+  const single = pulling.length === 2 && pulling[0]!.tag === pulling[1]!.tag;
+  let tagged = false;
   shown.forEach((h, i) => {
     const ph = playHands.get(h.id);
     const box = boxes[i];
     if (!ph || !box || overlay[i]!.other) return;
-    if (ph.tag) {
-      const at = ph.tagAt ? toCanvasPt(ph.tagAt, view) : { x: (box.x0 + box.x1) / 2, y: box.y0 };
+    if (ph.tag && !(single && tagged)) {
+      tagged = true;
+      const [one, two] = pulling;
+      const at = single ? { x: (one!.box.x0 + one!.box.x1 + two!.box.x0 + two!.box.x1) / 4, y: Math.min(one!.box.y0, two!.box.y0) + 14 * dpr } : ph.tagAt && ph.pinch.finger ? toCanvasPt(pinchPoint(h.hand, ph.pinch.finger), view) : { x: (box.x0 + box.x1) / 2, y: box.y0 };
       const key = ph.tagKey;
       const known = key !== 'default' && key !== 'grey';
       const fill = known ? theme.instrument[key] : theme.memphisPaper;
@@ -771,7 +804,7 @@ function draw(now: number): void {
     }
   });
 
-  if (!rawOnly) drawPinchFeedback(shown, playHands, overlay, view, dpr, now);
+  if (!rawOnly) drawPinchFeedback(shown, playHands, overlay, boxes, view, dpr, now);
   if (state.mode === 'live' && guiding()) drawFramingGuide(view, dpr);
   // Pointing: a glowing pick dot on the index fingertip, ready to pluck.
   const dots: PickDot[] = [];
@@ -782,7 +815,7 @@ function draw(now: number): void {
   feedback.pickDots = dots.length;
   if (dots.length) feedback.pickDotsSeen++;
   drawPickDots(ctx, dots, theme, dpr);
-  const tip = pointAtControls(shown, playHands, view, dpr, now);
+  const tip = pointAtControls(measured, playHands, view, dpr, now);
   updateCoach(now, drawable, boxes, dpr);
   controls.update(now, tip && { x: tip.x / dpr, y: tip.y / dpr }, settings.isOpen || stylePicker.isOpen || stringMenu.selected !== null || !confirmEl.hidden || guide.step !== null || videoRecording.busy);
   stats.addDraw(performance.now() - t0);
@@ -855,7 +888,7 @@ type PlayHand = EngineOutput['hands'][number];
 /** The colour a pinch previews: the picker's instrument in picker mode (QA-2 F6), else the finger's own instrument. */
 const fingerColour = (f: Finger) => theme.instrument[engine.board.picker ?? instrumentForSingleFinger(f)];
 
-function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, PlayHand>, overlay: readonly OverlayHand[], view: ViewTransform, dpr: number, now: number): void {
+function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, PlayHand>, overlay: readonly OverlayHand[], boxes: ReturnType<typeof drawHandOverlay>, view: ViewTransform, dpr: number, now: number): void {
   const rings: PinchRing[] = [];
   const seen = new Set<number>();
   shown.forEach((h, i) => {
@@ -863,12 +896,14 @@ function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, P
     if (!ph || overlay[i]!.other) return;
     seen.add(h.id);
     const p = ph.pinch;
+    const box = boxes[i];
+    const scale = box ? ringScale(Math.max(box.x1 - box.x0, box.y1 - box.y0) / dpr) : 1;
     // A new pinch: one short pulse at the pinch point.
     const before = lastSerial.get(h.id);
     lastSerial.set(h.id, p.serial);
     if (before !== undefined && p.serial > before && p.finger) {
       const at = toCanvasPt(pinchPoint(h.hand, p.finger), view);
-      pulses.set(h.id, { ...at, colour: fingerColour(p.finger), age: 0, t0: now });
+      pulses.set(h.id, { ...at, scale, colour: fingerColour(p.finger), age: 0, t0: now });
     }
     // Held: a full ring at the pinch point; letting go: dashed, emptying over the release time (QA-2 F7).
     if (p.finger) {
@@ -876,6 +911,7 @@ function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, P
       const slipping = p.releasing !== null || p.slipping;
       rings.push({
         ...toCanvasPt(pinchPoint(h.hand, p.finger), view),
+        scale,
         fill: slipping ? 1 - (p.releasing ?? 0) : 1,
         colour: fingerColour(p.finger),
         alpha: h.opacity * (h.status === 'tracked' ? 1 : 0.6),
@@ -904,6 +940,7 @@ function drawPinchFeedback(shown: readonly ShownHand[], playHands: Map<number, P
       // The fingertip the app thinks is pinching gets a dot in the same colour, so a misread finger shows before the string is made.
       rings.push({
         ...toCanvasPt(pinchPoint(h.hand, finger), view),
+        scale,
         fill: shownFill,
         colour: fingerColour(finger),
         alpha: h.opacity * Math.min(1, shownFill * 3),
