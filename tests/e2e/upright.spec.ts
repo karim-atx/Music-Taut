@@ -140,3 +140,19 @@ for (const [w, h] of [[375, 667], [430, 932], [820, 1180], [844, 390]] as const)
     await ctx.close();
   });
 }
+
+test('phone turned after the camera settings against motion blur are set: the camera still follows', { tag: '@tracker' }, async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'phone emulation (isMobile) is Chromium only');
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, permissions: ['camera'] });
+  const page = await ctx.newPage();
+  const tuned = page.waitForEvent('console', { predicate: (m) => m.text().includes('; set: '), timeout: 50_000 });
+  await page.goto('./?dev=1');
+  await page.getByRole('button', { name: 'Start camera' }).click();
+  await tuned;
+  const wide = async () => { const v = (await state(page)).view; return v.width > v.height; };
+  expect(await wide()).toBe(false);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect.poll(() => page.evaluate(() => { const v = [...document.querySelectorAll('video')].find((x) => x.srcObject)!; return v.videoWidth > v.videoHeight; }), { timeout: 10_000 }).toBe(true);
+  await expect.poll(wide).toBe(true);
+  await ctx.close();
+});

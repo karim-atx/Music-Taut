@@ -187,9 +187,12 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraSessio
   const matches = (p: boolean) => video.videoWidth === video.videoHeight || video.videoHeight > video.videoWidth === p;
   const ask = async (track: MediaStreamTrack, p: boolean) => {
     const c = videoConstraints(low, false, p, size);
-    // applyConstraints replaces everything asked before: keep the focus and frame rate settings of camera/blur.ts.
+    // applyConstraints replaces everything asked before, so the focus and frame rate settings of camera/blur.ts are
+    // asked for again; after the size, because Chrome ignores a new size that comes together with a focus setting.
     const advanced = track.getConstraints?.().advanced;
-    await track.applyConstraints({ ...(swapped[keyOf(p)] ? swapAxes(c) : c), ...(advanced?.length ? { advanced } : {}) });
+    const turned = swapped[keyOf(p)] ? swapAxes(c) : c;
+    await track.applyConstraints(turned);
+    if (advanced?.length) await track.applyConstraints({ ...turned, advanced }).catch(() => {});
   };
   const waitForMatch = async (p: boolean) => {
     for (let i = 0; i < 20 && !matches(p); i++) await new Promise((r) => setTimeout(r, 50));
