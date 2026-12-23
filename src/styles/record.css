@@ -91,6 +91,12 @@
     bottom: max(10px, env(safe-area-inset-bottom));
     translate: none;
   }
+  /* The column of controls starts at the top, so Record fits below it on short screens too (browser bars, Switch player). */
+  .hud {
+    top: max(10px, env(safe-area-inset-top));
+    transform: none;
+    gap: 6px;
+  }
 }
 
 .video-countdown {
