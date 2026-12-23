@@ -269,6 +269,10 @@ export const GESTURES = {
      * that left the frame lost the string. (One lost hand: its end slips and pins after `regrabMs`.)
      */
     bothGoneMs: 500,
+    /** …but only a string the player meant: held at least this long and pulled at least this many palm lengths apart.
+     * Otherwise (a brush of two pinches while walking off) it is dropped. */
+    bothGoneMinHeldMs: 300,
+    bothGoneMinPalms: 1,
     /** Up to this many strings; a 7th removes the oldest with a fade. */
     maxStrings: 6,
     /** Fade-out time of a removed string. */

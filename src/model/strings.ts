@@ -17,7 +17,8 @@
  *    after the last hand was lost.
  * 4. Pin: when both ends have pinned, the string keeps its instrument and
  *    note. If both holding hands are out of view for `bothGoneMs`, it pins at
- *    its last steady length (each end where its fingers were last closed).
+ *    its last steady length (each end where its fingers were last closed),
+ *    or is dropped if it was barely held or pulled (not meant).
  * 5. Limit: up to 6 strings. Pinning a 7th removes the oldest with a fade, so
  *    play is never blocked.
  *
@@ -289,6 +290,17 @@ export class StringBoard {
     if (s.aHand === null && s.bHand === null) this.noneHeld ??= { since: t, why: lastWhy ?? 'released' };
     else this.noneHeld = null;
 
+    // Both hands gone too soon, or before the string was pulled out: it was not meant, so it is dropped, not pinned.
+    const { a, b } = this.ends;
+    if (this.noneHeld && a && b && !byId.has(a.hand) && !byId.has(b.hand) && t > this.noneHeld.since + this.cfg.bothGoneMs) {
+      const length = this.palm ? dist(s.a, s.b) / this.palm : 0;
+      if (this.noneHeld.since - s.createdAt < this.cfg.bothGoneMinHeldMs || length < this.cfg.bothGoneMinPalms) {
+        this.dropLive();
+        events.push({ type: 'cancelled', id: s.id });
+        return;
+      }
+    }
+
     // Pass 2: slipping ends are re-grabbed, or pin when their time is up.
     const palm = this.palm ?? 0;
     for (const end of ['a', 'b'] as const) {
@@ -381,6 +393,14 @@ export class StringBoard {
     this.ends = { a: null, b: null };
     this.noneHeld = null;
     events.push({ type: 'pinned', string: s });
+  }
+
+  /** Forgets the string being stretched, if any (no fade, nothing pinned). */
+  dropLive(): void {
+    this.list = this.list.filter((x) => x.state !== 'live');
+    this.pitch = null;
+    this.ends = { a: null, b: null };
+    this.noneHeld = null;
   }
 
   /** Can the string be plucked at time t? (pinned and settled) */

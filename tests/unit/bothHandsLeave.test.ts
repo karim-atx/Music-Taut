@@ -1,6 +1,6 @@
 /**
  * Recorded stretches (tests/fixtures/recordings): both hands leave the camera mid-stretch, so the recording is cut
- * there and nothing more is seen. The string must pin at its last steady length, not be cancelled.
+ * there (once the string is pulled out: 1.5 palm lengths) and nothing more is seen. The string must pin at its last steady length, not be cancelled.
  */
 import { describe, expect, it } from 'vitest';
 import { loadFixture } from '../helpers/fixtures';
@@ -21,13 +21,13 @@ describe('both hands leave mid-stretch (recordings)', () => {
         const out = frame(f.t, f.hands);
         if (createdAt === null && out.strings.some((e) => e.type === 'created')) createdAt = f.t;
         const live = p.engine.board.live;
-        if (createdAt !== null && live && f.t - createdAt >= 300) {
+        if (createdAt !== null && live && f.t - createdAt >= 300 && live.lengthPalms >= 1.5) {
           cutAt = f.t;
           lengthBefore = Math.hypot(live.a.x - live.b.x, live.a.y - live.b.y);
           break;
         }
       }
-      expect(cutAt, 'a string stretched for 300 ms in the recording').not.toBeNull();
+      expect(cutAt, 'a string held 300 ms and pulled out in the recording').not.toBeNull();
       const id = p.engine.board.live!.id;
       const events: StringEvent[] = [];
       for (let t = cutAt! + 33; t <= cutAt! + 1500; t += 33) events.push(...frame(t, []).strings);
@@ -38,6 +38,12 @@ describe('both hands leave mid-stretch (recordings)', () => {
       // Its last steady length: where the fingers were last closed, close to the length just before they left.
       const length = Math.hypot(s.a.x - s.b.x, s.a.y - s.b.y);
       expect(Math.abs(length - lengthBefore) / lengthBefore).toBeLessThan(0.15);
+      // The camera stopped and comes back: the string is still there. A plain reset clears it.
+      p.reset(true);
+      frame(cutAt! + 5000, []);
+      expect(p.engine.board.strings.map((x) => [x.id, x.state])).toEqual([[id, 'pinned']]);
+      p.reset();
+      expect(p.engine.board.strings).toHaveLength(0);
     });
   }
 });

@@ -169,6 +169,20 @@ describe('making a string', () => {
     expect(s.note).toBe(note);
   });
 
+  it('both hands gone from a string not meant (just started, or never pulled out): dropped, nothing pinned', () => {
+    for (const [heldMs, half] of [[132, 0.2], [600, 0.03]] as const) {
+      const board = new StringBoard();
+      const ev: StringEvent[] = [];
+      for (let t = 0; t <= heldMs; t += 33) ev.push(...board.update([hand(1, -half, 'index', 1, 0), hand(2, half, 'index', 1, 0)], t));
+      expect(board.live).not.toBeNull();
+      for (let t = heldMs + 33; t <= heldMs + 900; t += 33) ev.push(...board.update([], t));
+      expect(ev.at(-1)!.type).toBe('cancelled');
+      expect(board.strings).toHaveLength(0);
+      // And the next string starts as usual.
+      expect(makeString(board, ['index', 'index'], 3000, 0.2, 0, 2).at(-1)!.type).toBe('pinned');
+    }
+  });
+
   it('both hands lost, one back within 500 ms: it picks its end up again and the string goes on', () => {
     const board = new StringBoard();
     for (let t = 0; t <= 300; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
