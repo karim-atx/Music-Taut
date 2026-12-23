@@ -2,6 +2,7 @@
 import '../styles/fonts.css';
 import '../ui/theme';
 import { startChoir } from './choir';
+import { startJourney } from './journey';
 import { PICKER, startStage } from './stage';
 import { onSound, pluck, setMuted, soundState, woken } from './sound';
 
@@ -13,7 +14,8 @@ if (['dev', 'config', 'tier', 'res', 'detectfps', 'hands', 'delegate', 'mech', '
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const stage = startStage(calm);
-startChoir(document.getElementById('choir')!, calm);
+const choir = startChoir(document.getElementById('choir')!, calm);
+startJourney(stage, choir, calm);
 
 const picker = document.getElementById('picker')!;
 picker.innerHTML = PICKER.map((i, n) => `<button type="button" role="radio" data-instrument="${i.id}" aria-checked="${n === 0}" tabindex="${n ? -1 : 0}">${i.name}</button>`).join('');

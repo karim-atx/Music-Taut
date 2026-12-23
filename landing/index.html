@@ -24,7 +24,8 @@
     <link rel="stylesheet" href="/src/landing/landing.css" />
   </head>
   <body>
-    <main>
+    <main id="journey">
+      <div id="view">
       <section id="stage" class="stage" data-instrument="guitar">
         <div class="shapes" aria-hidden="true">
           <svg class="sun" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" /></svg>
@@ -63,6 +64,8 @@
         </div>
       </section>
 
+      <svg id="thread" class="string" aria-hidden="true"></svg>
+
       <section class="choir" aria-labelledby="choir-title">
         <div class="say">
           <h2 id="choir-title">Meet the strings</h2>
@@ -72,24 +75,38 @@
       </section>
 
       <section class="moves" aria-labelledby="moves-title">
+        <div class="inner">
         <h2 id="moves-title">Three moves and you’re playing</h2>
         <ol id="moves">
           <li><button type="button" data-move="pinch"><img src="/illustrations/step-pinch.webp" alt="" width="900" height="900" loading="lazy" /></button><h3>Pinch</h3><p>Touch finger and thumb together on both hands. A string appears between them.</p></li>
           <li><button type="button" data-move="stretch"><img src="/illustrations/step-stretch.webp" alt="" width="900" height="900" loading="lazy" /></button><h3>Stretch</h3><p>Pull your hands apart. The longer the string, the lower the note.</p></li>
           <li><button type="button" data-move="flick"><img src="/illustrations/step-flick.webp" alt="" width="900" height="900" loading="lazy" /></button><h3>Flick</h3><p>Open your hands to pin the string, then flick it with a finger.</p></li>
         </ol>
+        </div>
       </section>
 
       <section class="yours" aria-labelledby="yours-title">
+        <div class="inner">
         <div>
           <h2 id="yours-title">Your video stays with you</h2>
           <p>Taut follows your hands inside your own browser. The picture is never uploaded, and there’s no account to make and nothing to install.</p>
           <p>It’s free, open source, and works on laptops and phones. It’s also in beta, so expect the odd wobbly note.</p>
         </div>
         <img src="/illustrations/people-lineup.webp" alt="Three cartoon people pinching, stretching and flicking a glowing string" width="1672" height="941" loading="lazy" />
+        </div>
       </section>
 
+      <svg id="lens" class="string" aria-hidden="true"></svg>
+
       <footer>
+        <svg id="sheet" aria-hidden="true"><path /></svg>
+        <div id="grab" aria-hidden="true">
+          <img class="hand" src="/landing/hand-left.svg" alt="" draggable="false" />
+          <img class="hand" src="/landing/hand-right.svg" alt="" draggable="false" />
+          <svg class="string"><path class="edge" /><path class="glow" /><path class="core" /></svg>
+          <canvas></canvas>
+        </div>
+        <div class="inner">
         <h2>Go on, grab a string</h2>
         <div class="buttons">
           <a class="go" data-play href="play/">Play with your camera</a>
@@ -99,7 +116,9 @@
           <a href="https://github.com/karim-atx/Music-Taut">Source code</a>
           <a href="https://atraxia.org">Made by Atraxia</a>
         </nav>
+        </div>
       </footer>
+      </div>
     </main>
     <script type="module" src="/src/landing/main.ts"></script>
   </body>
