@@ -635,9 +635,9 @@ button[aria-pressed='true'] {
   }
   .debug-readout {
     top: max(10px, env(safe-area-inset-top));
-    left: calc(max(16px, env(safe-area-inset-left)) + 140px);
+    left: calc(max(16px, env(safe-area-inset-left)) + 270px);
     right: auto;
-    max-width: calc(100vw - 140px - max(16px, env(safe-area-inset-left)) - 190px);
+    max-width: calc(100vw - 270px - max(16px, env(safe-area-inset-left)) - 190px);
     border-radius: 12px;
     font-size: 0.7rem;
   }
@@ -794,6 +794,145 @@ button[aria-pressed='true'] {
   .palette button::after {
     transform: none;
   }
+}
+
+/* ---------- Playing style (one button that opens the seven choices) ---------- */
+
+/*
+ * On the camera image, where a pointing finger can reach it, and never at its very bottom, where the pointing hand
+ * itself would be out of view: under the palette (laptops), low on the right (upright phones), beside the logo
+ * (phones sideways). The list opens beside, above or below it, for a moment.
+ */
+.style-picker {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  top: calc(50% + 172px);
+  z-index: 3;
+}
+
+.line-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.style-picker button {
+  --dwell: 0;
+  --shadow: var(--memphis-pink);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 0 10px;
+  font-size: 0.9rem;
+}
+
+.style-picker button::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  border: 3px solid var(--memphis-pink);
+  opacity: var(--dwell);
+  pointer-events: none;
+}
+
+.style-list {
+  position: absolute;
+  right: calc(100% + 14px);
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 226px;
+}
+
+.style-list button {
+  width: 100%;
+  min-height: 46px;
+  border-radius: 14px;
+  text-align: left;
+}
+
+.style-list button::after {
+  border-radius: 18px;
+  inset: -5px;
+}
+
+.style-list button[aria-pressed='true'] {
+  --shadow: var(--memphis-ink);
+  background: var(--memphis-pink);
+}
+
+.style-text {
+  display: grid;
+  line-height: 1.15;
+}
+
+.style-hint {
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px), (max-height: 500px) {
+  .style-picker button {
+    font-size: 0.8rem;
+    gap: 6px;
+    padding: 0 10px 0 8px;
+  }
+  .line-icon {
+    width: 20px;
+    height: 20px;
+  }
+  .style-hint {
+    font-size: 0.68rem;
+  }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .style-picker {
+    top: auto;
+    right: max(10px, env(safe-area-inset-right));
+    bottom: calc(max(20px, env(safe-area-inset-bottom)) + 96px);
+  }
+  .style-list {
+    right: 0;
+    bottom: calc(100% + 10px);
+    width: 212px;
+  }
+}
+
+@media (orientation: portrait) {
+  .upright-fit .style-picker {
+    top: auto;
+    bottom: calc(var(--band-bottom, 0px) + 32px);
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .style-picker {
+    top: max(8px, env(safe-area-inset-top));
+    right: auto;
+    left: calc(max(16px, env(safe-area-inset-left)) + 136px);
+  }
+  .style-list {
+    right: auto;
+    left: 0;
+    top: calc(100% + 8px);
+    bottom: auto;
+    width: 212px;
+    gap: 5px;
+  }
+  .style-list button {
+    min-height: 40px;
+  }
+}
+
+.pinch-testing .style-picker,
+.calibrating .style-picker {
+  display: none;
 }
 
 .dev-options {

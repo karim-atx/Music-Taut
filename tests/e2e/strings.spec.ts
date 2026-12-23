@@ -126,7 +126,7 @@ for (const [w, h, name] of [
       // All three hints at once (the slow-camera one too): the worst case for the middle of a phone screen.
       // The slow-tracking message is the longest; the app never shows it with the slow-camera one, but both at once is
       // the worst case.
-      const ids = ['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'slow-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette'];
+      const ids = ['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'slow-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette', 'style-button'];
       const boxes: { id: string; x: number; y: number; width: number; height: number }[] = [];
       for (const id of ids) {
         const el = page.locator(`#${id}, .${id}`).first();
@@ -134,7 +134,7 @@ for (const [w, h, name] of [
         const b = await el.boundingBox();
         if (b) boxes.push({ id, ...b });
       }
-      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'slow-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette']));
+      expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(['topbar', 'debug-readout', 'distance-hint', 'camera-fps-hint', 'slow-hint', 'toast', 'looking', 'hud', 'dev-panel', 'palette', 'style-button']));
       const overlaps: string[] = [];
       for (let i = 0; i < boxes.length; i++)
         for (let j = i + 1; j < boxes.length; j++) {

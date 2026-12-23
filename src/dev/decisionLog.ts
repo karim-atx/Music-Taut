@@ -47,7 +47,8 @@ export interface HandDecision {
 }
 
 export type StringDecision =
-  | { type: 'created'; id: number; instrument: InstrumentId; fingers: [Finger, Finger]; hands: [number | null, number | null]; chosenBy: string }
+  /** `style`: only when it is not Single (logs from before the styles have none). */
+  | { type: 'created'; id: number; instrument: InstrumentId; fingers: [Finger, Finger]; hands: [number | null, number | null]; chosenBy: string; style?: StyleId }
   /** `maxLengthPalms`: the longest it was while live; pinned well under it means it was let go too soon (Round 3). */
   | { type: 'pinned'; id: number; instrument: InstrumentId; note: number; lengthPalms?: number; maxLengthPalms?: number }
   /** An end of the live string slipped (why), was re-grabbed (by which hand, after how long) or pinned after its grace (Round 3). */
@@ -126,7 +127,7 @@ export function stringDecisions(events: EngineOutput['strings']): StringDecision
   return events.map((e): StringDecision => {
     switch (e.type) {
       case 'created':
-        return { type: 'created', id: e.string.id, instrument: e.string.instrument, fingers: [...e.string.fingers], hands: [e.string.aHand, e.string.bHand], chosenBy: e.string.chosenBy };
+        return { type: 'created', id: e.string.id, instrument: e.string.instrument, fingers: [...e.string.fingers], hands: [e.string.aHand, e.string.bHand], chosenBy: e.string.chosenBy, ...(e.string.style !== 'single' ? { style: e.string.style } : {}) };
       case 'pinned':
         return { type: 'pinned', id: e.string.id, instrument: e.string.instrument, note: e.string.note, lengthPalms: r5(e.string.lengthPalms), maxLengthPalms: r5(e.string.maxLengthPalms) };
       case 'end': {

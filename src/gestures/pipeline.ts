@@ -10,13 +10,14 @@
  * - each detection result (`frame`): the hands, the camera image size, the
  *   screen (which part of a string is visible, for plucking) and poses;
  * - player actions (`act`): Clear all, switching player, answering the
- *   switch question, a new calibration, the instrument picker, fixing a
- *   string's instrument.
+ *   switch question, a new calibration, the instrument picker, the playing
+ *   style, fixing a string's instrument.
  * The decision log (dev/decisionLog.ts) records exactly these inputs.
  */
 import type { InstrumentId } from '../model/instruments';
 import type { PlayerEvent } from '../model/players';
 import type { StringEvent } from '../model/strings';
+import type { StyleId } from '../model/styles';
 import { HandPersistence, type TrackedHand } from '../tracking/coasting';
 import { viewTransform } from '../tracking/coords';
 import { visibleInSpace, type ScreenInfo } from '../tracking/space';
@@ -44,7 +45,10 @@ export type PlayAction =
   | { type: 'confirm'; accept: boolean }
   | { type: 'calibration'; calibration: PinchCalibration | null }
   | { type: 'picker'; instrument: InstrumentId | null }
-  | { type: 'set-instrument'; stringId: number; instrument: InstrumentId };
+  /** The style every new string gets. */
+  | { type: 'style'; style: StyleId }
+  | { type: 'set-instrument'; stringId: number; instrument: InstrumentId }
+  | { type: 'set-style'; stringId: number; style: StyleId };
 
 export interface ActionResult {
   strings: StringEvent[];
@@ -91,8 +95,15 @@ export class PlayPipeline {
       case 'picker':
         this.engine.setPicker(a.instrument);
         return { strings: [], player: [] };
+      case 'style':
+        this.engine.board.setStyle(a.style);
+        return { strings: [], player: [] };
       case 'set-instrument': {
         const e = this.engine.board.setInstrument(a.stringId, a.instrument);
+        return { strings: e ? [e] : [], player: [] };
+      }
+      case 'set-style': {
+        const e = this.engine.board.setStringStyle(a.stringId, a.style);
         return { strings: e ? [e] : [], player: [] };
       }
     }

@@ -1,5 +1,5 @@
 /**
- * Taut, Phase 1a: make, pin and pluck strings with sound (Simple mode:
+ * Taut, Phase 1: make, pin and pluck strings with sound (Simple mode:
  * single-finger pinches), the hand skeleton coloured by instrument, phone
  * portrait and landscape, and the main player when several people are on
  * camera. Plus the dev tools (landmark recorder and replayer, debug readout).
@@ -22,6 +22,7 @@ import { FINGERS, INSTRUMENTS, instrument, instrumentForSingleFinger, type Finge
 import { personAt } from './model/players';
 import { midiToHz, noteName } from './model/pitch';
 import type { StringEvent, TautString } from './model/strings';
+import { DEFAULT_STYLE, playingStyle, type StyleId } from './model/styles';
 import { Vibration, tauFromT60, visibleFrequency } from './model/vibration';
 import { DistanceHint } from './tracking/distanceHint';
 import { FAR_HINT, FarHint } from './tracking/farHint';
@@ -42,7 +43,8 @@ import { decisionOf } from './dev/decisionLog';
 import { LoopStats, formatLoop, type FrameLoop } from './dev/loopStats';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
-import { loadFingerMode, saveFingerMode } from './ui/choiceStore';
+import { loadFingerMode, loadStyle, saveFingerMode, saveStyle } from './ui/choiceStore';
+import { StylePicker } from './ui/stylePicker';
 import { ScreenWakeLock } from './ui/wakeLock';
 import { baseThresholds } from './gestures/pinch';
 import { SideOnHint } from './gestures/sideHint';
@@ -367,7 +369,7 @@ function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = 
 function doAction(a: PlayAction, now = performance.now()): void {
   const r = pipeline.act(a, pt(now));
   recorder.addAction(a, now);
-  if (a.type === 'picker') syncPickerUi();
+  if (a.type === 'picker' || a.type === 'style') syncPickerUi();
   handleOutput({ strings: r.strings, plucks: [], player: r.player }, now);
 }
 
@@ -412,6 +414,10 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
       pinchTest.stringMade(e.string.instrument, nowMs, e.string.id);
     } else if (e.type === 'instrument') {
       showToast(`Changed to ${instrument(e.string.instrument).name}`);
+      vibrationFor(e.string).excite(nowMs, 0.25, 0.5);
+    } else if (e.type === 'style') {
+      audio?.stop(150, e.string.id);
+      showToast(`Changed to ${playingStyle(e.string.style).name}`);
       vibrationFor(e.string).excite(nowMs, 0.25, 0.5);
     } else if (e.type === 'no-instrument') {
       showToast(`${cap(e.fingers[0])} + ${e.fingers[1]} makes no instrument — try matching fingers`);
@@ -531,6 +537,7 @@ function draw(now: number): void {
         if (i === 0 && state.replayer.recording.decisionLog) {
           doAction({ type: 'calibration', calibration: null }, frameNow);
           doAction({ type: 'picker', instrument: null }, frameNow);
+          doAction({ type: 'style', style: DEFAULT_STYLE }, frameNow);
           for (const a of logged) if (a.afterFrame < 0) doAction(a.action, frameNow);
         }
         // The camera image size changed here (a rotation or lower resolution) when it was recorded.
@@ -570,7 +577,7 @@ function draw(now: number): void {
     // Share of the slipping end's re-grab time left (the countdown ring).
     const left = (since: number | null, until: number | null) =>
       since === null || until === null || s.state !== 'live' ? null : Math.max(0, Math.min(1, (until - pt(now)) / Math.max(1, until - since)));
-    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], alpha: fade, label: noteName(s.note), vibration: v, live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
+    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade, label: noteName(s.note), vibration: v, live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
   }
   drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches, state.mode !== 'live' || !device?.mobile || TIERS[tiers.tier].glow);
   drawStringTags(view, dpr);
@@ -617,7 +624,9 @@ function draw(now: number): void {
       const at = ph.tagAt ? toCanvasPt(ph.tagAt, view) : { x: (box.x0 + box.x1) / 2, y: box.y0 };
       const key = ph.tagKey;
       const fill = key !== 'default' && key !== 'grey' ? theme.instrument[key] : theme.memphisPaper;
-      drawTag(ctx, ph.tag, at.x, Math.max(16 * dpr, at.y - 30 * dpr), { fill, text: theme.memphisInk, shadow: theme.memphisInk, size: 12 }, theme, dpr, h.opacity);
+      // The preview, e.g. "Oud · Tremolo".
+      const text = key !== 'default' && key !== 'grey' ? withStyle(ph.tag, engine.board.live?.style ?? engine.board.style) : ph.tag;
+      drawTag(ctx, text, at.x, Math.max(16 * dpr, at.y - 30 * dpr), { fill, text: theme.memphisInk, shadow: theme.memphisInk, size: 12 }, theme, dpr, h.opacity);
     }
     if (othersVisible && ph.main) {
       drawTag(ctx, 'Main player', (box.x0 + box.x1) / 2, box.y1 + 16 * dpr, { fill: '#FFC93C', text: theme.memphisInk, shadow: '#FF6B5B', size: 11 }, theme, dpr, h.opacity);
@@ -850,6 +859,7 @@ function startRecording(now: number, decisions: boolean, test: GuidedTest | null
     const cal = loadCalibration();
     if (cal) doAction({ type: 'calibration', calibration: cal }, now);
     if (engine.board.picker) doAction({ type: 'picker', instrument: engine.board.picker }, now);
+    doAction({ type: 'style', style: engine.board.style }, now);
   }
   updateWrongButton();
 }
@@ -870,18 +880,21 @@ let stringTagBoxes: { id: number; box: { x0: number; y0: number; x1: number; y1:
 /** The string tag a fingertip is pointing at, and how far towards changing it (0..1). */
 let tagDwell: { id: number; progress: number } | null = null;
 
+/** A string's name on its tag and preview: "Oud", or with a style other than Single, "Oud · Tremolo". */
+const withStyle = (name: string, style: StyleId) => (style === DEFAULT_STYLE ? name : `${name} · ${playingStyle(style).name}`);
+
 function drawStringTags(view: ViewTransform, dpr: number): void {
   stringTagBoxes = [];
   const onScreen = engine.board.strings.map((s) => ({ s, seg: screenSegment(s, view) }));
   // Every string's note name, so no tag covers one (tagLayout.ts).
   const notes = onScreen.filter((x) => x.seg).map((x) => noteLabelBox(x.seg![0], x.seg![1], noteName(x.s.note), dpr));
   const pinned = onScreen.filter((x): x is { s: TautString; seg: [Pt, Pt] } => x.s.state === 'pinned' && x.seg !== null);
-  const tags = pinned.map(({ s, seg }) => ({ a: seg[0], b: seg[1], ...measureTag(ctx, instrument(s.instrument).name, { size: 11 }, dpr) }));
+  const tags = pinned.map(({ s, seg }) => ({ a: seg[0], b: seg[1], ...measureTag(ctx, withStyle(instrument(s.instrument).name, s.style), { size: 11 }, dpr) }));
   const m = 6 * dpr;
   const at = placeTags(tags, notes, { x0: m, y0: m, x1: canvas.width - m, y1: canvas.height - m }, dpr);
   pinned.forEach(({ s }, i) => {
     const dwell = tagDwell?.id === s.id ? tagDwell.progress : 0;
-    const box = drawTag(ctx, instrument(s.instrument).name, at[i]!.x, at[i]!.y, { fill: theme.instrument[s.instrument], text: theme.memphisInk, shadow: dwell > 0 ? theme.memphisInk : theme.memphisPaper, size: 11 }, theme, dpr, 0.65 + 0.35 * Math.max(dwell, 0.0));
+    const box = drawTag(ctx, withStyle(instrument(s.instrument).name, s.style), at[i]!.x, at[i]!.y, { fill: theme.instrument[s.instrument], text: theme.memphisInk, shadow: dwell > 0 ? theme.memphisInk : theme.memphisPaper, size: 11 }, theme, dpr, 0.65 + 0.35 * Math.max(dwell, 0.0));
     stringTagBoxes.push({ id: s.id, box });
   });
 }
@@ -911,9 +924,14 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
     tip = toCanvasPt(h.hand.landmarks[LM.INDEX_TIP]!, view);
     break;
   }
+  const c = canvas.getBoundingClientRect();
+  stylePicker.point(now, tip, (el) => {
+    const r = el.getBoundingClientRect();
+    const pad = 3;
+    return { x0: (r.left - c.left - pad) * dpr, y0: (r.top - c.top - pad) * dpr, x1: (r.right - c.left + pad) * dpr, y1: (r.bottom - c.top + pad) * dpr };
+  });
   // Palette chips: their screen boxes, in canvas pixels.
   if (!paletteEl.hidden) {
-    const c = canvas.getBoundingClientRect();
     const targets: DwellTarget<InstrumentId>[] = paletteChips.map((b) => {
       const r = b.getBoundingClientRect();
       const pad = 6;
@@ -937,12 +955,22 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
  * instrument by finger", remembered on this device. A replay plays in its
  * own logged mode; live play goes back to this choice.
  */
-const choice = { fingers: loadFingerMode(), picked: 'guitar' as InstrumentId };
+const choice = { fingers: loadFingerMode(), picked: 'guitar' as InstrumentId, style: loadStyle() };
+
+/** The playing style for new strings: chosen on screen, remembered (ui/stylePicker.ts). */
+const stylePicker = new StylePicker($('style-picker'), (style, now) => {
+  ensureAudio();
+  choice.style = style;
+  saveStyle(style);
+  doAction({ type: 'style', style }, now);
+});
 
 /** Shows the palette and its chosen chip as the board has them (also after a replayed picker action). */
 function syncPickerUi(): void {
   const picked = engine.board.picker;
   paletteEl.hidden = picked === null || hud.hidden;
+  stylePicker.show(engine.board.style);
+  stylePicker.setHidden(!!hud.hidden);
   fingerModeButton.setAttribute('aria-pressed', String(picked === null));
   choiceSelect.value = picked ? 'picker' : 'fingers';
   if (picked) for (const b of paletteChips) b.setAttribute('aria-pressed', String(b.dataset.instrument === picked));
@@ -950,6 +978,7 @@ function syncPickerUi(): void {
 
 /** Puts the player's own choice on the board (at start, entering live play, and before a replay). */
 function applyChoice(now = performance.now()): void {
+  if (engine.board.style !== choice.style) doAction({ type: 'style', style: choice.style }, now);
   const want = choice.fingers ? null : choice.picked;
   if (engine.board.picker !== want) doAction({ type: 'picker', instrument: want }, now);
   else syncPickerUi();
@@ -1062,7 +1091,7 @@ function placeLookingBelowHints(now: number): void {
   const guideBottom = Math.max(...rects.map((r) => r.y + r.h)) / dpr;
   // The lowest the message may reach: above the controls and the palette, where they are beside it.
   const me = lookingEl.getBoundingClientRect();
-  const below = [hud, paletteEl]
+  const below = [hud, paletteEl, stylePicker.element]
     .filter((e) => !e.hidden)
     .map((e) => e.getBoundingClientRect())
     .filter((r) => r.width > 0)
@@ -1516,6 +1545,7 @@ const calibration = new CalibrationRunner(
 pipeline.act({ type: 'calibration', calibration: loadCalibration() }, 0);
 // The instrument picker by default; finger pairs if the player chose them ("Advanced: choose instrument by finger").
 pipeline.act({ type: 'picker', instrument: choice.fingers ? null : choice.picked }, 0);
+pipeline.act({ type: 'style', style: choice.style }, 0);
 syncPickerUi();
 resetCalibrationButton.disabled = loadCalibration() === null;
 
@@ -1692,6 +1722,7 @@ if (devMode) {
           return {
             id: s.id,
             instrument: s.instrument,
+            style: s.style,
             fingers: s.fingers,
             chosenBy: s.chosenBy,
             note: noteName(s.note),
@@ -1712,6 +1743,7 @@ if (devMode) {
         recording: recorder.isRecording,
         logsDecisions: recorder.logsDecisions,
         picker: engine.board.picker,
+        style: engine.board.style,
         paletteShown: !paletteEl.hidden,
         stringTags: stringTagBoxes.map((t) => ({ id: t.id, x: (t.box.x0 + t.box.x1) / 2 / dpr, y: (t.box.y0 + t.box.y1) / 2 / dpr })),
         lastCreated,

@@ -159,19 +159,21 @@ A new string is made only when **both hands pinch at the same time**; one-hand g
 
 Other pairs show a small "no instrument" hint.
 
-**Playing styles** (Phase 1b; fingers on each hand):
+**Playing styles.** Chosen on screen (`src/ui/stylePicker.ts`): one button with the current style's icon and name opens the seven, each with a line icon and a hint; tap, or point for 0.4 s (`dwell.ts`). Single by default, remembered on the device (localStorage `taut.style`). New strings take it, and their preview and tag say it ("Oud · Tremolo"; Single is not written out). Chosen on screen, every instrument can have every style. The list closes after a choice, on a tap elsewhere, or after 8 s unused. The style is an action in the decision log, so logs replay the same.
+
+**Counting fingers is not built:** there are no recordings of multi-finger pinches to test it with. The table's finger counts, and the rules under it, are for that later mode:
 
 | A | B | Style | Instrument from | Sound | Look |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 1 | Single | the finger pair | one note | one line |
 | 1 | 2 | Harmonic | the single finger (index guitar, middle violin, ring harp, pinky oud) | bell-like overtone an octave up | one line, still midpoint |
-| 1 | 3 | Arpeggio | the single finger | chord notes in turn, flick direction sets up or down | three lines lighting in turn |
+| 1 | 3 | Arpeggio | the single finger | chord notes in turn, flick direction sets up or down | three fanned lines lighting in turn |
 | 1 | 4 | Tremolo | the single finger | fast re-picking for about 1.5 s | one shivering line |
 | 2 | 2 | Double course | selected instrument | two strings an octave apart, slightly detuned | two close lines |
 | 3 | 3 | Chord | selected instrument | three-note chord from the scale, strummed 10–25 ms apart | three fanned lines |
 | 4 | 4 | Drone | selected instrument | soft note sounding until muted | thick line, breathing glow |
 
-Unequal multi-finger counts: the smaller wins. The **selected instrument** is the last drawn with single-finger pinches (Guitar at start) or a tapped legend chip. Bass and sitar have no single-finger key, so they skip Harmonic, Arpeggio and Tremolo in the first release.
+Unequal multi-finger counts: the smaller wins. The **selected instrument** is the last drawn with single-finger pinches (Guitar at start) or a tapped legend chip. Bass and sitar have no single-finger key, so they skip Harmonic, Arpeggio and Tremolo when fingers are counted.
 
 **Why count fingers rather than name them:** ring and pinky are tracking's weak points (fingertip F1 98% for thumb and index vs 94% for ring and pinky, [ShadowTouch](https://www.mingmingfan.com/papers/UIST23-ShadowTouch.pdf); 20% error on thumb–ring contact, [GestureGPT](https://arxiv.org/html/2310.12821v4)), and natural multi-finger pinches close from the index first. Safeguards: the preview label, calibration, Simple mode. Fit: a violin chord is a triple stop; harp arpeggios and oud tremolo are traditional; a sitar drone imitates its drone strings.
 
@@ -199,7 +201,7 @@ A **longer string plays a lower note**, notes evenly spaced along the length lik
 
 A string's motion is driven by the same numbers as its sound.
 
-**How a string is drawn:** four layers on one curve: Bloom 16 px, blur 11 (brightness follows amplitude); Glow 5 px, blur 2.6; Colour 2.2 px; Core 0.9 px #FFF8E7. The low tier draws a single halo without blur. A swinging string shows a faint lens of its swing width; anchors are a glowing dot with a white centre and a slowly pulsing ring; a spark runs along a string until it pins; pinned strings breathe (glow over about 4 s, a pixel of drift).
+**How a string is drawn:** four layers on one curve: Bloom 16 px, blur 11 (brightness follows amplitude); Glow 5 px, blur 2.6; Colour 2.2 px; Core 0.9 px #FFF8E7. The low tier draws a single halo without blur. A swinging string shows a faint lens of its swing width; a style draws the glow, colour and core once per line and one bloom (`src/render/styleLines.ts`; reduced motion: no shiver, breathing or turns); anchors are a glowing dot with a white centre and a slowly pulsing ring; a spark runs along a string until it pins; pinned strings breathe (glow over about 4 s, a pixel of drift).
 
 **How a plucked string moves:** fading standing waves
 
@@ -231,6 +233,8 @@ The camera fills the window; controls float on thin bars, clear of the notch and
 | Laptop, tablet | bottom right | right edge | panel bottom left |
 | Phone, portrait | row at the bottom centre (thumb reach), in the room below the image | low on the left, ending at the image's bottom edge | pill top right |
 | Phone, landscape | column on the right | left edge | readout beside the logo |
+
+**Style button:** on the camera image, because a pointing finger can't reach the room around it: under the palette on laptops, low on the right on upright phones (not at the very bottom, where the pointing hand would be out of view), beside the logo sideways. The list opens over the image and closes again.
 
 Messages (distance, camera slowing down, notes like "Six strings is the limit — the oldest one faded away") stack under the top bar, below the debug readout. "Looking for your hands…" sits just below the two dashed hand outlines (above them where there is no room), below the messages, never over the outlines or the palette (upright phones: beside the palette); the switch-player question is a small middle card, which closes by itself when the app settles the switch without it (a takeover after 8 s). A two-line toggle **"Advanced: choose instrument by finger"** (`aria-pressed`) sits with the controls. On phones the messages stay between the palette and the controls column, wrapping rather than running under them. A selected chip's text is at least 4.5:1 on its colour (light mode: indigo #15132B on Guitar, Harp, Bass and Sitar, white on Violin and Oud). Browser tests check at 390×844 and 844×390, with every hint shown (the slow-tracking one too), that nothing overlaps, and the chip contrast in light and dark.
 
@@ -321,7 +325,7 @@ Seven phases, each ending in a working app on laptops and phones; one phase per 
 - Name: Taut. Longer string = lower note, evenly spaced (every note equally easy to hit).
 - Phones are supported from the first release.
 - Picker mode stays the default until finger pairs reach 90% correct instruments in Guided play.
-- Styles: a single finger on one hand picks the instrument for Harmonic, Arpeggio and Tremolo; multi-finger strings use the selected instrument. Bass and sitar skip those three for now.
+- Styles are chosen on screen first; finger counts wait for recordings of multi-finger pinches. With finger counts: a single finger on one hand picks the instrument for Harmonic, Arpeggio and Tremolo; multi-finger strings use the selected instrument. Bass and sitar skip those three for now.
 - Simple mode is the default for first-time users; the guide unlocks the other styles.
 - Tracking starts from MediaPipe's own settings and adds a mechanism only when measured to help without costing smoothness (`new`).
 - The left/right label never decides alone (only ties, and palm vs back).

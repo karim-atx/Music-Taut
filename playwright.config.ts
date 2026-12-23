@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 4173;
+/** Set PORT when another copy of the project is already serving on this machine (its build would be tested instead). */
+const PORT = Number(process.env.PORT) || 4173;
 
 export default defineConfig({
   testDir: 'tests/e2e',
