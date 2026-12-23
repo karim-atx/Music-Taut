@@ -29,7 +29,7 @@ test('hand tracking fails to load: no camera left on, and Try again really retri
   // Hand tracking loads three times here; under a full parallel run that takes longer than the default minute.
   test.setTimeout(150_000);
   await countStreams(page);
-  await context.route('**/models/hand_landmarker.task', (r) => r.abort());
+  await context.route('**/models/hand_landmarker.task*', (r) => r.abort());
   await page.goto('./?dev=1');
   await expect.poll(async () => (await state(page)).trackerError, { timeout: 30_000 }).toContain('could not load');
   await expect(page.locator('#start-error')).toBeVisible();
@@ -42,7 +42,7 @@ test('hand tracking fails to load: no camera left on, and Try again really retri
   await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled({ timeout: 30_000 });
   expect(await liveTracks(page)).toBe(0);
   // The model is reachable again: Try again loads it and play starts, with one camera stream.
-  await context.unroute('**/models/hand_landmarker.task');
+  await context.unroute('**/models/hand_landmarker.task*');
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
   expect(await liveTracks(page)).toBe(1);

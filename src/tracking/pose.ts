@@ -4,16 +4,15 @@
  * far-away person whose hands need the zoomed-in crop (zoom.ts). Model and wasm come from this
  * site's public/ folder, like the hand model.
  */
-import { FilesetResolver, PoseLandmarker, type PoseLandmarkerResult } from '@mediapipe/tasks-vision';
+import { PoseLandmarker, type PoseLandmarkerResult } from '@mediapipe/tasks-vision';
+import { modelBytes, wasmFiles, whenLoaded } from './files';
 import type { Delegate, PoseFrame } from './workerProtocol';
 
-const base = import.meta.env.BASE_URL;
 const VISIBLE = 0.3;
 
-async function create(delegate: Delegate, useModule: boolean): Promise<PoseLandmarker> {
-  const fileset = await FilesetResolver.forVisionTasks(`${base}wasm`, useModule);
-  return PoseLandmarker.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: `${base}models/pose_landmarker_lite.task`, delegate },
+async function create(model: Promise<Uint8Array>, delegate: Delegate, useModule: boolean): Promise<PoseLandmarker> {
+  return PoseLandmarker.createFromOptions(wasmFiles(useModule), {
+    baseOptions: { modelAssetBuffer: whenLoaded(model), delegate },
     runningMode: 'VIDEO',
     // Up to 3 people (6 hands).
     numPoses: 3,
@@ -21,10 +20,11 @@ async function create(delegate: Delegate, useModule: boolean): Promise<PoseLandm
 }
 
 export async function createPoseLandmarker(useModule: boolean): Promise<PoseLandmarker> {
+  const model = modelBytes('pose_landmarker_lite');
   try {
-    return await create('GPU', useModule);
+    return await create(model, 'GPU', useModule);
   } catch {
-    return create('CPU', useModule);
+    return create(model, 'CPU', useModule);
   }
 }
 

@@ -1,4 +1,6 @@
-import { mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -88,6 +90,50 @@ function landingAtRoot(): Plugin {
   };
 }
 
+const WASM = ['wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm', 'wasm/vision_wasm_module_internal.js', 'wasm/vision_wasm_module_internal.wasm'];
+const MODELS = ['models/hand_landmarker.task', 'models/pose_landmarker_lite.task'];
+
+/** File → short hash of its content, for its address (src/tracking/files.ts). */
+function bigFileHashes(): Record<string, string> {
+  return Object.fromEntries([...WASM, ...MODELS].filter((f) => existsSync(`public/${f}`)).map((f) => [f, createHash('sha256').update(readFileSync(`public/${f}`)).digest('hex').slice(0, 10)]));
+}
+
+/**
+ * After the build: the models gzipped beside the originals, and the service worker (src/offline/sw.js) with the list
+ * of what playing offline needs. Runs after landingAtRoot.
+ */
+function offlineCopy(): Plugin {
+  let base = '/';
+  return {
+    name: 'taut-offline',
+    apply: 'build',
+    configResolved(config) {
+      base = config.base;
+    },
+    closeBundle() {
+      const hashes = bigFileHashes();
+      const versioned = (f: string, ending = '') => `${f}${ending}?v=${hashes[f]}`;
+      for (const f of MODELS) writeFileSync(`dist/${f}.gz`, gzipSync(readFileSync(`dist/${f}`), { level: 9 }));
+      const assets = readdirSync('dist/assets');
+      // Not the .woff fonts (browsers without .woff2 cannot run hand tracking either), nor what only the main-thread
+      // fallback and the dev tools load.
+      const forever = [...assets.filter((f) => !f.endsWith('.woff') && !/^(landmarker|selfTest)-/.test(f)).map((f) => `assets/${f}`), ...WASM.filter((f) => f.includes('module')).map((f) => versioned(f))];
+      // Pictures and icons that the pages, styles or scripts mention.
+      const text = ['dist/index.html', 'dist/play/index.html', 'dist/site.webmanifest', ...assets.filter((f) => /\.(js|css)$/.test(f)).map((f) => `dist/assets/${f}`)].map((f) => readFileSync(f, 'utf8')).join('\n');
+      const pictures = ['', 'illustrations/', 'landing/'].flatMap((d) => (existsSync(`dist/${d}`) ? readdirSync(`dist/${d}`) : []).filter((f) => /\.(svg|png|webp|ico|webmanifest)$/.test(f) && f !== 'share.png' && text.includes(`${d}${f}`)).map((f) => `${d}${f}`));
+      const fill: Record<string, string> = {
+        "'__BASE__'": JSON.stringify(base),
+        __FOREVER__: JSON.stringify(forever),
+        __MODELS_GZ__: JSON.stringify(MODELS.map((f) => versioned(f, '.gz'))),
+        __MODELS__: JSON.stringify(MODELS.map((f) => versioned(f))),
+        __OTHER__: JSON.stringify(pictures),
+      };
+      const sw = readFileSync('src/offline/sw.js', 'utf8');
+      writeFileSync('dist/sw.js', Object.entries(fill).reduce((s, [k, v]) => s.replace(k, () => v), sw));
+    },
+  };
+}
+
 // GitHub Pages serves the site from https://karim-atx.github.io/Music-Taut/,
 // so every asset path must start with /Music-Taut/.
 //
@@ -95,11 +141,12 @@ function landingAtRoot(): Plugin {
 // on your local network, so a phone can open it and use its camera (phones only
 // allow the camera on secure pages). It uses a self-signed certificate, so the
 // phone shows a warning once. Never used by `npm run build`.
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const phone = mode === 'phone';
   return {
     base: '/Music-Taut/',
-    plugins: [contentSecurityPolicy(), servePublicWasmModules(), landingAtRoot(), ...(phone ? [basicSsl({ name: 'taut-dev-phone' })] : [])],
+    define: { __TAUT_FILES__: JSON.stringify(command === 'build' ? bigFileHashes() : {}) },
+    plugins: [contentSecurityPolicy(), servePublicWasmModules(), landingAtRoot(), offlineCopy(), ...(phone ? [basicSsl({ name: 'taut-dev-phone' })] : [])],
     ...(phone ? { server: { host: true, port: 5174, strictPort: true } } : {}),
     build: {
       target: 'es2022',

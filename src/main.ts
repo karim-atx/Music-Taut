@@ -57,6 +57,7 @@ import { StringMenu } from './ui/stringMenu';
 import { listenToStage } from './ui/stageInput';
 import { TOUCH_PLAY, TouchPlay } from './gestures/touchPlay';
 import { TouchGestures, type Rect, type TouchIntent, type TouchString } from './gestures/touch';
+import { keepOffline, offline } from './offline/register';
 import { ScreenWakeLock } from './ui/wakeLock';
 import { baseThresholds } from './gestures/pinch';
 import { SideOnHint } from './gestures/sideHint';
@@ -337,6 +338,7 @@ function loadTracker(): Promise<Tracker> {
   return p;
 }
 let trackerReady: Promise<Tracker> = loadTracker();
+keepOffline(trackerReady);
 
 /** Play by touch is always on the start card; when the camera or hand tracking can't be used, it is the main offer. */
 function offerTouch(main: boolean): void {
@@ -2253,6 +2255,7 @@ if (devMode) {
         trackerReady: state.tracker !== null,
         trackerError: state.trackerError,
         wakeLock: wakeLock.held,
+        offline: offline.state,
         confirmShown: !confirmEl.hidden,
         // The camera image on screen (CSS px), how much of it shows, and the hand outlines (upright view tests).
         view: (() => {

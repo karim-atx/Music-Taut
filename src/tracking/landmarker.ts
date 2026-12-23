@@ -3,12 +3,11 @@
  * the main-thread fallback. Model and wasm come from this site's public/
  * folder; nothing is loaded from a CDN.
  */
-import { FilesetResolver, HandLandmarker, type HandLandmarkerResult } from '@mediapipe/tasks-vision';
+import { HandLandmarker, type HandLandmarkerResult } from '@mediapipe/tasks-vision';
 import type { Delegate } from './workerProtocol';
 import { TRACKING } from './config';
+import { modelBytes, wasmFiles, whenLoaded } from './files';
 import type { HandFrame } from './types';
-
-const base = import.meta.env.BASE_URL;
 
 /** Confidence thresholds: see TRACKING.confidence in config.ts. */
 export const HAND_CONFIDENCE = TRACKING.confidence;
@@ -17,10 +16,9 @@ export const HAND_CONFIDENCE = TRACKING.confidence;
  * `useModule`: the worker is an ES module worker, where MediaPipe loads its
  * wasm glue with import(), so it needs the ES-module build of that file.
  */
-async function create(delegate: Delegate, useModule: boolean, maxHands: number, confidence: typeof HAND_CONFIDENCE, runningMode: 'VIDEO' | 'IMAGE'): Promise<HandLandmarker> {
-  const fileset = await FilesetResolver.forVisionTasks(`${base}wasm`, useModule);
-  return HandLandmarker.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: `${base}models/hand_landmarker.task`, delegate },
+async function create(model: Promise<Uint8Array>, delegate: Delegate, useModule: boolean, maxHands: number, confidence: typeof HAND_CONFIDENCE, runningMode: 'VIDEO' | 'IMAGE'): Promise<HandLandmarker> {
+  return HandLandmarker.createFromOptions(wasmFiles(useModule), {
+    baseOptions: { modelAssetBuffer: whenLoaded(model), delegate },
     runningMode,
     numHands: maxHands,
     ...confidence,
@@ -40,12 +38,13 @@ export async function createLandmarker(
   cpuOnly = false,
   runningMode: 'VIDEO' | 'IMAGE' = 'VIDEO',
 ): Promise<{ landmarker: HandLandmarker; delegate: Delegate }> {
-  if (cpuOnly) return { landmarker: await create('CPU', useModule, maxHands, confidence, runningMode), delegate: 'CPU' };
+  const model = modelBytes('hand_landmarker');
+  if (cpuOnly) return { landmarker: await create(model, 'CPU', useModule, maxHands, confidence, runningMode), delegate: 'CPU' };
   try {
-    return { landmarker: await create('GPU', useModule, maxHands, confidence, runningMode), delegate: 'GPU' };
+    return { landmarker: await create(model, 'GPU', useModule, maxHands, confidence, runningMode), delegate: 'GPU' };
   } catch (err) {
     console.warn('GPU hand tracking unavailable, using CPU.', err);
-    return { landmarker: await create('CPU', useModule, maxHands, confidence, runningMode), delegate: 'CPU' };
+    return { landmarker: await create(model, 'CPU', useModule, maxHands, confidence, runningMode), delegate: 'CPU' };
   }
 }
 

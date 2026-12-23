@@ -13,6 +13,8 @@ export default defineConfig({
     // The app; the landing page is one level up (tests/e2e/landing.spec.ts).
     baseURL: `http://localhost:${PORT}/Music-Taut/play/`,
     trace: 'retain-on-failure',
+    // The offline copy (src/offline) has its own test; elsewhere it would only fetch 30 MB per test.
+    serviceWorkers: 'block',
   },
   projects: [
     {

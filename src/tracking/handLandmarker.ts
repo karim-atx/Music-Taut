@@ -5,13 +5,11 @@
  *
  * Add `?detect=main` to the URL to force the main thread (for comparing).
  */
-import { createLandmarker, increasingTimestamps, toHandFrames, warmUp } from './landmarker';
 import { TRACKING } from './config';
 import type { Delegate, FromPoseWorker, FromWorker, PoseFrame, ToPoseWorker, ToWorker } from './workerProtocol';
 import type { ZoomRect } from './zoom';
 import type { HandFrame } from './types';
 
-export { toHandFrames } from './landmarker';
 export type { Delegate } from './workerProtocol';
 
 export interface DetectResult {
@@ -53,6 +51,8 @@ export interface Tracker {
 
 async function createMainThreadTracker(maxHands: number, fixedHands: boolean, cpuOnly = false): Promise<Tracker> {
   const t0 = performance.now();
+  // Only when the worker cannot be used: MediaPipe's code is then loaded a second time, for this thread.
+  const { createLandmarker, increasingTimestamps, toHandFrames, warmUp } = await import('./landmarker');
   const { landmarker, delegate } = await createLandmarker(false, maxHands, undefined, cpuOnly);
   const loadMs = performance.now() - t0;
   const nextTs = increasingTimestamps();
