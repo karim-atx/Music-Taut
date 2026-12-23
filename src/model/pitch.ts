@@ -31,14 +31,21 @@ export const SCALES: Record<ScaleId, readonly number[]> = {
   minor: [0, 2, 3, 5, 7, 8, 10],
 };
 
+/** What notes a string can have: its scale, and whole octaves up or down from the instrument's middle. */
+export interface Tuning {
+  scale: ScaleId;
+  octave: number;
+}
+export const DEFAULT_TUNING: Tuning = { scale: 'pentatonic', octave: 0 };
+
 const inScale = (midi: number, scale: ScaleId) => SCALES[scale].includes(((midi % 12) + 12) % 12);
 
 /**
  * The instrument's default 2-octave window: centred in its full range, then
  * moved up to the nearest scale note so it holds 11 pentatonic notes.
- * `octave` shifts it (for the octave buttons in a later phase), kept inside the range.
+ * `octave` shifts it, kept inside the range (an instrument near its limit moves less than an octave).
  */
-export function noteWindow(id: InstrumentId, scale: ScaleId = 'pentatonic', octave = 0): number[] {
+export function noteWindow(id: InstrumentId, { scale, octave }: Tuning = DEFAULT_TUNING): number[] {
   const [lo, hi] = instrument(id).range;
   const span = PITCH.windowSemitones;
   let low = lo + Math.floor((hi - lo - span) / 2) + 12 * octave;
@@ -63,9 +70,9 @@ export class PitchTracker {
 
   constructor(
     readonly instrument: InstrumentId,
-    scale: ScaleId = 'pentatonic',
+    tuning: Tuning = DEFAULT_TUNING,
   ) {
-    this.notes = noteWindow(instrument, scale);
+    this.notes = noteWindow(instrument, tuning);
   }
 
   /**

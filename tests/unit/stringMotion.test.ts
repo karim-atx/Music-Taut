@@ -12,7 +12,7 @@ import { sagOf } from '../../src/render/strings';
 const string = (id: number, style: StyleId, note = 57, instrument: InstrumentId = 'guitar', y = 0): TautString => ({
   id, style, note, instrument, fingers: ['index', 'index'], chosenBy: 'picker', a: { x: -0.4, y }, b: { x: 0.4, y },
   aHand: null, bHand: null, aSlip: null, bSlip: null, aPinAt: null, bPinAt: null, state: 'pinned', createdAt: 0, pinnedAt: 0,
-  removedAt: null, lengthPalms: 4, palm: 0.2, maxLengthPalms: 4,
+  removedAt: null, lengthPalms: 4, palm: 0.2, maxLengthPalms: 4, tuning: { scale: 'pentatonic', octave: 0 },
 });
 const hit = { strength: 0.8, position: 0.3, direction: 1 };
 const motionOf = (...strings: TautString[]) => new StringMotions((id) => strings.find((s) => s.id === id));

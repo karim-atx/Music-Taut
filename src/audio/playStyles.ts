@@ -4,11 +4,12 @@
  * to the sample.
  */
 import { instrument, type InstrumentId } from '../model/instruments';
+import type { ScaleId } from '../model/pitch';
 import type { StyleId } from '../model/styles';
 
 /**
  * Semitones above the string's note that sound good with it, all in C major pentatonic, by the note's pitch class.
- * D has no triad in that scale: it gets an open fifth and octave, as do notes outside it (the other scales, later).
+ * D has no triad in that scale: it gets an open fifth and octave, as do notes outside it.
  */
 const OPEN = [0, 7, 12] as const;
 const CHORDS: Record<number, readonly [number, number, number]> = {
@@ -18,15 +19,25 @@ const CHORDS: Record<number, readonly [number, number, number]> = {
   7: [0, 5, 9], // G C E
   9: [0, 3, 7], // A C E
 };
+/** The same in C minor, where C E G would clash with the other strings' E flat. */
+const MINOR_CHORDS: typeof CHORDS = {
+  0: [0, 3, 7], // C E♭ G
+  2: [0, 3, 8], // D F B♭
+  3: [0, 4, 7], // E♭ G B♭
+  5: [0, 3, 7], // F A♭ C
+  7: [0, 3, 7], // G B♭ D
+  8: [0, 4, 7], // A♭ C E♭
+  10: [0, 4, 7], // B♭ D F
+};
 
 /**
  * The three notes of a string's chord, low to high. The string's own note is always one of them, normally the lowest;
  * near the top of the instrument's range, notes that would go past it move down an octave.
  */
-export function chordNotes(midi: number, id: InstrumentId): [number, number, number] {
+export function chordNotes(midi: number, id: InstrumentId, scale: ScaleId = 'pentatonic'): [number, number, number] {
   const hi = Math.max(midi, instrument(id).range[1]);
   const out: number[] = [];
-  for (const step of CHORDS[((midi % 12) + 12) % 12] ?? OPEN) {
+  for (const step of (scale === 'minor' ? MINOR_CHORDS : CHORDS)[((midi % 12) + 12) % 12] ?? OPEN) {
     let n = midi + step;
     while (n > hi || out.includes(n)) n -= 12;
     out.push(n);
@@ -67,7 +78,7 @@ export const DRONE = {
 
 export const TREMOLO = { rate: 14, seconds: 1.5 };
 
-export function styleNotes(style: StyleId, n: { midi: number; instrument: InstrumentId; direction: number; strength: number }): StyleNote[] {
+export function styleNotes(style: StyleId, n: { midi: number; instrument: InstrumentId; direction: number; strength: number; scale?: ScaleId | undefined }): StyleNote[] {
   const { midi } = n;
   const strength = Math.min(1, Math.max(0, n.strength));
   const down = n.direction >= 0;
@@ -83,7 +94,7 @@ export function styleNotes(style: StyleId, n: { midi: number; instrument: Instru
       return doubled(midi, n.instrument).map((m, i) => note({ midi: m, at: i * 0.004, level: LEVEL.double * (i ? 0.75 : 1), spread: i ? 0.12 : -0.12, damps: i === 0 }));
     case 'arpeggio':
     case 'chord': {
-      const notes = chordNotes(midi, n.instrument);
+      const notes = chordNotes(midi, n.instrument, n.scale);
       // A downward flick plays low to high, like a guitarist's down-stroke; harder is quicker.
       if (!down) notes.reverse();
       const gap = style === 'arpeggio' ? 0.12 - 0.03 * strength : 0.025 - 0.015 * strength;

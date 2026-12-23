@@ -11,10 +11,11 @@
  *   screen (which part of a string is visible, for plucking) and poses;
  * - player actions (`act`): Clear all, switching player, answering the
  *   switch question, a new calibration, the instrument picker, the playing
- *   style, fixing a string's instrument.
+ *   style, the scale and octave, fixing a string's instrument.
  * The decision log (dev/decisionLog.ts) records exactly these inputs.
  */
 import type { InstrumentId } from '../model/instruments';
+import type { Tuning } from '../model/pitch';
 import type { PlayerEvent } from '../model/players';
 import type { StringEvent, StringPart, TautString } from '../model/strings';
 import type { StyleId } from '../model/styles';
@@ -47,6 +48,8 @@ export type PlayAction =
   | { type: 'picker'; instrument: InstrumentId | null }
   /** The style every new string gets. */
   | { type: 'style'; style: StyleId }
+  /** The scale and octave every new string gets. */
+  | { type: 'tuning'; tuning: Tuning }
   | { type: 'set-instrument'; stringId: number; instrument: InstrumentId }
   | { type: 'set-style'; stringId: number; style: StyleId }
   /** Moving a string, or one end of it, by touch or mouse (camera space). */
@@ -124,6 +127,9 @@ export class PlayPipeline {
       case 'style':
         this.engine.board.setStyle(a.style);
         return { strings: [], player: [] };
+      case 'tuning':
+        board.setTuning(a.tuning);
+        return strings([]);
       case 'set-instrument': {
         const e = this.engine.board.setInstrument(a.stringId, a.instrument);
         return { strings: e ? [e] : [], player: [] };

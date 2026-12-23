@@ -36,6 +36,8 @@ export async function createStringNode(ctx: BaseAudioContext, options: WorkletOp
 export class AudioEngine {
   readonly ctx: AudioContext;
   private node: AudioWorkletNode | null = null;
+  /** The player's volume: only what is heard, never what a video records. */
+  private readonly volume: GainNode;
   readonly ready: Promise<void>;
   readonly silentSwitchFix: boolean;
 
@@ -43,9 +45,11 @@ export class AudioEngine {
   constructor() {
     this.silentSwitchFix = setPlaybackAudioSession();
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
+    this.volume = new GainNode(this.ctx);
+    this.volume.connect(this.ctx.destination);
     this.resume();
     this.ready = createStringNode(this.ctx).then((node) => {
-      node.connect(this.ctx.destination);
+      node.connect(this.volume);
       node.port.onmessage = (e: MessageEvent<FromWorklet>) => {
         if (e.data.type === 'droning') this.droningNow = new Set(e.data.ids);
       };
@@ -80,7 +84,7 @@ export class AudioEngine {
 
   private tapNode: MediaStreamAudioDestinationNode | null = null;
 
-  /** Everything the player hears as a stream, for recording. Null until the sound is ready. */
+  /** Everything played, at full volume, as a stream for recording. Null until the sound is ready. */
   recordingStream(): MediaStream | null {
     if (!this.node) return null;
     if (!this.tapNode) {
@@ -106,6 +110,11 @@ export class AudioEngine {
   /** The bow leaves the string. */
   bowEnd(stringId: number): void {
     this.send({ type: 'bowEnd', stringId });
+  }
+
+  /** 0 (silent) to 1 (as made). Squared: the ear hears loudness that way, so half way sounds about half as loud. */
+  setVolume(v: number): void {
+    this.volume.gain.setTargetAtTime(v * v, this.ctx.currentTime, 0.02);
   }
 
   private light = false;

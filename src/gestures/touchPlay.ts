@@ -8,7 +8,7 @@
  *   faster than hands in the air, so full strength needs more speed.
  */
 import type { InstrumentId } from '../model/instruments';
-import { PitchTracker } from '../model/pitch';
+import { PitchTracker, type Tuning } from '../model/pitch';
 import type { Pt } from '../tracking/space';
 import { GESTURES } from './config';
 import { INDEX_POINT, PluckDetector, type Pluck, type PluckString } from './pluck';
@@ -30,8 +30,8 @@ export class TouchPlay {
   preview: { a: Pt; b: Pt; note: number; instrument: InstrumentId } | null = null;
 
   /** The string being drawn reaches from a to b. True when its note changed. */
-  draw(a: Pt, b: Pt, instrument: InstrumentId): boolean {
-    this.pitch ??= new PitchTracker(instrument);
+  draw(a: Pt, b: Pt, instrument: InstrumentId, tuning?: Tuning): boolean {
+    this.pitch ??= new PitchTracker(instrument, tuning);
     const before = this.preview?.note;
     const note = this.pitch.update(Math.hypot(b.x - a.x, b.y - a.y) / TOUCH_PLAY.palm);
     this.preview = { a, b, note, instrument };

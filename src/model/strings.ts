@@ -47,7 +47,7 @@
  */
 import { GESTURES } from '../gestures/config';
 import { instrumentForPair, type Finger, type InstrumentId } from './instruments';
-import { PitchTracker } from './pitch';
+import { DEFAULT_TUNING, PitchTracker, type Tuning } from './pitch';
 import { DEFAULT_STYLE, type StyleId } from './styles';
 import { dist, type Pt } from '../tracking/space';
 
@@ -101,6 +101,8 @@ export interface TautString {
   bPinAt: number | null;
   /** MIDI note. */
   note: number;
+  /** The scale and octave it was made in: re-tuning it stays in them. */
+  tuning: Tuning;
   state: StringState;
   createdAt: number;
   pinnedAt: number | null;
@@ -192,6 +194,17 @@ export class StringBoard {
 
   get style(): StyleId {
     return this.styleNow;
+  }
+
+  /** The scale and octave every new string gets; those already made keep theirs. */
+  private tuningNow: Tuning = DEFAULT_TUNING;
+
+  setTuning(tuning: Tuning): void {
+    this.tuningNow = { ...tuning };
+  }
+
+  get tuning(): Tuning {
+    return this.tuningNow;
   }
 
   /** Changes a string's style. Returns the event, or null if nothing changed. */
@@ -291,7 +304,7 @@ export class StringBoard {
   grab(holder: string, id: number, part: StringPart, at: Pt): boolean {
     const s = this.pinnedString(id);
     if (!s || this.held(id) || this.grabs.has(holder)) return false;
-    this.grabs.set(holder, { id, part, from: { ...at }, a: { ...s.a }, b: { ...s.b }, note: s.note, lengthPalms: s.lengthPalms, pitch: new PitchTracker(s.instrument).resume(s.note), moved: false, before: this.snapshot() });
+    this.grabs.set(holder, { id, part, from: { ...at }, a: { ...s.a }, b: { ...s.b }, note: s.note, lengthPalms: s.lengthPalms, pitch: new PitchTracker(s.instrument, s.tuning).resume(s.note), moved: false, before: this.snapshot() });
     return true;
   }
 
@@ -425,7 +438,7 @@ export class StringBoard {
     }
     // Hand A is whichever is further left in camera space.
     const [ha, hb] = h1.point.x <= h2.point.x ? [h1, h2] : [h2, h1];
-    this.pitch = new PitchTracker(id);
+    this.pitch = new PitchTracker(id, this.tuningNow);
     this.palm = (ha.palm + hb.palm) / 2;
     const lengthPalms = dist(ha.point, hb.point) / this.palm;
     const s: TautString = {
@@ -443,6 +456,7 @@ export class StringBoard {
       aPinAt: null,
       bPinAt: null,
       note: this.pitch.update(lengthPalms),
+      tuning: this.tuningNow,
       state: 'live',
       createdAt: t,
       pinnedAt: null,
@@ -607,7 +621,8 @@ export class StringBoard {
       bSlip: null,
       aPinAt: null,
       bPinAt: null,
-      note: new PitchTracker(instrument).update(lengthPalms),
+      note: new PitchTracker(instrument, this.tuningNow).update(lengthPalms),
+      tuning: this.tuningNow,
       state: 'live',
       createdAt: t,
       pinnedAt: null,

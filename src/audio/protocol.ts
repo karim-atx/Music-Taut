@@ -1,5 +1,6 @@
 /** Messages from the page to the string-synthesis worklet. */
 import type { InstrumentId } from '../model/instruments';
+import type { ScaleId } from '../model/pitch';
 import type { StyleId } from '../model/styles';
 import type { OtherString } from './sympathy';
 
@@ -18,6 +19,8 @@ export interface NoteMessage {
   style?: StyleId;
   /** The string's MIDI note (for the chord notes of a style). */
   midi?: number;
+  /** The scale the string was made in (minor has its own chords); default 'pentatonic'. */
+  scale?: ScaleId;
   /** The other pinned strings: up to two an octave or a fifth away ring along (sympathy.ts). */
   others?: OtherString[];
 }
