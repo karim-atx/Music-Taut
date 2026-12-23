@@ -13,7 +13,7 @@ import { CameraError, checkFrameRate, onEachVideoFrame, prefersLowFrameRate, scr
 import { applyBlurSettings } from './camera/blur';
 import { AudioEngine } from './audio/engine';
 import type { OtherString } from './audio/sympathy';
-import { TICK, TWANG, VOICING } from './audio/voicing';
+import { TICK, TWANG } from './audio/voicing';
 import { pinchTips, type EngineOutput } from './gestures/engine';
 import { TIP, pinchPoint } from './gestures/pinch';
 import { PlayPipeline, type PlayAction } from './gestures/pipeline';
@@ -24,7 +24,6 @@ import { personAt } from './model/players';
 import { midiToHz, noteName } from './model/pitch';
 import type { StringEvent, TautString } from './model/strings';
 import { DEFAULT_STYLE, playingStyle, type StyleId } from './model/styles';
-import { Vibration, tauFromT60, visibleFrequency } from './model/vibration';
 import { DistanceHint } from './tracking/distanceHint';
 import { FAR_HINT, FarHint } from './tracking/farHint';
 import { checkSupport, checkTracking } from './tracking/support';
@@ -56,12 +55,14 @@ import { baseThresholds } from './gestures/pinch';
 import { SideOnHint } from './gestures/sideHint';
 import {
   PULSE_MS,
+  StringMotions,
   VideoLayer,
   bandHeights,
   measureTag,
   noteLabelBox,
   placeTags,
   drawBands,
+  drawEffects,
   drawHandOverlay,
   drawPickDots,
   drawPinchBars,
@@ -250,7 +251,8 @@ function onTierChange(ch: TierChange): void {
   if (state.source) state.source.tier = ch.to;
 }
 let audio: AudioEngine | null = null;
-const vibrations = new Map<number, Vibration>();
+/** How the strings move and what flies off them (render/stringMotion.ts). */
+const motion = new StringMotions((id) => engine.board.strings.find((s) => s.id === id));
 
 const wakeLock = new ScreenWakeLock();
 
@@ -415,18 +417,21 @@ function handleOutput(out: Pick<EngineOutput, 'strings' | 'plucks' | 'player'>, 
   handleStringEvents(out.strings, nowMs);
   for (const p of out.plucks) {
     const s = p.string;
-    audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan: p.pan, stringId: s.id, style: s.style, midi: s.note, others: otherStrings(s) });
-    vibrationFor(s).excite(nowMs, p.strength, p.position);
+    const others = otherStrings(s);
+    audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan: p.pan, stringId: s.id, style: s.style, midi: s.note, others });
+    // Moves as it sounds: from now, not from when the camera saw it.
+    motion.pluck(s, p, others, performance.now());
   }
   for (const e of out.player) {
     if (e.type === 'confirm') showConfirm(e.reason);
     else if (e.type === 'reset') {
       audio?.stop(120);
-      for (const v of vibrations.values()) v.stop();
+      motion.rest(nowMs);
       showToast('New player — strings cleared');
     } else if (e.type === 'released') {
       // Nobody is left to stop a drone.
       audio?.stop(600);
+      motion.rest(performance.now(), 600);
       showToast('Player left — the next person to pinch plays');
     }
   }
@@ -435,24 +440,21 @@ function handleOutput(out: Pick<EngineOutput, 'strings' | 'plucks' | 'player'>, 
   updateHud();
 }
 
-let lastBowWobble = -Infinity;
-
 /** Bowed violin strings: the sound follows the bow, and the string keeps quivering. */
 function handleBows(bows: EngineOutput['bows'], nowMs: number): void {
   for (const b of bows) {
     if (b.type === 'end' || !b.string) {
       audio?.bowEnd(b.stringId);
+      motion.bowEnd(b.stringId, nowMs);
       continue;
     }
     audio?.bow({ stringId: b.stringId, instrument: b.string.instrument, freq: midiToHz(b.string.note), pan: b.pan, speed: b.strength });
-    if (nowMs - lastBowWobble > 200) {
-      lastBowWobble = nowMs;
-      vibrationFor(b.string).excite(nowMs, 0.1 + 0.3 * b.strength, 0.5);
-    }
+    motion.bow(b.string, b.strength, nowMs);
   }
 }
 
 function handleStringEvents(events: readonly StringEvent[], nowMs: number): void {
+  motion.events(events, performance.now());
   for (const e of events) {
     // Changed under a drone: the old sound ends; the next flick plays the new one.
     if (e.type === 'style' || e.type === 'instrument') audio?.stop(150, e.string.id);
@@ -464,21 +466,15 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
     } else if (e.type === 'edited') {
       if (e.what === 'retune') {
         audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TWANG.strength, position: 0.5, direction: 1, pan: 0, stringId: e.string.id });
-        vibrationFor(e.string).excite(nowMs, 0.35, 0.5);
       }
     } else if (e.type === 'undone') {
       // What was ringing was the string as it no longer is.
-      for (const id of e.changed) {
-        audio?.stop(150, id);
-        vibrations.get(id)?.stop();
-      }
+      for (const id of e.changed) audio?.stop(150, id);
     } else if (e.type === 'muted') {
       audio?.stop(150, e.string.id);
-      vibrations.get(e.string.id)?.stop();
     } else if (e.type === 'pinned') {
-      // Snaps into place with a small twang and one quick wobble.
+      // Snaps into place with a small twang.
       audio?.play({ instrument: e.string.instrument, freq: midiToHz(e.string.note), strength: TWANG.strength, position: 0.5, direction: 1, pan: 0, stringId: e.string.id });
-      vibrationFor(e.string).excite(nowMs, 0.35, 0.5);
       // Guided play's stretch-and-pin tasks wait for this.
       pinchTest.stringPinned(e.string.id, e.string.note, nowMs);
     } else if (e.type === 'removed') {
@@ -491,11 +487,9 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
       pinchTest.stringMade(e.string.instrument, nowMs, e.string.id);
     } else if (e.type === 'instrument') {
       showToast(`Changed to ${instrument(e.string.instrument).name}`);
-      vibrationFor(e.string).excite(nowMs, 0.25, 0.5);
     } else if (e.type === 'style') {
       audio?.stop(150, e.string.id);
       showToast(`Changed to ${playingStyle(e.string.style).name}`);
-      vibrationFor(e.string).excite(nowMs, 0.25, 0.5);
     } else if (e.type === 'no-instrument') {
       showToast(`${cap(e.fingers[0])} + ${e.fingers[1]} makes no instrument — try matching fingers`);
     }
@@ -503,18 +497,6 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-function vibrationFor(s: TautString): Vibration {
-  let v = vibrations.get(s.id);
-  const freq = visibleFrequency(midiToHz(s.note));
-  const tau = tauFromT60(VOICING[s.instrument].t60);
-  // Another note or instrument since: it swings its new way.
-  if (!v || v.freq !== freq || v.tau !== tau) {
-    v = new Vibration(freq, tau);
-    vibrations.set(s.id, v);
-  }
-  return v;
-}
 
 /** Forgets the hands and the strings (`keepStrings`: the pinned strings stay, for a camera that stopped). */
 function resetHands(keepStrings = false): void {
@@ -534,7 +516,7 @@ function resetHands(keepStrings = false): void {
   lastMultiBody = -Infinity;
   cameraFpsHint.reset();
   cameraFpsHintEl.hidden = true;
-  vibrations.clear();
+  motion.clear();
   hideConfirm();
   updateHud();
 }
@@ -651,19 +633,25 @@ function draw(now: number): void {
   // Hands as drawn now: tracked hands predicted between detections (renderPredict.ts).
   const shown = drawnHands(pt(now));
   const drawable: DrawableString[] = [];
+  const glow = state.mode !== 'live' || !device?.mobile || TIERS[tiers.tier].glow;
+  const size = state.source ?? { width: 1280, height: 720, mirrored: true };
+  motion.reducedMotion = reducedMotion.matches;
+  motion.rich = glow;
+  motion.mirrored = size.mirrored;
+  motion.scale = (view.drawHeight / dpr) * (Math.min(size.width, size.height) / size.height);
+  motion.frame(now, audio?.droning);
   for (const s0 of engine.board.strings) {
     const s = s0.state === 'live' ? liveStringAsDrawn(s0, shown) : s0;
     const seg = screenSegment(s, view);
     if (!seg) continue;
     const fade = s.state === 'removing' ? Math.max(0, 1 - (pt(now) - (s.removedAt ?? pt(now))) / 450) : 1;
-    const v = vibrations.get(s.id) ?? null;
-    v?.prune(now);
     // Share of the slipping end's re-grab time left (the countdown ring).
     const left = (since: number | null, until: number | null) =>
       since === null || until === null || s.state !== 'live' ? null : Math.max(0, Math.min(1, (until - pt(now)) / Math.max(1, until - since)));
-    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade * (s.id === dragged?.id && dragged.off ? 0.35 : 1), selected: s.id === stringMenu.selected || s.id === dragged?.id, label: noteName(s.note), vibration: v, live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
+    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade * (s.id === dragged?.id && dragged.off ? 0.35 : 1), selected: s.id === stringMenu.selected || s.id === dragged?.id, label: noteName(s.note), vibration: motion.vibration(s.id), fx: motion.fx(s.id), live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
   }
-  drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches, state.mode !== 'live' || !device?.mobile || TIERS[tiers.tier].glow);
+  drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches, glow);
+  drawEffects(ctx, motion.particles, (p) => spaceToCanvas(p, size, view), theme, dpr, now);
   drawStringTags(view, dpr);
   updateStringMenu(view, dpr);
 
@@ -1302,7 +1290,6 @@ confirmCancel.addEventListener('click', () => answerConfirm(false));
 clearButton.addEventListener('click', () => {
   ensureAudio();
   audio?.stop(150);
-  for (const v of vibrations.values()) v.stop();
   doAction({ type: 'clear' });
 });
 
@@ -1914,6 +1901,7 @@ if (devMode) {
         fps: stats.fps,
         cameraFps: stats.cameraFps,
         drawMs: stats.drawMs,
+        particles: motion.particles.count(now),
         delegate: state.tracker?.delegate ?? null,
         thread: state.tracker?.thread ?? null,
         maxHands: state.tracker?.maxHands ?? null,
@@ -1944,6 +1932,7 @@ if (devMode) {
             note: noteName(s.note),
             midi: s.note,
             state: s.state,
+            swing: motion.vibration(s.id)?.amplitude(now) ?? 0,
             a: s.a,
             b: s.b,
             screen: seg ? seg.map((p) => ({ x: p.x / dpr, y: p.y / dpr })) : null,
@@ -1984,7 +1973,7 @@ if (devMode) {
     /** Sets every pinned string vibrating hard (for measuring render time). */
     pluckAll: () => {
       const now = performance.now();
-      for (const s of engine.board.strings) if (s.state === 'pinned') vibrationFor(s).excite(now, 1, 0.3);
+      for (const s of engine.board.strings) if (s.state === 'pinned') motion.pluck(s, { strength: 1, position: 0.3, direction: 1 }, [], now);
     },
     /** Runs the pinch test faster (for the browser tests). */
     pinchTestSpeed: (speed: number) => {

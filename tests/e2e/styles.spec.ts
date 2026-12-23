@@ -9,7 +9,7 @@ import { PlayPipeline } from '../../src/gestures/pipeline';
 import { fixtureText } from '../helpers/fixtures';
 import { otherHand, placed, recording, stringScenario } from '../helpers/synthetic';
 
-type S = { trackerReady: boolean; mode: string; style: string; view: { x: number; y: number; width: number; height: number }; strings: { style: string; state: string }[] };
+type S = { trackerReady: boolean; mode: string; style: string; view: { x: number; y: number; width: number; height: number }; strings: { style: string; state: string; swing: number }[] };
 const state = (page: Page) => page.evaluate(() => (window as unknown as { __taut: { state(): S } }).__taut.state());
 
 async function replay(page: Page, frames: LandmarkFrame[]): Promise<void> {
@@ -38,6 +38,25 @@ test('tap: the seven styles open, the chosen one goes on new strings and is reme
   await expect(page.locator('#style-list')).toBeHidden();
   await page.reload();
   await expect.poll(async () => (await state(page)).style).toBe('tremolo');
+});
+
+test('a drone string keeps moving for as long as it sounds', { tag: '@tracker' }, async ({ page }) => {
+  // One string, flicked once, then nothing for a long time.
+  const frames = stringScenario();
+  for (let t = 2500; t < 60_000; t += 100) frames.push({ t, hands: [] });
+  await page.goto('./?dev=1');
+  await expect.poll(async () => (await state(page)).trackerReady, { timeout: 40_000 }).toBe(true);
+  await page.locator('#load-input').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(recording([{ t: 0, hands: [] }, { t: 1000, hands: [] }]))) });
+  // Choosing it with a tap also lets the sound start.
+  await button(page).click();
+  await page.locator('#style-list').getByRole('button', { name: /Drone/ }).click();
+  await page.locator('#load-input').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(recording(frames))) });
+  await expect.poll(async () => (await state(page)).strings[0]?.state, { timeout: 10_000 }).toBe('pinned');
+  // (After a few seconds without hands the player counts as gone, which stops it.)
+  await expect.poll(async () => (await state(page)).strings[0]!.swing, { timeout: 5000 }).toBeGreaterThan(0.28);
+  await page.waitForTimeout(1500);
+  expect((await state(page)).strings[0]!.swing).toBeGreaterThan(0.28);
+  await expect.poll(async () => (await state(page)).strings[0]!.swing, { timeout: 10_000 }).toBeLessThan(0.02);
 });
 
 test('pointing at the style button opens it, and pointing at a style chooses it', { tag: '@tracker' }, async ({ page }) => {

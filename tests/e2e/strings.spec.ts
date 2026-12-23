@@ -24,6 +24,8 @@ interface State {
   people: { id: number; hands: number; screen: { x: number; y: number } }[];
   drawMs: number;
   looking: boolean;
+  /** Sparks and dust in the air. */
+  particles: number;
 }
 
 const state = (page: Page): Promise<State> => page.evaluate(() => (window as unknown as { __taut: { state(): State } }).__taut.state());
@@ -103,6 +105,50 @@ test('six strings vibrating with two coloured hands: render time', { tag: '@trac
   expect(s.strings).toHaveLength(6);
   console.log(`render ms with 6 vibrating strings + 2 coloured hands: ${samples.map((x) => x.toFixed(2)).join(', ')}`);
   expect(Math.max(...samples)).toBeLessThan(16);
+});
+
+type Api = { __taut: { state(): State; pluckAll(): void } };
+
+test('effects: plucks and deleting give a few particles, never more than the pool, and they are gone soon after', { tag: '@tracker' }, async ({ page }) => {
+  await replay(page, 'six.json', sixStringsScenario(20000));
+  await expect.poll(async () => (await state(page)).strings.filter((s) => s.state === 'pinned').length, { timeout: 15000 }).toBe(6);
+  const seen = await page.evaluate(async () => {
+    const { state, pluckAll } = (window as unknown as Api).__taut;
+    let most = 0;
+    // Ten flicks of every string in a second.
+    for (let i = 0; i < 10; i++) {
+      pluckAll();
+      await new Promise((r) => setTimeout(r, 100));
+      most = Math.max(most, state().particles);
+    }
+    return most;
+  });
+  expect(seen).toBeGreaterThan(0);
+  expect(seen).toBeLessThanOrEqual(96);
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  const dust = (await state(page)).particles;
+  expect(dust).toBeGreaterThan(6);
+  expect(dust).toBeLessThanOrEqual(96);
+  await expect.poll(async () => (await state(page)).particles, { timeout: 5000 }).toBe(0);
+});
+
+test('reduced motion: strings still answer a flick, with no particles', { tag: '@tracker' }, async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await replay(page, 'six.json', sixStringsScenario(20000));
+  await expect.poll(async () => (await state(page)).strings.filter((s) => s.state === 'pinned').length, { timeout: 15000 }).toBe(6);
+  const seen = await page.evaluate(async () => {
+    const { state, pluckAll } = (window as unknown as Api).__taut;
+    pluckAll();
+    let most = state().particles;
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      most = Math.max(most, state().particles);
+    }
+    return most;
+  });
+  expect(seen).toBe(0);
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  expect((await state(page)).particles).toBe(0);
 });
 
 for (const [w, h, name] of [

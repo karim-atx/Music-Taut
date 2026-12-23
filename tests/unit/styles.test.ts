@@ -25,27 +25,16 @@ describe('how a style looks', () => {
     expect(c[2]!.offset(1)).toBeGreaterThan(c[2]!.offset(0.5));
   });
 
-  it('Harmonic stands still at its middle, and swings beside it', () => {
-    const h = styleLook('harmonic', 0, 1, false);
-    expect(h.swing(0.5)).toBeCloseTo(0);
-    expect(h.swing(0.2)).toBeGreaterThan(0.5);
-    expect(h.midpoint).toBe(true);
+  it('Harmonic marks its middle', () => {
+    expect(styleLook('harmonic', 0, 1, false).midpoint).toBe(true);
   });
 
-  it('Arpeggio lights one line at a time, fewer than three changes a second', () => {
-    const lit = new Set<number>();
-    let changes = 0;
-    let last = -1;
-    for (let t = 0; t < 3000; t += 10) {
-      const a = styleLook('arpeggio', t, 0, false).lines.map((l) => l.alpha);
-      const i = a.indexOf(1);
-      expect(a.filter((x) => x === 1)).toHaveLength(1);
-      if (i !== last && last !== -1) changes++;
-      last = i;
-      lit.add(i);
-    }
-    expect(lit.size).toBe(3);
-    expect(changes / 3).toBeLessThan(3);
+  it('Arpeggio: a line lights up with its own note, and nothing changes at rest', () => {
+    const alphas = (t: number, glow?: (i: number) => number) => styleLook('arpeggio', t, 0, false, glow).lines.map((l) => l.alpha);
+    const rest = alphas(0);
+    expect(alphas(777)).toEqual(rest);
+    const second = alphas(0, (i) => (i === 1 ? 1 : 0));
+    expect(second).toEqual([rest[0], 1, rest[2]]);
   });
 
   it('with reduced motion nothing moves by itself', () => {
