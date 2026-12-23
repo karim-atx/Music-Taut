@@ -48,6 +48,8 @@ import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibra
 import { cameraChoice, fingerModeChoice, handLinesChoice, handToolsChoice, styleChoice, volumeChoice } from './ui/choiceStore';
 import './ui/theme';
 import { SoundHint } from './ui/soundHint';
+import { StartCard } from './ui/startCard';
+
 import { StylePicker } from './ui/stylePicker';
 import { Settings } from './ui/settings';
 import { CameraPicker } from './ui/cameraPicker';
@@ -121,12 +123,8 @@ function $<T extends HTMLElement>(id: string): T {
 const canvas = $<HTMLCanvasElement>('stage');
 const ctx = canvas.getContext('2d', { alpha: false })!;
 const video = $<HTMLVideoElement>('camera');
-const startCard = $<HTMLElement>('start-card');
-const startButton = $<HTMLButtonElement>('start-button');
-const touchButton = $<HTMLButtonElement>('touch-button');
-const touchOfferEl = $<HTMLElement>('touch-offer');
+const startCard = new StartCard();
 const touchHintEl = $<HTMLElement>('touch-hint');
-const startError = $<HTMLElement>('start-error');
 const debugReadout = $<HTMLElement>('debug-readout');
 const loopLine = document.createElement('span');
 loopLine.className = 'loop-line';
@@ -346,24 +344,15 @@ function loadTracker(): Promise<Tracker> {
   p.catch((err: unknown) => {
     // Shown at once, not only when Start is pressed, so nobody waits for hand tracking that will never come.
     state.trackerError = trackingSupport.ok
-      ? `Hand tracking could not load (${err instanceof Error ? err.message : String(err)}). Press Try again, or reload the page.`
+      ? `Hand tracking could not load (${err instanceof Error ? err.message : String(err)}).`
       : (trackingSupport.message ?? 'This browser cannot run hand tracking.');
     if (state.mode !== 'idle') return; // Start's own error handling reports it
-    startError.hidden = false;
-    startError.textContent = state.trackerError;
-    startButton.textContent = trackingSupport.ok ? 'Try again' : startButton.textContent;
-    offerTouch(true);
+    if (trackingSupport.ok) startCard.problem('tracker', state.trackerError);
+    else startCard.problem('browser', state.trackerError, 'Start camera');
   });
   return p;
 }
 let trackerReady: Promise<Tracker> = loadTracker();
-
-/** Play by touch is always on the start card; when the camera or hand tracking can't be used, it is the main offer. */
-function offerTouch(main: boolean): void {
-  touchOfferEl.hidden = !main;
-  touchButton.classList.toggle('primary', main);
-  startButton.classList.toggle('primary', !main);
-}
 
 // ---------- each detection result ----------
 
@@ -1583,7 +1572,7 @@ function touchFrame(now: number): void {
   touchHintEl.hidden = engine.board.strings.length > 0 || touchPlay.preview !== null || engine.board.canUndo;
 }
 
-touchButton.addEventListener('click', enterTouch);
+startCard.touch.addEventListener('click', enterTouch);
 
 /** Keeps the selected string's menu beside it, clear of the string, its tag and the other controls. */
 function updateStringMenu(view: ViewTransform, dpr: number): void {
@@ -1620,6 +1609,11 @@ function cameraSource(cam: CameraSession, tracker: Tracker): SourceInfo {
   return s;
 }
 
+function cameraProblem(err: unknown): void {
+  if (err instanceof CameraError) startCard.problem(err.kind, err.message);
+  else startCard.problem('other', 'The camera could not start.');
+}
+
 /** Counts the starts: a start that was overtaken by another, or by playing by touch, stops itself. */
 let startRun = 0;
 async function startLive(): Promise<void> {
@@ -1632,18 +1626,12 @@ async function startLive(): Promise<void> {
   state.startedAt = performance.now();
   state.foundHand = false;
   state.timing.startToLive = state.timing.startToFirstResult = state.timing.startToFirstHand = null;
-  startButton.disabled = true;
-  startButton.textContent = 'Starting…';
-  startError.hidden = true;
+  startCard.starting();
   const support = checkSupport();
   if (!support.ok) {
     wakeLock.release();
     state.mode = 'idle';
-    startButton.disabled = false;
-    startButton.textContent = 'Try again';
-    startError.hidden = false;
-    startError.textContent = support.message ?? 'This browser cannot run hand tracking.';
-    offerTouch(true);
+    startCard.problem(trackingSupport.ok ? 'unsupported' : 'browser', support.message);
     return;
   }
   // Hand tracking failed before: "Try again" really loads it again.
@@ -1655,10 +1643,7 @@ async function startLive(): Promise<void> {
   // Meanwhile the player chose to play by touch, or pressed Start again: this start is over, and its camera goes off.
   if (run !== startRun || state.mode !== 'starting') {
     if (camResult.status === 'fulfilled') camResult.value.stop();
-    if (state.mode !== 'starting') {
-      startButton.disabled = false;
-      startButton.textContent = 'Start camera';
-    }
+    if (state.mode !== 'starting') startCard.ready();
     return;
   }
   if (camResult.status === 'fulfilled' && trackerResult.status === 'fulfilled') {
@@ -1670,13 +1655,8 @@ async function startLive(): Promise<void> {
     state.camera = null;
     wakeLock.release();
     state.mode = 'idle';
-    startButton.disabled = false;
-    startButton.textContent = 'Try again';
-    startError.hidden = false;
-    const err = camResult.status === 'rejected' ? camResult.reason : (trackerResult as PromiseRejectedResult).reason;
-    startError.textContent =
-      err instanceof CameraError ? err.message : (state.trackerError ?? `Hand tracking could not load (${err instanceof Error ? err.message : String(err)}).`);
-    offerTouch(true);
+    if (camResult.status === 'rejected') cameraProblem(camResult.reason);
+    else startCard.problem('tracker', state.trackerError ?? 'Hand tracking could not load.');
     return;
   }
   // Strings pinned before the camera stopped are still there.
@@ -1738,8 +1718,8 @@ async function switchCamera(deviceId: string): Promise<void> {
     } catch (err2) {
       cameraPicker.setBusy(false);
       if (state.mode === 'live') {
-        leaveLive(err2 instanceof CameraError ? err2.message : 'The camera could not start again. Press Start camera to try once more.');
-        offerTouch(true);
+        leaveLive();
+        cameraProblem(err2);
       }
       return;
     }
@@ -1788,7 +1768,8 @@ function cameraEnded(cam: CameraSession): void {
     wakeLock.release();
     return;
   }
-  leaveLive('The camera stopped (it may have been unplugged or taken by another app). Press Start camera to turn it back on.');
+  leaveLive();
+  startCard.problem('stopped', '', 'Start camera');
 }
 
 /** Back to the start card; the strings stay for when play goes on. */
@@ -1804,8 +1785,8 @@ function toStartCard(keepView = false): void {
   syncPickerUi();
 }
 
-/** From live play back to the start card, camera off, with `message` on the card. */
-function leaveLive(message: string): void {
+/** From live play back to the start card, camera off; the caller says why on the card. */
+function leaveLive(): void {
   state.mode = 'idle';
   // A test, calibration or recording in progress ends with it.
   if (pinchTest.isRunning) $('pt-stop').click();
@@ -1820,10 +1801,6 @@ function leaveLive(message: string): void {
   toStartCard(true);
   stopPressure();
   sideHintEl.hidden = slowHintEl.hidden = soundHintEl.hidden = true;
-  startButton.disabled = false;
-  startButton.textContent = 'Start camera';
-  startError.hidden = false;
-  startError.textContent = message;
 }
 
 /** The hands were let go because a video's preview is open. */
@@ -1836,7 +1813,6 @@ function enterLive(): void {
   const keep = state.mode !== 'replay';
   state.mode = 'live';
   state.source = cameraSource(cam, tracker);
-  offerTouch(false);
   resetHands(keep);
   placeStringsFor(cam.mirrored);
   void cameraPicker.show(cam.deviceId, true);
@@ -1859,6 +1835,7 @@ function enterLive(): void {
     const ch = tiers.pressure(performance.now(), p);
     if (ch) onTierChange(ch);
   });
+  startCard.ready();
   startCard.hidden = true;
   hud.hidden = false;
   // Live play is in the player's own instrument choice (a replay may have left its logged one).
@@ -1940,7 +1917,7 @@ window.matchMedia('(orientation: portrait)').addEventListener('change', () => {
   if (state.camera && state.mode === 'live') void turnCamera(state.camera);
 });
 
-startButton.addEventListener('click', () => void startLive());
+startCard.start.addEventListener('click', () => void startLive());
 
 // ---------- dev tools ----------
 

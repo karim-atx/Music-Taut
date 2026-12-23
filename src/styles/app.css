@@ -1,4 +1,5 @@
 @import './tokens.css';
+@import './start.css';
 @import './settings.css';
 
 /*
@@ -130,59 +131,6 @@ body {
 .confetti .c8 {
   right: 3%;
   top: 52%;
-}
-
-/* ---------- Cards and panels ---------- */
-
-.card {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(440px, calc(100vw - 32px));
-  padding: 28px 24px 24px;
-  background: var(--ui-panel);
-  color: var(--ui-text);
-  border: 3px solid var(--ui-outline);
-  border-radius: 20px;
-  box-shadow: 6px 6px 0 var(--memphis-mint);
-  text-align: center;
-}
-
-.card h1 {
-  font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: clamp(1.5rem, 4vw, 1.9rem);
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-  margin: 0 0 10px;
-}
-
-.card p {
-  color: var(--ui-text-muted);
-  line-height: 1.5;
-  margin: 0 0 20px;
-}
-
-.card p.small {
-  font-size: 0.9rem;
-  margin-top: -8px;
-}
-
-.card .error {
-  color: var(--ui-text);
-  background: color-mix(in srgb, var(--memphis-coral) 22%, transparent);
-  border: 2px solid var(--memphis-coral);
-  border-radius: 12px;
-  padding: 8px 12px;
-}
-
-.start-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 12px;
 }
 
 /* ---------- Buttons ---------- */
@@ -768,18 +716,6 @@ button[aria-pressed='true'] {
   .topbar img.logo {
     width: 34px;
     height: 34px;
-  }
-  .card {
-    padding: 16px 20px;
-  }
-  .card h1 {
-    font-size: 1.35rem;
-    margin-bottom: 6px;
-  }
-  .card p {
-    margin-bottom: 10px;
-    font-size: 0.9rem;
-    line-height: 1.35;
   }
   .dev-panel {
     bottom: max(10px, env(safe-area-inset-bottom));
