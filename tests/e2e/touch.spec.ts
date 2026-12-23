@@ -115,3 +115,27 @@ test('strings drawn by touch stay when the camera is turned on, and touch still 
   await draw(300);
   expect(await pinned(page)).toHaveLength(2);
 });
+
+test('Play by touch while the camera is still starting: play stays by touch, whether the camera then comes or is refused', async ({ page }) => {
+  for (const ok of [true, false]) {
+    await page.addInitScript((allow) => {
+      const md = navigator.mediaDevices;
+      const real = MediaDevices.prototype.getUserMedia.bind(md);
+      md.getUserMedia = async (c) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        if (!allow) throw new DOMException('no', 'NotAllowedError');
+        return real(c);
+      };
+    }, ok);
+    await page.goto('./?dev=1');
+    await page.getByRole('button', { name: 'Start camera' }).click();
+    await page.getByRole('button', { name: 'Play by touch' }).click();
+    await page.waitForTimeout(2500);
+    expect((await state(page)).mode).toBe('touch');
+    await page.mouse.move(500, 300);
+    await page.mouse.down();
+    await page.mouse.move(800, 310, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await pinned(page)).length).toBe(1);
+  }
+});
