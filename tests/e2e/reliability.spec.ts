@@ -104,4 +104,36 @@ test('sound suspended while away (another app, the lock screen) resumes on retur
   await expect.poll(audioState).toBe('suspended');
   await page.mouse.click(5, 300);
   await expect.poll(audioState).toBe('running');
+  // The browser refuses to resume (iPhone after a call): a message says what to do, and goes when the sound is back.
+  await page.evaluate(() => {
+    const w = window as unknown as { __resume: typeof AudioContext.prototype.resume };
+    w.__resume = AudioContext.prototype.resume;
+    AudioContext.prototype.resume = () => Promise.reject(new DOMException('needs a tap', 'NotAllowedError'));
+  });
+  await page.evaluate(() => (window as unknown as Hooks).__taut.suspendAudio());
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('#sound-hint')).toBeVisible({ timeout: 10_000 });
+  await page.evaluate(() => (AudioContext.prototype.resume = (window as unknown as { __resume: typeof AudioContext.prototype.resume }).__resume));
+  // A finger counts as a tap for iPhone only when it lifts: the end of a touch must resume the sound too.
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch' })));
+  await expect.poll(audioState).toBe('running');
+  await expect(page.locator('#sound-hint')).toBeHidden();
+});
+
+test('Start pressed twice quickly opens one camera; a paused picture plays again on return', { tag: '@tracker' }, async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Chromium fake camera');
+  await countStreams(page);
+  await page.goto('./?dev=1');
+  await page.evaluate(() => {
+    const b = document.getElementById('start-button')!;
+    b.click();
+    b.click();
+  });
+  await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
+  expect(await page.evaluate(() => (window as unknown as { __streams: MediaStream[] }).__streams.length)).toBe(1);
+  const paused = () => page.evaluate(() => (document.getElementById('camera') as HTMLVideoElement).paused);
+  await page.evaluate(() => (document.getElementById('camera') as HTMLVideoElement).pause());
+  expect(await paused()).toBe(true);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(paused).toBe(false);
 });

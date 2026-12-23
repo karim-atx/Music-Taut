@@ -43,6 +43,7 @@ import { LoopStats, formatLoop, type FrameLoop } from './dev/loopStats';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
 import { loadFingerMode, saveFingerMode } from './ui/choiceStore';
+import { SoundHint } from './ui/soundHint';
 import { ScreenWakeLock } from './ui/wakeLock';
 import { baseThresholds } from './gestures/pinch';
 import { SideOnHint } from './gestures/sideHint';
@@ -130,6 +131,8 @@ const resetCalibrationButton = $<HTMLButtonElement>('reset-calibration-button');
 const distanceHintEl = $<HTMLElement>('distance-hint');
 const slowHintEl = $<HTMLElement>('slow-hint');
 const slowHint = new SlowHint();
+const soundHintEl = $<HTMLElement>('sound-hint');
+const soundHint = new SoundHint();
 const farHintEl = $<HTMLElement>('far-hint');
 const cameraFpsHintEl = $<HTMLElement>('camera-fps-hint');
 const toastEl = $<HTMLElement>('toast');
@@ -242,15 +245,31 @@ const vibrations = new Map<number, Vibration>();
 const wakeLock = new ScreenWakeLock();
 
 /**
- * Coming back to the page (another app, the lock screen): the browser may have suspended the sound and let go of
- * the screen lock; take both back. Any tap resumes the sound too (iOS allows that only inside a tap).
+ * Coming back to the page (another app, the lock screen): the browser may have suspended the sound, paused the
+ * camera picture and let go of the screen lock; take them back. Any tap tries again (iOS often allows it only inside
+ * a tap: for a finger that is its end, pointerup or touchend, not pointerdown).
  */
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   audio?.resume();
-  if (state.mode === 'live') void wakeLock.onVisible();
+  void wakeLock.onVisible();
+  resumeCamera();
 });
-window.addEventListener('pointerdown', () => audio?.resume(), { capture: true, passive: true });
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) {
+  window.addEventListener(type, () => {
+    audio?.resume();
+    void wakeLock.onVisible();
+    soundHint.tapped(performance.now());
+  }, { capture: true, passive: true });
+}
+
+/** The camera after a break: a paused picture plays again; a camera that ended meanwhile brings the start card back. */
+function resumeCamera(): void {
+  const cam = state.camera;
+  if (!cam) return;
+  if (cam.stream.getVideoTracks()[0]?.readyState === 'ended') cameraEnded(cam);
+  else if (video.paused) video.play().catch((err: unknown) => console.warn('The camera picture could not start again.', err));
+}
 
 /** Starts sound. Must run inside a tap or click handler. */
 function ensureAudio(): void {
@@ -430,10 +449,11 @@ function vibrationFor(s: TautString): Vibration {
   return v;
 }
 
-function resetHands(): void {
+/** Forgets the hands and the strings (`keepStrings`: the pinned strings stay, for a camera that stopped). */
+function resetHands(keepStrings = false): void {
   state.hands = [];
   state.play = null;
-  pipeline.reset();
+  pipeline.reset(keepStrings);
   predictor.reset();
   lastCreated = null;
   updateWrongButton();
@@ -485,7 +505,8 @@ function currentView(): ViewTransform {
 let lastBands = '';
 function setBandVars(view: ViewTransform): void {
   const dpr = dprNow();
-  const b = bandHeights(view, canvas.height);
+  // No image yet (the start card): the background fills the screen, no bands.
+  const b = state.source ? bandHeights(view, canvas.height) : { top: 0, bottom: 0 };
   const top = Math.round(b.top / dpr);
   const bottom = Math.round(b.bottom / dpr);
   const key = `${top},${bottom}`;
@@ -552,7 +573,7 @@ function draw(now: number): void {
     state.undrawnCapture = null;
   }
   videoLayer.draw(ctx, state.mode === 'live' ? video : null, view, theme);
-  drawBands(ctx, view, theme, dprNow());
+  if (state.source) drawBands(ctx, view, theme, dpr);
   setBandVars(view);
   placeHintsBetweenSides(now);
 
@@ -642,6 +663,7 @@ function draw(now: number): void {
   calibration.tick(now, null);
   if (state.mode === 'live') {
     cameraFpsHintEl.hidden = !cameraFpsHint.update(now);
+    soundHintEl.hidden = !soundHint.update(!audio || audio.ctx.state === 'running', now);
     slowHintEl.hidden = !slowHint.update(stats.fps, state.hands.length, now) || !cameraFpsHintEl.hidden;
   }
   updateDebug(now);
@@ -768,7 +790,9 @@ function guideRects(view: ViewTransform): { x: number; y: number; w: number; h: 
   const h = Math.min(vw, vh) / 3;
   const w = h * 0.75;
   const cy = y0 + vh * 0.52;
-  return [0.3, 0.7].map((f) => ({ x: x0 + vw * f - w / 2, y: cy - h / 2, w, h }));
+  // Upright phones: a little to the right, clear of the palette on the left.
+  const at = canvas.height > canvas.width && canvas.clientWidth <= 640 ? [0.36, 0.78] : [0.3, 0.7];
+  return at.map((f) => ({ x: x0 + vw * f - w / 2, y: cy - h / 2, w, h }));
 }
 
 function drawFramingGuide(view: ViewTransform, dpr: number): void {
@@ -873,12 +897,15 @@ let tagDwell: { id: number; progress: number } | null = null;
 function drawStringTags(view: ViewTransform, dpr: number): void {
   stringTagBoxes = [];
   const onScreen = engine.board.strings.map((s) => ({ s, seg: screenSegment(s, view) }));
+  // On the image, not in the room above and below it (upright phones), where no fingertip can point at it.
+  const y0 = Math.max(0, view.offsetY);
+  const y1 = Math.min(canvas.height, view.offsetY + view.drawHeight);
   // Every string's note name, so no tag covers one (tagLayout.ts).
   const notes = onScreen.filter((x) => x.seg).map((x) => noteLabelBox(x.seg![0], x.seg![1], noteName(x.s.note), dpr));
   const pinned = onScreen.filter((x): x is { s: TautString; seg: [Pt, Pt] } => x.s.state === 'pinned' && x.seg !== null);
   const tags = pinned.map(({ s, seg }) => ({ a: seg[0], b: seg[1], ...measureTag(ctx, instrument(s.instrument).name, { size: 11 }, dpr) }));
   const m = 6 * dpr;
-  const at = placeTags(tags, notes, { x0: m, y0: m, x1: canvas.width - m, y1: canvas.height - m }, dpr);
+  const at = placeTags(tags, notes, { x0: m, y0: y0 + m, x1: canvas.width - m, y1: y1 - m }, dpr);
   pinned.forEach(({ s }, i) => {
     const dwell = tagDwell?.id === s.id ? tagDwell.progress : 0;
     const box = drawTag(ctx, instrument(s.instrument).name, at[i]!.x, at[i]!.y, { fill: theme.instrument[s.instrument], text: theme.memphisInk, shadow: dwell > 0 ? theme.memphisInk : theme.memphisPaper, size: 11 }, theme, dpr, 0.65 + 0.35 * Math.max(dwell, 0.0));
@@ -1023,8 +1050,8 @@ function placeHintsBetweenSides(now: number): void {
   const pal = shownBox(paletteEl);
   const ctl = shownBox(hud);
   const left = pal && pal.right < vw / 2 ? Math.ceil(pal.right) : 0;
-  // The controls count only when they are a column on the right (phones sideways), not a row at the bottom.
-  const right = ctl && ctl.left > vw / 2 && ctl.height > ctl.width ? Math.ceil(vw - ctl.left) : 0;
+  // The controls count only when they are a column on the right (phones sideways; about as wide as tall), not a row.
+  const right = ctl && ctl.left > vw / 2 && ctl.height > 100 ? Math.ceil(vw - ctl.left) : 0;
   const key = `${left},${right}`;
   if (key === lastSides) return;
   lastSides = key;
@@ -1045,6 +1072,7 @@ function placeHintsBelowReadout(): void {
 
 const hintsEl = document.querySelector<HTMLElement>('.hints');
 let lastLookingPlaced = 0;
+let lastLookingTop = '';
 /**
  * Places "Looking for your hands…" 4 times a second: never over the hints above it (a phone in portrait with the
  * slow-camera hint, a toast and the distance hint can reach the middle of the screen), and never over the hand
@@ -1071,7 +1099,10 @@ function placeLookingBelowHints(now: number): void {
   let centre = guideBottom + 12 + half;
   if (centre + half > floor) centre = guideTop - 12 - half;
   if (hintsBottom) centre = Math.max(centre, hintsBottom + 10 + half);
-  document.documentElement.style.setProperty('--looking-top', `${Math.round(centre)}px`);
+  const top = `${Math.round(centre)}px`;
+  if (top === lastLookingTop) return;
+  lastLookingTop = top;
+  document.documentElement.style.setProperty('--looking-top', top);
 }
 
 function updateDebug(now: number): void {
@@ -1235,6 +1266,8 @@ function cameraSource(cam: CameraSession, tracker: Tracker): SourceInfo {
 async function startLive(): Promise<void> {
   // Sound needs this tap: start it before anything else.
   ensureAudio();
+  // Safari grants the screen lock only inside a tap too.
+  void wakeLock.request();
   state.mode = 'starting';
   state.startedAt = performance.now();
   state.foundHand = false;
@@ -1244,6 +1277,7 @@ async function startLive(): Promise<void> {
   startError.hidden = true;
   const support = checkSupport();
   if (!support.ok) {
+    wakeLock.release();
     state.mode = 'idle';
     startButton.disabled = false;
     startButton.textContent = 'Try again';
@@ -1264,6 +1298,7 @@ async function startLive(): Promise<void> {
     // Never leave the camera on without hand tracking: each "Try again" would open another stream.
     if (camResult.status === 'fulfilled') camResult.value.stop();
     state.camera = null;
+    wakeLock.release();
     state.mode = 'idle';
     startButton.disabled = false;
     startButton.textContent = 'Try again';
@@ -1273,19 +1308,23 @@ async function startLive(): Promise<void> {
       err instanceof CameraError ? err.message : (state.trackerError ?? `Hand tracking could not load (${err instanceof Error ? err.message : String(err)}).`);
     return;
   }
-  watchCameraEnd(state.camera);
-  enterLive();
+  // Strings pinned before the camera stopped are still there.
+  enterLive(true);
   state.timing.startToLive = performance.now() - state.startedAt;
   // In the background: drop to 640×480 if this camera is too slow at 1280×720,
   // then (phones) camera settings against motion blur (camera/blur.ts).
   const cam = state.camera;
-  void checkFrameRate(cam)
+  watchCameraEnd(cam);
+  // First the orientation: the phone may have been turned during the permission question, or have sent its image the
+  // other way round.
+  void turnCamera(cam)
+    .then(() => checkFrameRate(cam))
     .then(async (switched) => {
-      if (switched && state.camera && state.tracker && state.mode === 'live') state.source = cameraSource(state.camera, state.tracker);
+      if (switched) syncSource();
       const track = cam.stream.getVideoTracks()[0];
       if (!track) return;
       cameraInfo = await applyBlurSettings(track, video, { mobile: prefersLowFrameRate(), shortExposure: new URLSearchParams(location.search).get('exposure') === 'short' });
-      if (state.camera === cam && state.tracker && state.mode === 'live') state.source = cameraSource(cam, state.tracker);
+      if (state.camera === cam) syncSource();
     })
     .catch((err: unknown) => console.warn('Could not read or set the camera settings.', err));
 }
@@ -1296,24 +1335,42 @@ async function startLive(): Promise<void> {
  */
 function watchCameraEnd(cam: CameraSession): void {
   const track = cam.stream.getVideoTracks()[0];
-  track?.addEventListener('ended', () => {
-    if (state.camera !== cam) return;
-    leaveLive('The camera stopped (it may have been unplugged or taken by another app). Press Start camera to turn it back on.');
-  }, { once: true });
+  // It may have ended already, while hand tracking was still loading.
+  if (track?.readyState === 'ended') cameraEnded(cam);
+  track?.addEventListener('ended', () => cameraEnded(cam), { once: true });
+  // After a call or another app took it for a moment, the picture can stay paused.
+  track?.addEventListener('unmute', () => state.camera === cam && resumeCamera());
+}
+
+function cameraEnded(cam: CameraSession): void {
+  if (state.camera !== cam) return;
+  if (state.mode === 'replay') {
+    // A replay does not need it; stopping the replay goes back to the start card.
+    cam.stop();
+    state.camera = null;
+    wakeLock.release();
+    return;
+  }
+  leaveLive('The camera stopped (it may have been unplugged or taken by another app). Press Start camera to turn it back on.');
 }
 
 /** From live play back to the start card, camera off, with `message` on the card. */
 function leaveLive(message: string): void {
+  state.mode = 'idle';
+  // A test, calibration or recording in progress ends with it.
+  if (pinchTest.isRunning) $('pt-stop').click();
+  if (calibration.isRunning) $('cal-cancel').click();
   if (recorder.isRecording) recordButton.click();
+  for (const b of [recordButton, calibrateButton, ...testButtons]) b.disabled = true;
   state.stopFrameLoop?.();
   state.stopFrameLoop = null;
   state.camera?.stop();
   state.camera = null;
-  state.mode = 'idle';
-  state.source = null;
-  resetHands();
+  // state.source stays: the pinned strings keep their place on the screen until the camera is back.
+  resetHands(true);
+  stopPressure();
   wakeLock.release();
-  hideConfirm();
+  sideHintEl.hidden = slowHintEl.hidden = soundHintEl.hidden = true;
   startCard.hidden = false;
   hud.hidden = true;
   lookingEl.hidden = true;
@@ -1324,18 +1381,19 @@ function leaveLive(message: string): void {
   startError.textContent = message;
 }
 
-function enterLive(): void {
+function enterLive(keepStrings = false): void {
   const cam = state.camera;
   const tracker = state.tracker;
   if (!cam || !tracker) return;
   state.mode = 'live';
   state.source = cameraSource(cam, tracker);
-  resetHands();
+  resetHands(keepStrings);
   void wakeLock.request();
   stats.reset();
   loopStats.reset();
   slowHint.reset();
   slowHintEl.hidden = true;
+  soundHint.reset();
   device = readDeviceInfo(tracker.delegate);
   tiers = new TierController(fixedTier ?? initialTier(device), TIER_CONFIG, fixedTier !== null);
   applyTier(tiers.tier);
@@ -1360,6 +1418,8 @@ function enterLive(): void {
   state.stopFrameLoop?.();
   state.stopFrameLoop = onEachVideoFrame(video, (now, captured) => {
     if (state.mode !== 'live') return;
+    // (Not every browser sends 'resize' for a camera that turned.)
+    if (video.videoWidth > 0 && (video.videoWidth !== state.source?.width || video.videoHeight !== state.source.height)) syncSource();
     stats.addCameraFrame(now);
     cameraFpsHint.frame(now);
     placeLookingBelowHints(now);
@@ -1400,20 +1460,24 @@ function enterLive(): void {
 }
 
 // The camera image size can change (rotation, lower resolution): keep the source in step.
-video.addEventListener('resize', () => {
+function syncSource(): void {
   if (state.mode !== 'live' || !state.camera || !state.tracker || video.videoWidth === 0) return;
   state.camera.width = video.videoWidth;
   state.camera.height = video.videoHeight;
-  state.source = cameraSource(state.camera, state.tracker);
-});
+  state.source = { ...state.source, ...cameraSource(state.camera, state.tracker) };
+}
+video.addEventListener('resize', syncSource);
+
+/** Asks the camera for the screen's orientation; a refusal keeps the image as it is (the view copes). */
+function turnCamera(cam: CameraSession): Promise<void> {
+  return cam.setOrientation(screenIsPortrait()).then(syncSource, (err: unknown) => console.warn('Could not re-orient the camera.', err));
+}
 
 // Phones and tablets: ask the camera for a portrait or landscape image to match
 // the screen. The stream keeps running and sound is not touched.
 window.matchMedia('(orientation: portrait)').addEventListener('change', () => {
   resizeCanvas();
-  const cam = state.camera;
-  if (!cam || state.mode !== 'live') return;
-  void cam.setOrientation(screenIsPortrait()).catch((err: unknown) => console.warn('Could not re-orient the camera.', err));
+  if (state.camera && state.mode === 'live') void turnCamera(state.camera);
 });
 
 startButton.addEventListener('click', () => void startLive());
@@ -1628,6 +1692,7 @@ stopReplayButton.addEventListener('click', () => {
   devStatus.textContent = 'Replay stopped.';
   if (state.camera && state.tracker) {
     enterLive();
+    void turnCamera(state.camera);
   } else {
     state.mode = 'idle';
     state.source = null;
