@@ -129,3 +129,33 @@ describe('undo', () => {
     expect(p.act({ type: 'undo' }, 3030).strings).toEqual([]);
   });
 });
+
+it('undo of a move, with a string made while it was held, removes only the move', () => {
+  const b = new StringBoard();
+  b.add({ x: -0.3, y: 0 }, { x: 0.3, y: 0 }, 0.14, 'guitar', 0);
+  b.grab('touch', 1, 'whole', { x: 0, y: 0 });
+  b.drag('touch', { x: 0, y: 0.1 });
+  b.add({ x: -0.3, y: 0.3 }, { x: 0.3, y: 0.3 }, 0.14, 'guitar', 500); // the hands pin one meanwhile
+  b.drag('touch', { x: 0, y: 0.2 });
+  b.drop('touch', 1000);
+  b.undo(2000);
+  expect(b.strings.find((s) => s.id === 2)!.state).toBe('pinned');
+  expect(b.strings[0]!.a.y).toBe(0);
+  b.undo(2100);
+  expect(b.strings.map((s) => [s.id, s.state, s.a.y])).toEqual([[1, 'pinned', 0], [2, 'removing', 0.3]]);
+});
+
+it('undo of a move, with a string made while it was held, removes only the move', () => {
+  const b = new StringBoard();
+  b.add({ x: -0.3, y: 0 }, { x: 0.3, y: 0 }, 0.14, 'guitar', 0);
+  b.grab('touch', 1, 'whole', { x: 0, y: 0 });
+  b.drag('touch', { x: 0, y: 0.1 });
+  b.add({ x: -0.3, y: 0.3 }, { x: 0.3, y: 0.3 }, 0.14, 'guitar', 500); // the hands pin one meanwhile
+  b.drag('touch', { x: 0, y: 0.2 });
+  b.drop('touch', 1000);
+  b.undo(2000);
+  expect(b.strings.find((s) => s.id === 2)!.state).toBe('pinned');
+  expect(b.strings[0]!.a.y).toBe(0);
+  b.undo(2100);
+  expect(b.strings.map((s) => [s.id, s.state, s.a.y])).toEqual([[1, 'pinned', 0], [2, 'removing', 0.3]]);
+});

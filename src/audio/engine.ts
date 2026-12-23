@@ -92,6 +92,8 @@ export class AudioEngine {
 
   /** Plays a flick in the string's style. A flick on a droning string stops the drone (player.ts). */
   play(note: Omit<NoteMessage, 'type'>): void {
+    // While the sound is paused (a call), notes would pile up and all play at once afterwards.
+    if (this.ctx.state !== 'running') return;
     this.send({ type: 'pluck', ...note });
   }
 

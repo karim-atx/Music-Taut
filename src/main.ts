@@ -533,6 +533,9 @@ function resetHands(keepStrings = false): void {
   state.play = null;
   touchGestures.reset();
   touchPlay.endDraw();
+  stringMenu.close();
+  dragged = null;
+  dragHintEl.hidden = true;
   if (keepStrings) pipeline.resetHands(pt(performance.now()));
   else pipeline.reset();
   predictor.reset();
@@ -1545,7 +1548,10 @@ function cameraSource(cam: CameraSession, tracker: Tracker): SourceInfo {
   return s;
 }
 
+/** Counts the starts: a start that was overtaken by another, or by playing by touch, stops itself. */
+let startRun = 0;
 async function startLive(): Promise<void> {
+  const run = ++startRun;
   // Sound needs this tap: start it before anything else.
   ensureAudio();
   // Safari grants the screen lock only inside a tap too.
@@ -1574,6 +1580,15 @@ async function startLive(): Promise<void> {
     trackerReady = loadTracker();
   }
   const [camResult, trackerResult] = await Promise.allSettled([state.camera ? Promise.resolve(state.camera) : startCamera(video, { deviceId: loadCamera() }), trackerReady]);
+  // Meanwhile the player chose to play by touch, or pressed Start again: this start is over, and its camera goes off.
+  if (run !== startRun || state.mode !== 'starting') {
+    if (camResult.status === 'fulfilled') camResult.value.stop();
+    if (state.mode !== 'starting') {
+      startButton.disabled = false;
+      startButton.textContent = 'Start camera';
+    }
+    return;
+  }
   if (camResult.status === 'fulfilled' && trackerResult.status === 'fulfilled') {
     state.camera = camResult.value;
     state.tracker = trackerResult.value;
