@@ -48,7 +48,7 @@ export function onePoleFor(ratio: number, w1: number, w2: number): number {
 }
 
 /** Small deterministic noise source, so renders are repeatable. */
-export class Noise {
+class Noise {
   constructor(private s = 0x9e3779b9) {}
   next(): number {
     let x = this.s;
