@@ -3,7 +3,7 @@
  * The build fills in the lists and puts it at the top of the site (vite.config.ts); it never runs in `npm run dev`.
  *
  * It must never keep anyone on an old version:
- * - Pages always come from the network; the stored copy is only for when there is none.
+ * - Pages always come from the network; the stored copy is only for when there is none, or no answer within 6 seconds.
  * - Files whose address names their content (assets/…-hash, …?v=hash) come from the store when it has them: such an
  *   address can only ever mean that one file. Anything else also comes from the network first.
  * - The stored pages are replaced only once every file of the new version is stored, and only then are the old files
@@ -35,15 +35,37 @@ self.addEventListener('fetch', (e) => {
   else e.respondWith(networkFirst(req, url));
 });
 
+/** After a page had no answer in time, its other files don't wait again: until then the stored ones come first. */
+let deadUntil = 0;
+
 async function networkFirst(req, url) {
-  try {
-    // Asks the server whether its copy is still the same, instead of trusting a recent one.
-    return await fetch(req, { cache: 'no-cache' });
-  } catch (err) {
+  const stored = async () => {
     const store = await caches.open(STORE);
-    const hit = (await store.match(url.pathname)) || (req.mode === 'navigate' && (await store.match(`${url.pathname}/`)));
+    return (await store.match(url.pathname)) || (req.mode === 'navigate' && (await store.match(`${url.pathname}/`))) || undefined;
+  };
+  if (req.mode !== 'navigate' && Date.now() < deadUntil) {
+    const hit = await stored().catch(() => undefined);
+    if (hit) return hit;
+  }
+  // Asks the server whether its copy is still the same, instead of trusting a recent one.
+  const answer = fetch(req, { cache: 'no-cache' });
+  // Connected, but nothing comes through (train wifi): the stored copy, if there is one.
+  let timer;
+  const late = new Promise((give) => {
+    timer = setTimeout(() => stored().then((hit) => {
+      if (!hit) return;
+      deadUntil = Date.now() + 20_000;
+      give(hit);
+    }, () => {}), 6000);
+  });
+  try {
+    return await Promise.race([answer, late]);
+  } catch (err) {
+    const hit = await stored();
     if (hit) return hit;
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

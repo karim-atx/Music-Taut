@@ -118,15 +118,15 @@ function offlineCopy(): Plugin {
       // Not the .woff fonts (browsers without .woff2 cannot run hand tracking either), nor what only the main-thread
       // fallback and the dev tools load.
       const forever = [...assets.filter((f) => !f.endsWith('.woff') && !/^(landmarker|selfTest)-/.test(f)).map((f) => `assets/${f}`), ...WASM.filter((f) => f.includes('module')).map((f) => versioned(f))];
-      // Pictures and icons that the pages, styles or scripts mention.
+      // Pictures and icons that the pages, styles or scripts mention (illustrations without their ending: the app adds it).
       const text = ['dist/index.html', 'dist/play/index.html', 'dist/site.webmanifest', ...assets.filter((f) => /\.(js|css)$/.test(f)).map((f) => `dist/assets/${f}`)].map((f) => readFileSync(f, 'utf8')).join('\n');
-      const pictures = ['', 'illustrations/', 'landing/'].flatMap((d) => (existsSync(`dist/${d}`) ? readdirSync(`dist/${d}`) : []).filter((f) => /\.(svg|png|webp|ico|webmanifest)$/.test(f) && f !== 'share.png' && text.includes(`${d}${f}`)).map((f) => `${d}${f}`));
+      const pictures = ['', 'illustrations/', 'landing/'].flatMap((d) => (existsSync(`dist/${d}`) ? readdirSync(`dist/${d}`) : []).filter((f) => /\.(svg|png|webp|ico|webmanifest)$/.test(f) && f !== 'share.png' && text.includes(d === 'illustrations/' ? f.replace(/\.\w+$/, '') : `${d}${f}`)).map((f) => `${d}${f}`));
       const fill: Record<string, string> = {
         "'__BASE__'": JSON.stringify(base),
         __FOREVER__: JSON.stringify(forever),
         __MODELS_GZ__: JSON.stringify(MODELS.map((f) => versioned(f, '.gz'))),
         __MODELS__: JSON.stringify(MODELS.map((f) => versioned(f))),
-        __OTHER__: JSON.stringify(pictures),
+        __OTHER__: JSON.stringify(['theme.js', ...pictures]),
       };
       const sw = readFileSync('src/offline/sw.js', 'utf8');
       writeFileSync('dist/sw.js', Object.entries(fill).reduce((s, [k, v]) => s.replace(k, () => v), sw));

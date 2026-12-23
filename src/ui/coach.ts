@@ -58,8 +58,8 @@ export class Coach {
     window.addEventListener('resize', () => this.place());
   }
 
-  /** Every drawn frame. `style`: the name on the style button now. */
-  show(what: { tip: PlayTip } | { step: GuideStep; way: PlayWay; style: string } | null): void {
+  /** Every drawn frame. `style`: the name on the style button now. `skip`: the tip stands in for a guide step, which can still be skipped. */
+  show(what: { tip: PlayTip; skip: boolean } | { step: GuideStep; way: PlayWay; style: string } | null): void {
     const key = JSON.stringify(what);
     if (key === this.shown) return;
     this.shown = key;
@@ -74,7 +74,7 @@ export class Coach {
       this.picture.hidden = picture === null;
       if (picture) this.picture.src = `${import.meta.env.BASE_URL}illustrations/${picture}.webp`;
       $('coach-count').textContent = step && step !== 'style' ? `${STEPS.indexOf(step) + 1}/3` : '';
-      this.button.hidden = step === null;
+      this.button.hidden = 'tip' in what && !what.skip;
       this.button.textContent = step === 'style' ? 'Got it' : 'Skip';
     }
     this.place();

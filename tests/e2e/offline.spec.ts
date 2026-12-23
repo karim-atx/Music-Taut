@@ -20,12 +20,15 @@ let site: string;
 let server: Server | null = null;
 let port = 0;
 let asked: string[] = [];
+/** Connected, but no answer ever comes (train wifi). */
+let hanging = false;
 
 /** Serves `site`; like some hosts, a missing file is answered with a web page. */
 async function online(): Promise<void> {
   server = createServer((req, res) => {
     const path = decodeURI(req.url!.split('?')[0]!);
     asked.push(req.url!);
+    if (hanging) return;
     let file = join(site, path.slice(BASE.length));
     if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
     if (!path.startsWith(BASE) || !existsSync(file)) file = join(site, 'index.html');
@@ -48,6 +51,7 @@ test.beforeEach(async () => {
   cpSync('dist', site, { recursive: true });
   port = 0;
   asked = [];
+  hanging = false;
   await online();
 });
 test.afterEach(async () => {
@@ -77,6 +81,12 @@ test('after one visit Taut opens and plays with the internet gone', { tag: '@tra
   test.setTimeout(180_000);
   await open(page);
   await outcome(page).toBe('kept');
+  // Also what only shows when something is wrong, and the colours.
+  expect(await stored(page)).toEqual(expect.arrayContaining(['theme.js', 'illustrations/problem-camera-blocked.webp', 'illustrations/problem-too-dark.webp']));
+  // A connection that never answers: the stored copy after a few seconds.
+  hanging = true;
+  await page.goto(`http://localhost:${port}${BASE}`, { waitUntil: 'commit', timeout: 20_000 });
+  await expect(page.getByRole('heading').first()).toBeVisible();
   await noInternet();
   await open(page);
   await page.getByRole('button', { name: 'Start camera' }).click();

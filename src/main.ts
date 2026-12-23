@@ -470,6 +470,8 @@ function doAction(a: PlayAction, now = performance.now()): void {
 
 /** Strings plucked by touch or mouse so far (read by the browser tests). */
 let touchPlucks = 0;
+/** Volume 0 is remembered, so a returning player hears nothing: said once a visit. */
+let saidSilent = false;
 
 /** A plucked string sounds and swings. `pan`: left on screen is left in the mix (default: from where it was plucked). */
 function sound(s: TautString, p: { strength: number; position: number; direction: 1 | -1; pan?: number }): void {
@@ -478,6 +480,10 @@ function sound(s: TautString, p: { strength: number; position: number; direction
   guide.played(performance.now());
   controls.played();
   audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan, stringId: s.id, style: s.style, midi: s.note, scale: s.scale, others });
+  if (soundSettings.volume === 0 && !saidSilent) {
+    saidSilent = true;
+    showToast('Volume is off. Turn it up in Settings.');
+  }
   // Moves as it sounds: from now, not from when the camera saw it.
   motion.pluck(s, p, others, performance.now());
 }
@@ -876,7 +882,7 @@ function updateCoach(now: number, drawn: readonly DrawableString[], hands: reado
   const step = playing && !pinchTest.isRunning && !calibration.isRunning && !(state.mode === 'live' && guiding()) ? guide.step : null;
   const tip = state.mode === 'live' ? currentTip : null;
   const way = state.mode !== 'touch' ? 'hands' : mouseOnly.matches ? 'mouse' : 'touch';
-  coach.show(tip ? { tip } : step ? { step, way, style: playingStyle(engine.board.style).name } : null);
+  coach.show(tip ? { tip, skip: step !== null } : step ? { step, way, style: playingStyle(engine.board.style).name } : null);
   const css = (p: Pt) => ({ x: p.x / dpr, y: p.y / dpr });
   coach.behind(
     now,
@@ -1765,7 +1771,7 @@ function tuneCamera(cam: CameraSession): void {
       const max = track.getCapabilities?.().width?.max;
       if (small) farSize.never('camera too slow');
       else if (new URLSearchParams(location.search).has('res')) farSize.never('fixed by ?res');
-      else if (max !== undefined && max < FAR_SIZE.large.width) farSize.never('camera has no larger picture');
+      else if ((max !== undefined && max < FAR_SIZE.large.width) || noLargePicture.has(track.label)) farSize.never('camera has no larger picture');
     })
     .catch((err: unknown) => console.warn('Could not read or set the camera settings.', err));
 }
@@ -1773,6 +1779,8 @@ function tuneCamera(cam: CameraSession): void {
 /** The larger camera picture for far players; null until the camera has been tuned. */
 let farSize: FarSize | null = null;
 let lastPluckAt = -Infinity;
+/** Cameras that did not give the larger picture: not asked again this visit (each try makes the view jump). */
+const noLargePicture = new Set<string>();
 
 /** After each detection: a larger or smaller camera picture, if the distance asks for it and nothing is going on. */
 function sizeForDistance(cam: CameraSession, hands: readonly HandFrame[], now: number): void {
@@ -1791,6 +1799,7 @@ function sizeForDistance(cam: CameraSession, hands: readonly HandFrame[], now: n
   void cam.setLarge(want === 'large').then(
     (ok) => {
       far.settled(performance.now(), ok ? want : 'usual', ok ? undefined : 'the camera did not give it');
+      if (!ok && want === 'large') noLargePicture.add(cam.stream.getVideoTracks()[0]?.label ?? '');
       if (state.camera === cam) syncSource();
       console.info(`Camera: ${want} picture${ok ? '' : ' refused'} (${cam.width}×${cam.height})${far.note ? `: ${far.note}` : ''}.`);
     },
