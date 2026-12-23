@@ -175,7 +175,7 @@ Other pairs show a small "no instrument" hint.
 | --- | --- | --- | --- | --- | --- |
 | 1 | 1 | Single | the finger pair | one note | one line |
 | 1 | 2 | Harmonic | the single finger (index guitar, middle violin, ring harp, pinky oud) | bell-like overtone an octave up | one line, still midpoint |
-| 1 | 3 | Arpeggio | the single finger | chord notes in turn, flick direction sets up or down | three fanned lines lighting in turn |
+| 1 | 3 | Arpeggio | the single finger | chord notes in turn, flick direction sets up or down | three fanned lines lighting as their notes sound |
 | 1 | 4 | Tremolo | the single finger | fast re-picking for about 1.5 s | one shivering line |
 | 2 | 2 | Double course | selected instrument | two strings an octave apart, slightly detuned | two close lines |
 | 3 | 3 | Chord | selected instrument | three-note chord from the scale, strummed 10–25 ms apart | three fanned lines |
@@ -210,26 +210,28 @@ A **longer string plays a lower note**, notes evenly spaced along the length lik
 
 A string's motion is driven by the same numbers as its sound.
 
-**How a string is drawn:** four layers on one curve: Bloom 16 px, blur 11 (brightness follows amplitude); Glow 5 px, blur 2.6; Colour 2.2 px; Core 0.9 px #FFF8E7. The low tier draws a single halo without blur. A swinging string shows a faint lens of its swing width; a style draws the glow, colour and core once per line and one bloom (`src/render/styleLines.ts`; reduced motion: no shiver, breathing or turns); anchors are a glowing dot with a white centre and a slowly pulsing ring; a spark runs along a string until it pins; pinned strings breathe (glow over about 4 s, a pixel of drift).
+**How a string is drawn** (`src/render/strings.ts`): four layers on one curve: Bloom 16 px, blur 11 (brightness follows the sound); Glow 5 px, blur 2.6; Colour 2.2 px; Core 0.9 px #FFF8E7. The low tier draws a single halo without blur. A style draws the glow, colour and core once per line and one bloom (`styleLines.ts`; the first line is the lowest note's; an arpeggio's lines rest at stepped brightness). Anchors are a glowing dot with a white centre; a gleam runs along a string until it pins; pinned strings breathe (glow over about 4 s, a pixel of drift). The note name stands still while the string swings.
 
-**How a plucked string moves:** fading standing waves
+**How a plucked string moves** (`src/model/vibration.ts`): fading standing waves
 
 ```latex
-y(x,t) = \sum_{n=1}^{6} A_n \sin\left(\frac{n \pi x}{L}\right) \cos(2 \pi f_n t) \, e^{-t/\tau}
+y(x,t) = \sum_{n=1}^{6} A_n \sin\left(\frac{n \pi x}{L}\right) \cos(2 \pi f_n t) \, e^{-t/\tau_n}
 ```
 
-Aₙ from the pluck position (near an end: a sharp kink; middle: a smooth arc), height from flick strength, τ from the instrument's decay; frequencies slowed to be visible, keeping their ratios.
+Aₙ from the pluck position (near an end: a sharp kink that runs along the string; middle: a smooth arc), height from flick strength, first swing the way the finger went; frequencies slowed to be visible, keeping their ratios. τₙ from the instrument's voicing (`decayTime`, `earlyLoss`, shared with the synthesis): a quick first drop, a long tail, upper harmonics fading sooner. Everything is a function of time, so the screen and a recording can draw the same moment.
+
+**Styles in motion** (`src/render/stringMotion.ts`, from the sound's own note list, `playStyles.ts`): each chord, arpeggio and double line starts when its note sounds and lights up then; tremolo is struck again with every stroke while its light only fades; harmonic swings in halves around a still middle; a drone moves for as long as `AudioEngine.droning` lists it; a bowed string keeps a small steady swing; strings ringing along shimmer in the harmonic they share.
 
 **Hand tracking overlay:** for every hand, 21 joint dots, lines along fingers and palm, fingertip rings (filled while pinching), corner brackets and a label ("HAND A · INDEX PINCH · 98%"); a setting can hide it for recordings.
 - **Pinch ring:** as a finger's score builds, a ring at the pinch point fills in the colour of the instrument it would make; one short pulse when it triggers (no growth with reduced motion). Main player's hands only (anyone's before there is one).
 - **The skeleton shows the instrument:** ink when not pinching; one hand pinching previews its same-finger instrument; both show the pair's instrument (or stay default, tagged "No instrument"); hands holding a string keep its colour, fading back after letting go; other people's hands faded grey. Changes cross-fade over about 150 ms from the current mix. A name tag above each pinching hand means colour is never the only cue.
 - **Debug view** (`?dev=1`): "Colour hands by source" (full frame cyan, re-find pink, pose seed orange, zoom violet, coasting grey, drawn 50 ms+ ahead yellow, with age) and "Raw MediaPipe only".
 
-**Effects** (Phase 2): hand found → skeleton; pinch locks → a small flash per anchor; stretching → slight sag, note above the middle; pin → one wobble and a soft glow burst; pluck → a wave, brighter glow, a few sparks; ringing → glow fades with the sound, faint afterimage; mute → stiffens and dims; delete → frays into particles.
+**Effects:** pinch locks → a small ring opens at that end; stretching → slight sag; pin → one wobble and a soft glow; pluck → a wave of light to both ends, a small flare and 3–7 sparks at the finger, a faint afterimage while it swings; mute → stiffens and dims, then comes back; delete → frays into dashes and dust; undo → just fades in or out. Effects on a string travel with it (`DrawableString.fx`, drawn by `drawStrings`); sparks and dust are one fixed pool of 96 (`particles.ts`, drawn by `drawEffects` in any canvas). The low tier has no particles, afterimage or strings ringing along.
 
 **Camera treatment:** mirrored, darkened to about 35%, slightly desaturated, on a display canvas (tracking gets the original frames). With segmentation: a faint outline glow, darker room.
 
-**Comfort:** no full-screen flashes; pluck flashes small and under three per second (WCAG 2.3.1). Reduced motion: no sparks, afterimages or blinking; smaller swings.
+**Comfort:** no full-screen flashes; small flashes at most twice a second in one area (`flashLimit.ts`), and a string's light stays up between fast flicks instead of flaring each time (WCAG 2.3.1: under three). Reduced motion: no sparks, dust, waves, flares, afterimages or blinking; swings at 35%; a tremolo is one fading stroke.
 
 ## UI layout
 
