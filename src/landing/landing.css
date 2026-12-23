@@ -1,6 +1,9 @@
 /* Landing page: the Memphis style from docs/PLAN.md, as flat colour fields. */
+:root { color-scheme: light dark; }
+/* The colours chosen in the app's settings (public/theme.js). */
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
 :root {
-  color-scheme: light dark;
   --ink: #1d1b3a;
   --paper: #fff4e2;
   --ground: light-dark(#fff4e2, #15132b);

@@ -72,6 +72,11 @@ body {
   width: auto;
 }
 
+[data-theme='light'] .wordmark.on-dark,
+[data-theme='dark'] .wordmark.on-light {
+  display: none;
+}
+
 /* ---------- Confetti (decorative, kept to the edges) ---------- */
 
 .confetti {
@@ -921,18 +926,16 @@ button[aria-pressed='true'] {
 .palette [data-instrument='bass'] { --chip: #3DF0A0; }
 .palette [data-instrument='sitar'] { --chip: #FF7A3D; }
 
-@media (prefers-color-scheme: light) {
-  .palette [data-instrument='guitar'] { --chip: #D98A00; }
-  .palette [data-instrument='violin'] { --chip: #E0245E; }
-  .palette [data-instrument='harp'] { --chip: #0094C6; }
-  .palette [data-instrument='oud'] { --chip: #6B47DC; }
-  .palette [data-instrument='bass'] { --chip: #00A36A; }
-  .palette [data-instrument='sitar'] { --chip: #E0561A; }
-  /* Selected chip text: at least 4.5:1 on each light string colour (indigo 4.76–6.54, white 4.58–5.90). */
-  .palette button[aria-pressed='true'] { color: var(--memphis-indigo); }
-  .palette [data-instrument='violin'][aria-pressed='true'],
-  .palette [data-instrument='oud'][aria-pressed='true'] { color: #FFFFFF; }
-}
+[data-theme='light'] .palette [data-instrument='guitar'] { --chip: #D98A00; }
+[data-theme='light'] .palette [data-instrument='violin'] { --chip: #E0245E; }
+[data-theme='light'] .palette [data-instrument='harp'] { --chip: #0094C6; }
+[data-theme='light'] .palette [data-instrument='oud'] { --chip: #6B47DC; }
+[data-theme='light'] .palette [data-instrument='bass'] { --chip: #00A36A; }
+[data-theme='light'] .palette [data-instrument='sitar'] { --chip: #E0561A; }
+/* Selected chip text: at least 4.5:1 on each light string colour (indigo 4.76–6.54, white 4.58–5.90). */
+[data-theme='light'] .palette button[aria-pressed='true'] { color: var(--memphis-indigo); }
+[data-theme='light'] .palette [data-instrument='violin'][aria-pressed='true'],
+[data-theme='light'] .palette [data-instrument='oud'][aria-pressed='true'] { color: #FFFFFF; }
 
 #hand-tools-button[aria-pressed='true'],
 #finger-mode-button[aria-pressed='true'] {
@@ -1166,11 +1169,9 @@ button[aria-pressed='true'] {
   color: var(--memphis-coral);
 }
 
-@media (prefers-color-scheme: light) {
-  /* Coral on Paper is too faint for a thin icon. */
-  .string-menu .delete .line-icon {
-    color: #c43324;
-  }
+/* Coral on Paper is too faint for a thin icon. */
+[data-theme='light'] .string-menu .delete .line-icon {
+  color: #c43324;
 }
 
 .pinch-testing .string-menu,

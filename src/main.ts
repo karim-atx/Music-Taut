@@ -45,7 +45,8 @@ import { decisionOf } from './dev/decisionLog';
 import { LoopStats, formatLoop, type FrameLoop } from './dev/loopStats';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
-import { loadCamera, loadFingerMode, loadHandTools, loadStyle, saveCamera, saveFingerMode, saveHandTools, saveStyle } from './ui/choiceStore';
+import { cameraChoice, fingerModeChoice, handToolsChoice, styleChoice } from './ui/choiceStore';
+import './ui/theme';
 import { SoundHint } from './ui/soundHint';
 import { StylePicker } from './ui/stylePicker';
 import { MorePanel } from './ui/morePanel';
@@ -1128,13 +1129,13 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
  * instrument by finger", remembered on this device. A replay plays in its
  * own logged mode; live play goes back to this choice.
  */
-const choice = { fingers: loadFingerMode(), picked: 'guitar' as InstrumentId, style: loadStyle(), handTools: loadHandTools() };
+const choice = { fingers: fingerModeChoice.load(), picked: 'guitar' as InstrumentId, style: styleChoice.load(), handTools: handToolsChoice.load() };
 
 /** The playing style for new strings: chosen on screen, remembered (ui/stylePicker.ts). */
 const stylePicker = new StylePicker($('style-picker'), (style, now) => {
   ensureAudio();
   choice.style = style;
-  saveStyle(style);
+  styleChoice.save(style);
   doAction({ type: 'style', style }, now);
 }, () => {
   morePanel.setOpen(false);
@@ -1169,7 +1170,7 @@ function applyChoice(now = performance.now()): void {
 /** "Advanced: choose instrument by finger": on (finger pairs) or off (the instrument picker). Remembered. */
 function setFingerMode(on: boolean): void {
   choice.fingers = on;
-  saveFingerMode(on);
+  fingerModeChoice.save(on);
   applyChoice();
 }
 
@@ -1181,7 +1182,7 @@ function choosePicked(id: InstrumentId, now = performance.now()): void {
 fingerModeButton.addEventListener('click', () => setFingerMode(engine.board.picker !== null));
 handToolsButton.addEventListener('click', () => {
   choice.handTools = !engine.tools.enabled;
-  saveHandTools(choice.handTools);
+  handToolsChoice.save(choice.handTools);
   doAction({ type: 'tools', on: choice.handTools });
 });
 choiceSelect.addEventListener('change', () => setFingerMode(choiceSelect.value === 'fingers'));
@@ -1637,7 +1638,7 @@ async function startLive(): Promise<void> {
     state.trackerError = null;
     trackerReady = loadTracker();
   }
-  const [camResult, trackerResult] = await Promise.allSettled([state.camera ? Promise.resolve(state.camera) : startCamera(video, { deviceId: loadCamera() }), trackerReady]);
+  const [camResult, trackerResult] = await Promise.allSettled([state.camera ? Promise.resolve(state.camera) : startCamera(video, { deviceId: cameraChoice.load() }), trackerReady]);
   // Meanwhile the player chose to play by touch, or pressed Start again: this start is over, and its camera goes off.
   if (run !== startRun || state.mode !== 'starting') {
     if (camResult.status === 'fulfilled') camResult.value.stop();
@@ -1715,7 +1716,7 @@ async function switchCamera(deviceId: string): Promise<void> {
   let cam: CameraSession;
   try {
     cam = await startCamera(video, { deviceId, only: true });
-    saveCamera(deviceId);
+    cameraChoice.save(deviceId);
   } catch (err) {
     console.warn('Could not switch cameras.', err);
     try {

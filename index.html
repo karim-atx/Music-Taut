@@ -12,6 +12,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <meta name="apple-mobile-web-app-title" content="Taut" />
+    <script src="/theme.js"></script>
     <title>Taut — Pull music out of thin air</title>
   </head>
   <body>
@@ -32,10 +33,8 @@
 
     <header class="topbar">
       <img class="logo" src="/favicon.svg" alt="" />
-      <picture>
-        <source srcset="/wordmark-light.svg" media="(prefers-color-scheme: light)" />
-        <img class="wordmark" src="/wordmark.svg" alt="Taut" />
-      </picture>
+      <img class="wordmark on-dark" src="/wordmark.svg" alt="Taut" />
+      <img class="wordmark on-light" src="/wordmark-light.svg" alt="Taut" />
     </header>
 
     <section id="start-card" class="card" aria-labelledby="start-title">
