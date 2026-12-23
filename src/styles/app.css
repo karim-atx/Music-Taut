@@ -626,6 +626,14 @@ button[aria-pressed='true'] {
   --shadow: var(--memphis-lilac);
 }
 
+.more-panel small {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: 0.74rem;
+}
+
 /*
  * Phones in portrait: controls in a row at the bottom, within thumb reach;
  * the folded dev tools pill sits top right.
@@ -832,6 +840,7 @@ button[aria-pressed='true'] {
   .palette [data-instrument='oud'][aria-pressed='true'] { color: #FFFFFF; }
 }
 
+#hand-tools-button[aria-pressed='true'],
 #finger-mode-button[aria-pressed='true'] {
   background: var(--memphis-sun);
   color: var(--memphis-ink);

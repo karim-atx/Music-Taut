@@ -43,7 +43,7 @@ import { decisionOf } from './dev/decisionLog';
 import { LoopStats, formatLoop, type FrameLoop } from './dev/loopStats';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
-import { loadFingerMode, loadStyle, saveFingerMode, saveStyle } from './ui/choiceStore';
+import { loadFingerMode, loadHandTools, loadStyle, saveFingerMode, saveHandTools, saveStyle } from './ui/choiceStore';
 import { StylePicker } from './ui/stylePicker';
 import { MorePanel } from './ui/morePanel';
 import { StringMenu } from './ui/stringMenu';
@@ -162,6 +162,7 @@ const choiceSelect = $<HTMLSelectElement>('choice-select');
 const intendedSelect = $<HTMLSelectElement>('intended-select');
 const wrongInstrumentButton = $<HTMLButtonElement>('wrong-instrument-button');
 const paletteEl = $<HTMLElement>('palette');
+const handToolsButton = $<HTMLButtonElement>('hand-tools-button');
 const fingerModeButton = $<HTMLButtonElement>('finger-mode-button');
 const paletteChips = [...paletteEl.querySelectorAll<HTMLButtonElement>('button[data-instrument]')];
 /** Buttons that start a recording; enabled while live (and, for re-logging a replay, while replaying). */
@@ -375,7 +376,7 @@ function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = 
 function doAction(a: PlayAction, now = performance.now()): void {
   const r = pipeline.act(a, pt(now));
   recorder.addAction(a, now);
-  if (a.type === 'picker' || a.type === 'style') syncPickerUi();
+  if (a.type === 'picker' || a.type === 'style' || a.type === 'tools') syncPickerUi();
   handleOutput({ strings: r.strings, plucks: [], player: r.player }, now);
 }
 
@@ -563,6 +564,7 @@ function draw(now: number): void {
           doAction({ type: 'calibration', calibration: null }, frameNow);
           doAction({ type: 'picker', instrument: null }, frameNow);
           doAction({ type: 'style', style: DEFAULT_STYLE }, frameNow);
+          doAction({ type: 'tools', on: false }, frameNow);
           for (const a of logged) if (a.afterFrame < 0) doAction(a.action, frameNow);
         }
         // The camera image size changed here (a rotation or lower resolution) when it was recorded.
@@ -602,7 +604,7 @@ function draw(now: number): void {
     // Share of the slipping end's re-grab time left (the countdown ring).
     const left = (since: number | null, until: number | null) =>
       since === null || until === null || s.state !== 'live' ? null : Math.max(0, Math.min(1, (until - pt(now)) / Math.max(1, until - since)));
-    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade * (s.id === dragged?.id && dragged.off ? 0.35 : 1), selected: s.id === stringMenu.selected || s.id === dragged?.id, label: noteName(s.note), vibration: v, live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
+    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade * (s.id === dragged?.id && dragged.off ? 0.35 : 1), selected: s.id === stringMenu.selected || engine.board.held(s.id), label: noteName(s.note), vibration: v, live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
   }
   drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches, state.mode !== 'live' || !device?.mobile || TIERS[tiers.tier].glow);
   drawStringTags(view, dpr);
@@ -886,6 +888,7 @@ function startRecording(now: number, decisions: boolean, test: GuidedTest | null
     if (cal) doAction({ type: 'calibration', calibration: cal }, now);
     if (engine.board.picker) doAction({ type: 'picker', instrument: engine.board.picker }, now);
     doAction({ type: 'style', style: engine.board.style }, now);
+    doAction({ type: 'tools', on: engine.tools.enabled }, now);
   }
   updateWrongButton();
 }
@@ -981,7 +984,7 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
  * instrument by finger", remembered on this device. A replay plays in its
  * own logged mode; live play goes back to this choice.
  */
-const choice = { fingers: loadFingerMode(), picked: 'guitar' as InstrumentId, style: loadStyle() };
+const choice = { fingers: loadFingerMode(), picked: 'guitar' as InstrumentId, style: loadStyle(), handTools: loadHandTools() };
 
 /** The playing style for new strings: chosen on screen, remembered (ui/stylePicker.ts). */
 const stylePicker = new StylePicker($('style-picker'), (style, now) => {
@@ -995,6 +998,7 @@ const stylePicker = new StylePicker($('style-picker'), (style, now) => {
 function syncPickerUi(): void {
   const picked = engine.board.picker;
   paletteEl.hidden = picked === null || hud.hidden;
+  handToolsButton.setAttribute('aria-pressed', String(engine.tools.enabled));
   stylePicker.show(engine.board.style);
   stylePicker.setHidden(!!hud.hidden);
   fingerModeButton.setAttribute('aria-pressed', String(picked === null));
@@ -1005,6 +1009,7 @@ function syncPickerUi(): void {
 /** Puts the player's own choice on the board (at start, entering live play, and before a replay). */
 function applyChoice(now = performance.now()): void {
   if (engine.board.style !== choice.style) doAction({ type: 'style', style: choice.style }, now);
+  if (engine.tools.enabled !== choice.handTools) doAction({ type: 'tools', on: choice.handTools }, now);
   const want = choice.fingers ? null : choice.picked;
   if (engine.board.picker !== want) doAction({ type: 'picker', instrument: want }, now);
   else syncPickerUi();
@@ -1023,6 +1028,11 @@ function choosePicked(id: InstrumentId, now = performance.now()): void {
 }
 
 fingerModeButton.addEventListener('click', () => setFingerMode(engine.board.picker !== null));
+handToolsButton.addEventListener('click', () => {
+  choice.handTools = !engine.tools.enabled;
+  saveHandTools(choice.handTools);
+  doAction({ type: 'tools', on: choice.handTools });
+});
 choiceSelect.addEventListener('change', () => setFingerMode(choiceSelect.value === 'fingers'));
 for (const b of paletteChips) {
   b.addEventListener('click', () => {
@@ -1659,6 +1669,7 @@ pipeline.act({ type: 'calibration', calibration: loadCalibration() }, 0);
 // The instrument picker by default; finger pairs if the player chose them ("Advanced: choose instrument by finger").
 pipeline.act({ type: 'picker', instrument: choice.fingers ? null : choice.picked }, 0);
 pipeline.act({ type: 'style', style: choice.style }, 0);
+pipeline.act({ type: 'tools', on: choice.handTools }, 0);
 syncPickerUi();
 resetCalibrationButton.disabled = loadCalibration() === null;
 
@@ -1858,6 +1869,7 @@ if (devMode) {
         selectedString: stringMenu.selected,
         picker: engine.board.picker,
         style: engine.board.style,
+        handTools: engine.tools.enabled,
         paletteShown: !paletteEl.hidden,
         stringTags: stringTagBoxes.map((t) => ({ id: t.id, x: (t.box.x0 + t.box.x1) / 2 / dpr, y: (t.box.y0 + t.box.y1) / 2 / dpr })),
         lastCreated,
