@@ -30,7 +30,9 @@ export interface CameraSession {
   /**
    * Asks the camera for a portrait or landscape image to match the screen
    * (phones and tablets), without stopping the stream. Width and height
-   * update when the camera has switched.
+   * update when the camera has switched. If the image comes back the other way
+   * round, it asks once with the sides swapped (swapAxes). Calls run one after
+   * another; the newest wins.
    */
   setOrientation(portrait: boolean): Promise<void>;
   /** Which camera this is, as the browser names it (remembered for next time), or null if it doesn't say. */
@@ -65,6 +67,20 @@ export function videoConstraints(lowFrameRate: boolean, strict = true, portrait 
     aspectRatio: { ideal: portrait ? 3 / 4 : long / short },
     frameRate: lowFrameRate ? { ideal: 30 } : strict ? { ideal: 60, min: 30 } : { ideal: 60 },
   };
+}
+
+/**
+ * The same request with width and height swapped. Phones differ in what an upright request means: some browsers read
+ * it as the picture they deliver, others (iPhone Safari has done both) as the sensor's, which lies sideways, and then
+ * turn the result, so "3:4 upright" comes back as a strongly cropped 4:3 landscape image.
+ */
+export function swapAxes(c: MediaTrackConstraints): MediaTrackConstraints {
+  const ratio = (c.aspectRatio as ConstrainDoubleRange | undefined)?.ideal;
+  const out: MediaTrackConstraints = { ...c };
+  if (c.height !== undefined) out.width = c.height;
+  if (c.width !== undefined) out.height = c.width;
+  if (ratio) out.aspectRatio = { ideal: 1 / ratio };
+  return out;
 }
 
 /** True when a phone or tablet screen is taller than wide (the camera should match it). */
@@ -107,6 +123,23 @@ export function startSize(search = typeof location === 'undefined' ? '' : locati
   if (res === '480') return { ...LOW_RESOLUTION };
   if (res === '1080') return { width: 1920, height: 1080 };
   return { width: 1280, height: 720 };
+}
+
+/** Plays the camera stream and waits for its first picture (at most 15 s: a camera held by another app may send none). */
+async function firstPicture(video: HTMLVideoElement): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new CameraError('in-use', 'The camera sends no picture. Close other apps that use it, then try again.')), 15_000);
+  });
+  const picture = (async () => {
+    await video.play();
+    if (video.videoWidth === 0) await new Promise<void>((resolve) => video.addEventListener('loadedmetadata', () => resolve(), { once: true }));
+  })();
+  try {
+    await Promise.race([picture, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -154,15 +187,15 @@ async function openCamera(video: HTMLVideoElement, deviceId: string | null): Pro
   }
   let stream: MediaStream;
   const low = prefersLowFrameRate();
-  let portrait = screenIsPortrait();
+  const startPortrait = screenIsPortrait();
   let size: { width: number; height: number } = startSize();
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, true, portrait, size, deviceId), audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, true, startPortrait, size, deviceId), audio: false });
   } catch (err) {
     // A camera that cannot do 30 fps rejects the minimum: try again without it.
     if (!(err instanceof DOMException && err.name === 'OverconstrainedError')) throw toCameraError(err);
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, false, portrait, size, deviceId), audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints(low, false, startPortrait, size, deviceId), audio: false });
     } catch (err2) {
       throw toCameraError(err2);
     }
@@ -171,14 +204,12 @@ async function openCamera(video: HTMLVideoElement, deviceId: string | null): Pro
   video.muted = true;
   video.playsInline = true;
   try {
-    await video.play();
+    await firstPicture(video);
   } catch (err) {
-    // Never leave a camera on that nobody can see.
+    // The camera is already on here: switch it off again, or every "Try again" would leave one more running.
     for (const track of stream.getTracks()) track.stop();
-    throw toCameraError(err);
-  }
-  if (video.videoWidth === 0) {
-    await new Promise<void>((resolve) => video.addEventListener('loadedmetadata', () => resolve(), { once: true }));
+    video.srcObject = null;
+    throw err instanceof CameraError ? err : toCameraError(err);
   }
   const settings = stream.getVideoTracks()[0]?.getSettings() ?? {};
   const waitForResize = () =>
@@ -187,6 +218,55 @@ async function openCamera(video: HTMLVideoElement, deviceId: string | null): Pro
       video.addEventListener('resize', done, { once: true });
       setTimeout(done, 1000);
     });
+  /** The orientation last asked for (null: the last request failed), and the newest one wanted. */
+  let asked: boolean | null = startPortrait;
+  let wanted = startPortrait;
+  /** Per orientation: whether this phone needs the sides swapped, and whether neither way gave a matching image. */
+  const swapped = { portrait: false, landscape: false };
+  const hopeless = { portrait: false, landscape: false };
+  let turning: Promise<void> = Promise.resolve();
+  const keyOf = (p: boolean) => (p ? 'portrait' : 'landscape');
+  /** Whether the image is the way round that is wanted (a square one always is). */
+  const matches = (p: boolean) => video.videoWidth === video.videoHeight || video.videoHeight > video.videoWidth === p;
+  const ask = async (track: MediaStreamTrack, p: boolean) => {
+    const c = videoConstraints(low, false, p, size, deviceId);
+    // applyConstraints replaces everything asked before: keep the focus and frame rate settings of camera/blur.ts.
+    const advanced = track.getConstraints?.().advanced;
+    await track.applyConstraints({ ...(swapped[keyOf(p)] ? swapAxes(c) : c), ...(advanced?.length ? { advanced } : {}) });
+  };
+  const waitForMatch = async (p: boolean) => {
+    for (let i = 0; i < 20 && !matches(p); i++) await new Promise((r) => setTimeout(r, 50));
+    return matches(p);
+  };
+  const turn = async (p: boolean) => {
+    const track = stream.getVideoTracks()[0];
+    const key = keyOf(p);
+    if (!track || (asked === p && (matches(p) || hopeless[key]))) return;
+    try {
+      if (asked !== p) {
+        asked = p;
+        await ask(track, p);
+      }
+      if (!(await waitForMatch(p)) && !hopeless[key] && low && wanted === p) {
+        swapped[key] = !swapped[key];
+        await ask(track, p);
+        if (!(await waitForMatch(p)) && wanted === p) {
+          // Neither way: back to the plain request; the view copes with the image as it is (tracking/coords.ts).
+          hopeless[key] = true;
+          swapped[key] = !swapped[key];
+          await ask(track, p);
+        }
+      }
+    } catch (err) {
+      asked = null; // the next rotation asks again
+      throw err;
+    } finally {
+      if (video.videoWidth > 0) {
+        session.width = video.videoWidth;
+        session.height = video.videoHeight;
+      }
+    }
+  };
   const session: CameraSession = {
     video,
     stream,
@@ -205,20 +285,16 @@ async function openCamera(video: HTMLVideoElement, deviceId: string | null): Pro
     get portrait() {
       return session.height > session.width;
     },
-    async setOrientation(wantPortrait) {
-      const track = stream.getVideoTracks()[0];
-      if (!track || wantPortrait === portrait) return;
-      portrait = wantPortrait;
-      await track.applyConstraints(videoConstraints(low, false, portrait, size, deviceId));
-      await waitForResize();
-      session.width = video.videoWidth;
-      session.height = video.videoHeight;
+    setOrientation(wantPortrait) {
+      wanted = wantPortrait;
+      turning = turning.catch(() => {}).then(() => turn(wanted));
+      return turning;
     },
     async lowerResolution() {
       const track = stream.getVideoTracks()[0];
       if (!track) return;
       size = { ...LOW_RESOLUTION };
-      await track.applyConstraints(videoConstraints(low, false, portrait, size, deviceId));
+      await ask(track, wanted);
       // The video element reports the new size once the next frame arrives.
       await waitForResize();
       session.width = video.videoWidth;
@@ -244,7 +320,13 @@ async function openCamera(video: HTMLVideoElement, deviceId: string | null): Pro
  */
 export async function checkFrameRate(session: CameraSession): Promise<boolean> {
   if (Math.max(session.width, session.height) < 1280) return false;
-  const fps = await measureFrameRate(session.video);
+  // A camera that turns meanwhile (the phone was rotated) stands still for a moment, which is not a slow camera.
+  let fps = 0;
+  for (let i = 0; i < 3; i++) {
+    const before = session.video.videoWidth;
+    fps = await measureFrameRate(session.video);
+    if (session.video.videoWidth === before) break;
+  }
   if (!shouldStartLower(fps)) return false;
   await session.lowerResolution();
   const lowFps = await measureFrameRate(session.video);

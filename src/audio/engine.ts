@@ -43,16 +43,19 @@ export class AudioEngine {
   constructor() {
     this.silentSwitchFix = setPlaybackAudioSession();
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
-    void this.ctx.resume();
+    this.resume();
     this.ready = createStringNode(this.ctx).then((node) => {
       node.connect(this.ctx.destination);
       this.node = node;
     });
   }
 
-  /** Call from later taps too: phones suspend the context when the tab is hidden. */
+  /**
+   * Call from later taps too: phones suspend the context when the tab is hidden (iPhone also: 'interrupted', by a
+   * call or Siri). Refused outside a tap, or during the call: no error, the next tap tries again.
+   */
   resume(): void {
-    if (this.ctx.state !== 'running') void this.ctx.resume();
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
 
   get running(): boolean {

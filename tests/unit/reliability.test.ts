@@ -3,6 +3,7 @@
  * main-thread frame that does not stop tracking, and a pose model that failed to load is not asked again each frame.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SoundHint } from '../../src/ui/soundHint';
 import { ScreenWakeLock } from '../../src/ui/wakeLock';
 
 describe('screen wake lock', () => {
@@ -42,6 +43,15 @@ describe('screen wake lock', () => {
     expect(api.request).toHaveBeenCalledTimes(2);
   });
 
+  it('asked twice at once (Start tap, then live): one lock, and letting go frees it', async () => {
+    const { api, sentinels } = fakeApi();
+    const lock = new ScreenWakeLock(api, () => true);
+    await Promise.all([lock.request(), lock.request(), lock.onVisible()]);
+    expect(api.request).toHaveBeenCalledTimes(1);
+    lock.release();
+    expect(sentinels.every((s) => s.released)).toBe(true);
+  });
+
   it('no Wake Lock API, or a refusal: nothing breaks', async () => {
     const none = new ScreenWakeLock(undefined, () => true);
     await none.request();
@@ -67,6 +77,21 @@ describe('camera frame loop', () => {
     for (let i = 1; i <= 4; i++) callbacks[i - 1]!(i);
     expect(seen).toEqual([1, 2, 3, 4]);
     warn.mockRestore();
+  });
+});
+
+describe('sound hint', () => {
+  it('shows after 1.5 s without sound, goes when it runs again, and gives up when a tap did not help', () => {
+    const h = new SoundHint();
+    expect(h.update(true, 0)).toBe(false);
+    expect(h.update(false, 100)).toBe(false);
+    expect(h.update(false, 1600)).toBe(true);
+    expect(h.update(true, 1700)).toBe(false);
+    expect(h.update(false, 2000)).toBe(false);
+    expect(h.update(false, 3500)).toBe(true);
+    h.tapped(4000);
+    expect(h.update(false, 5000)).toBe(true);
+    expect(h.update(false, 7100)).toBe(false);
   });
 });
 

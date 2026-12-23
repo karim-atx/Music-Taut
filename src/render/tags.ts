@@ -14,7 +14,6 @@ export interface TagStyle {
   mono?: boolean;
 }
 
-/** Draws a tag centred at (x, y) and returns its box. */
 /** A tag's size in canvas pixels, as drawTag draws it (for laying tags out first). */
 export function measureTag(ctx: CanvasRenderingContext2D, label: string, style: Pick<TagStyle, 'size' | 'mono'>, dpr: number): { w: number; h: number } {
   const size = (style.size ?? 12) * dpr;
@@ -26,6 +25,7 @@ export function measureTag(ctx: CanvasRenderingContext2D, label: string, style: 
   return { w: w + 3 * dpr, h: size * 1.8 + 3 * dpr };
 }
 
+/** Draws a tag centred at (x, y) and returns its box. */
 export function drawTag(
   ctx: CanvasRenderingContext2D,
   label: string,

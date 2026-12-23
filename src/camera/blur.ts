@@ -121,9 +121,11 @@ export async function applyBlurSettings(track: MediaStreamTrack, video: HTMLVide
   const applied: string[] = [];
   for (const step of blurPlan(caps, before, opts)) {
     const prev = now();
+    // applyConstraints replaces everything asked before, so the size and shape (upright 3:4) are asked for again.
+    const base = track.getConstraints?.() ?? {};
     const l0 = await steadyLuma(video);
     try {
-      await track.applyConstraints({ advanced: [step.constraints] } as MediaTrackConstraints);
+      await track.applyConstraints({ ...base, advanced: [...(base.advanced ?? []), step.constraints] } as MediaTrackConstraints);
     } catch {
       applied.push(`${step.what}: refused`);
       continue;
@@ -142,7 +144,7 @@ export async function applyBlurSettings(track: MediaStreamTrack, video: HTMLVide
       if ('exposureMode' in step.constraints) undo.exposureMode = prev.exposureMode ?? 'continuous';
       if ('frameRate' in step.constraints) undo.frameRate = { ideal: 30 };
       try {
-        await track.applyConstraints({ advanced: [undo] } as MediaTrackConstraints);
+        await track.applyConstraints({ ...base, advanced: [...(base.advanced ?? []), undo] } as MediaTrackConstraints);
       } catch {
         /* keep going */
       }
