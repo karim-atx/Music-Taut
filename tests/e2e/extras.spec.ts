@@ -2,7 +2,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 type Loop = { state: string; layers: number; seconds: number };
-type S = { mode: string; song: { id: string; at: number; next: number | null; done: boolean } | null; looper: Loop | null; space: string; strings: { id: number; state: string; midi: number; instrument: string; swing: number; screen: { x: number; y: number }[] }[] };
+type S = { mode: string; audio: { state: string } | null; song: { id: string; at: number; next: number | null; done: boolean } | null; looper: Loop | null; space: string; strings: { id: number; state: string; midi: number; instrument: string; swing: number; screen: { x: number; y: number }[] }[] };
 type Api = { __taut: { state(): S; act(a: unknown): void } };
 const state = (page: Page) => page.evaluate(() => (window as unknown as Api).__taut.state());
 const act = (page: Page, a: unknown) => page.evaluate((x) => (window as unknown as Api).__taut.act(x), a);
@@ -53,6 +53,10 @@ test('a loop: starts with the first note, closes by itself, moves its string, pl
   await page.waitForTimeout(400);
   const loop = page.locator('#loop-button');
   const phase = async () => (await state(page)).looper?.state;
+  // A machine without a sound device (GitHub's, in Firefox) never starts the sound, and a loop needs its clock.
+  const sounding = async () => (await state(page)).audio?.state === 'running';
+  for (let i = 0; i < 25 && !(await sounding()); i++) await page.waitForTimeout(200);
+  test.skip(!(await sounding()), 'no sound on this machine');
   await loop.click();
   await expect(loop).toHaveText('Play…');
   await expect(page.locator('#songs-button')).toBeHidden();

@@ -28,6 +28,8 @@ class StringProcessor extends AudioWorkletProcessor {
     this.port.onmessage = (e: MessageEvent<ToWorklet>) => {
       this.player.handle(e.data);
       this.report();
+      // At once: the button answers even while the sound is still starting.
+      this.reportLoop();
     };
   }
 

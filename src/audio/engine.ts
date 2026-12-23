@@ -140,7 +140,8 @@ export class AudioEngine {
 
   /** The loop button, taking back its newest layer, or ending it. */
   loopDo(what: 'press' | 'undo' | 'clear'): void {
-    this.send({ type: 'loop', do: what });
+    // Pressed before the sound is ready: as soon as it is.
+    void this.ready.then(() => this.send({ type: 'loop', do: what }));
   }
 
   private space: SpaceId = 'room';

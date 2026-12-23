@@ -5,7 +5,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 type Pt = { x: number; y: number };
-type S = { mode: string; source: { mirrored: boolean } | null; fps: number; strings: { state: string; midi: number; screen: Pt[] }[] };
+type S = { mode: string; view: { width: number; height: number }; source: { mirrored: boolean } | null; fps: number; strings: { state: string; midi: number; screen: Pt[] }[] };
 const state = (page: Page) => page.evaluate(() => (window as unknown as { __taut: { state(): S } }).__taut.state());
 
 async function threeCameras(page: Page, names = ['front', 'back', 'busy']): Promise<void> {
@@ -53,7 +53,8 @@ test('switching: strings stay in place, the old camera goes off, the back camera
   await page.mouse.down();
   await page.mouse.move(800, 260, { steps: 5 });
   await page.mouse.up();
-  const before = (await state(page)).strings[0]!;
+  const { strings: [made], view: viewBefore } = await state(page);
+  const before = made!;
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const select = page.getByLabel('Camera', { exact: true });
@@ -66,11 +67,15 @@ test('switching: strings stay in place, the old camera goes off, the back camera
   await expect.poll(async () => (await state(page)).source?.mirrored, { timeout: 15_000 }).toBe(false);
   expect(await liveCameras(page)).toEqual(['back']);
   await expect(page.locator('#debug-readout')).not.toContainText('mirrored');
-  const after = (await state(page)).strings[0]!;
+  const { strings: [kept], view: viewAfter } = await state(page);
+  const after = kept!;
   expect(after.midi).toBe(before.midi);
+  // Measured in the picture: a camera on a busy machine falls back to 640×480 (camera.ts), which fills the screen with less of it.
+  const inPicture = (p: { x: number; y: number }, v: { width: number; height: number }) => ({ x: ((p.x - 640) / Math.min(v.width, v.height)) * 720, y: ((p.y - 360) / Math.min(v.width, v.height)) * 720 });
   for (const i of [0, 1]) {
-    expect(after.screen[i]!.x).toBeCloseTo(before.screen[i]!.x, 0);
-    expect(after.screen[i]!.y).toBeCloseTo(before.screen[i]!.y, 0);
+    const [was, is] = [inPicture(before.screen[i]!, viewBefore), inPicture(after.screen[i]!, viewAfter)];
+    expect(is.x).toBeCloseTo(was.x, 0);
+    expect(is.y).toBeCloseTo(was.y, 0);
   }
   // Hand tracking goes on with the new camera.
   await expect.poll(async () => (await state(page)).fps, { timeout: 15_000 }).toBeGreaterThan(0);
