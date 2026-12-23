@@ -43,7 +43,11 @@
       <p>Taut uses your camera to follow your hands. The video stays on this device: nothing is uploaded or recorded unless you choose to save it.</p>
       <p class="small">Pinch with both hands to pull out a string, let go to pin it, then flick it. Start also turns on the sound.</p>
       <p id="start-error" class="error" role="alert" hidden></p>
-      <button id="start-button" class="primary" type="button">Start camera</button>
+      <p id="touch-offer" class="small" hidden>You can still play: pull strings with your fingers or the mouse.</p>
+      <div class="start-buttons">
+        <button id="start-button" class="primary" type="button">Start camera</button>
+        <button id="touch-button" type="button">Play by touch</button>
+      </div>
     </section>
 
     <div class="hints">
@@ -52,10 +56,14 @@
       <p id="side-hint" class="hint" role="status" hidden>Turn your palm a little towards the camera</p>
       <p id="camera-fps-hint" class="hint" role="status" hidden>Your camera is slowing down — try more light</p>
       <p id="slow-hint" class="hint" role="status" hidden>Hand tracking is a little slow on this device, so quick flicks may be missed. Closing other apps and tabs can help.</p>
+      <p id="drag-hint" class="hint" role="status" hidden>Drag off the edge to delete</p>
+      <p id="sound-hint" class="hint" role="status" hidden>Tap or click anywhere to turn the sound back on</p>
       <p id="toast" class="hint toast" role="status" hidden></p>
     </div>
 
     <p id="looking" class="looking" role="status" hidden><span class="looking-dot" aria-hidden="true"></span>Looking for your hands… Hold them up inside the outlines, about an arm's length from the camera.</p>
+
+    <p id="touch-hint" class="looking touch-hint" role="status" hidden><span class="for-touch">Put two fingers on the screen to pull a string. Swipe across it to play.</span><span class="for-mouse">Drag to pull a string. Sweep the mouse across it to play.</span></p>
 
     <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden>
       <p id="confirm-text">Switch to this player? Your strings will be cleared.</p>
@@ -96,10 +104,28 @@
       <button type="button" data-instrument="sitar" aria-pressed="false">Sitar</button>
     </div>
 
+    <!-- Playing style: one button that opens the seven choices (src/ui/stylePicker.ts). -->
+    <div id="style-picker" class="style-picker" hidden></div>
+
+    <!-- The selected string's menu: Mute, Style, Instrument, Delete (src/ui/stringMenu.ts). -->
+    <div id="string-menu" class="string-menu" role="group" hidden></div>
+
     <nav id="hud" class="hud" aria-label="Playing controls" hidden>
-      <button id="finger-mode-button" type="button" aria-pressed="false" title="Off: choose the instrument on the palette, then pinch index fingers. On: the fingers you pinch choose it.">Advanced: choose instrument by finger</button>
+      <button id="more-button" class="icon-button" type="button" aria-label="More controls" aria-expanded="false" aria-controls="more-panel">
+        <svg class="line-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>
+      </button>
+      <!-- Controls that are rarely needed, so the row stays short. -->
+      <div id="more-panel" class="more-panel" role="group" aria-label="More controls" hidden>
+        <button id="finger-mode-button" type="button" aria-pressed="false" title="Off: choose the instrument on the palette, then pinch index fingers. On: the fingers you pinch choose it.">Advanced: choose instrument by finger</button>
+        <div id="camera-row" class="camera-row" hidden><label for="camera-select">Camera</label><select id="camera-select"></select></div>
+        <button id="use-camera-button" type="button" hidden>Play with the camera</button>
+        <button id="hand-tools-button" type="button" aria-pressed="false">Hand tools<small>Rest a palm to mute, close a fist to move, pinch an end to re-tune</small></button>
+      </div>
       <button id="switch-button" type="button" hidden>Switch player</button>
       <output id="string-count" class="count" aria-label="Strings">0/6</output>
+      <button id="undo-button" class="icon-button" type="button" aria-label="Undo" title="Undo" disabled>
+        <svg class="line-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5L4 10L9 15M4 10H14Q20 10 20 15T14 20H10"/></svg>
+      </button>
       <button id="clear-button" type="button" disabled>Clear all</button>
     </nav>
 

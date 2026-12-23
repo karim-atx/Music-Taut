@@ -1,10 +1,10 @@
 /**
- * Sound for the landing page: the app's own string model (audio/dsp.ts),
+ * Sound for the landing page: the app's own string model (audio/mixer.ts),
  * rendered into short buffers instead of an AudioWorklet, because the page
  * only ever plays a few single notes. Silent until the first tap or key,
  * as browsers require.
  */
-import { KsVoice } from '../audio/dsp';
+import { renderNote, roomImpulse } from '../audio/mixer';
 import { VOICING } from '../audio/voicing';
 import type { InstrumentId } from '../model/instruments';
 
@@ -27,6 +27,15 @@ function unlock(): void {
     limit.threshold.value = -8;
     limit.ratio.value = 12;
     out.connect(limit).connect(ctx.destination);
+    // The app's small room, quietly behind every note.
+    const ir = ctx.createBuffer(2, ctx.sampleRate, ctx.sampleRate);
+    roomImpulse(ctx.sampleRate).forEach((ch, i) => ir.copyToChannel(ch, i));
+    const room = ctx.createConvolver();
+    room.normalize = false;
+    room.buffer = ir;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.2;
+    out.connect(room).connect(wet).connect(limit);
   }
   if (ctx.state !== 'running') void ctx.resume();
 }
@@ -62,9 +71,7 @@ export function pluck(p: Pluck): void {
     const voicing = VOICING[p.instrument];
     const sr = ctx.sampleRate;
     const n = Math.round(sr * (p.tick ? 0.15 : Math.min(3.2, voicing.t60)));
-    const voice = new KsVoice({ freq: hz(p.midi), strength, position, direction: 1, pan: 0, voicing, ...(p.tick ? { t60: 0.08, level: 0.3 } : {}) }, sr);
-    const left = new Float32Array(n);
-    voice.render(left, new Float32Array(n), 0, n);
+    const left = renderNote({ freq: hz(p.midi), strength, position, direction: 1, pan: 0, voicing, ...(p.tick ? { t60: 0.08, level: 0.3 } : {}) }, sr, n / sr, 0.75);
     const tail = Math.min(n, Math.round(sr * 0.1));
     for (let i = 0; i < tail; i++) left[n - 1 - i]! *= i / tail;
     buffer = ctx.createBuffer(1, n, sr);

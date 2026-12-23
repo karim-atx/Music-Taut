@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { centsOff, measureFrequency, peak } from '../../src/audio/analysis';
-import { KsVoice, MAX_VOICES, Mixer, allpassFor, allpassPhaseDelay } from '../../src/audio/dsp';
+import { allpassFor, allpassPhaseDelay } from '../../src/audio/dsp';
+import { MAX_VOICES, Mixer, renderNote } from '../../src/audio/mixer';
 import { VOICING } from '../../src/audio/voicing';
 import { INSTRUMENTS } from '../../src/model/instruments';
 import { midiToHz, noteWindow } from '../../src/model/pitch';
@@ -13,12 +14,7 @@ import { midiToHz, noteWindow } from '../../src/model/pitch';
 const SR = 48000;
 
 function renderVoice(inst: keyof typeof VOICING, hz: number, seconds: number, strength = 0.7): Float32Array {
-  const v = new KsVoice({ freq: hz, strength, position: 0.3, direction: 1, pan: 0, voicing: VOICING[inst] }, SR);
-  const n = Math.round(SR * seconds);
-  const L = new Float32Array(n);
-  const R = new Float32Array(n);
-  v.render(L, R, 0, n);
-  return L;
+  return renderNote({ freq: hz, strength, position: 0.3, direction: 1, pan: 0, voicing: VOICING[inst] }, SR, seconds);
 }
 
 describe('string tuning', () => {
@@ -95,7 +91,7 @@ describe('mixer', () => {
     m.stop(150, 4);
     let prev = L[127]!;
     let maxStep = 0;
-    for (let b = 0; b < (SR * 0.2) / 128; b++) {
+    for (let b = 0; b < (SR * 2) / 128; b++) {
       m.render(L, R);
       for (const s of L) {
         maxStep = Math.max(maxStep, Math.abs(s - prev));
@@ -103,7 +99,7 @@ describe('mixer', () => {
       }
     }
     expect(m.active).toBe(0);
-    expect(Math.abs(prev)).toBeLessThan(1e-4);
+    expect(peak(L, R)).toBeLessThan(1e-4);
     expect(maxStep).toBeLessThan(0.2);
   });
 });

@@ -15,6 +15,7 @@
     "eval:pinch": "vitest run --config scripts/vitest.config.ts eval-pinch",
     "audit:pinch": "vitest run --config scripts/vitest.config.ts audit-pinch",
     "parity": "vitest run --config scripts/vitest.config.ts parity",
+    "audit:tools": "vitest run --config scripts/vitest.config.ts tools-audit",
     "audit:smooth": "vitest run --config scripts/vitest.config.ts smooth-audit",
     "audit:display": "vitest run --config scripts/vitest.config.ts display-audit",
     "audit:fast": "vitest run --config scripts/vitest.config.ts fast-moves",

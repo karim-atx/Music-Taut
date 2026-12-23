@@ -7,8 +7,8 @@
  * Per frame:
  * 1. Pinch state for every hand (pinch.ts).
  * 2. Hands grouped into people; the main player chosen (model/players.ts).
- * 3. Only the main player's hands make, pin (model/strings.ts) and pluck
- *    (pluck.ts) strings.
+ * 3. Only the main player's hands make, pin (model/strings.ts), edit (hand
+ *    tools, when on: tools.ts) and pluck (pluck.ts) strings.
  * 4. Skeleton colours (model/handColour.ts).
  */
 import { HandColours, colourTargets, type ColourKey, type ColourMix, type ColourTarget } from '../model/handColour';
@@ -21,7 +21,9 @@ import { FINGERTIPS, LM, type HandFrame } from '../tracking/types';
 import type { PoseFrame } from '../tracking/workerProtocol';
 import { PinchTracker, TIP, isFist, pinchPoint, type PinchOptions, type PinchState } from './pinch';
 import type { PinchCalibration } from './calibration';
+import { BowDetector, type BowEvent } from './bow';
 import { PluckDetector, type Pluck, type PluckHand } from './pluck';
+import { HandTools, type Area } from './tools';
 
 export interface EngineInput {
   t: number;
@@ -38,6 +40,8 @@ export interface EngineInput {
    * off-screen by a rotation are clipped to the edge). Defaults to the whole string.
    */
   visible?: (s: TautString) => [Pt, Pt] | null;
+  /** The part of the picture on screen, camera space (a string carried past it is deleted). Default: all of it. */
+  area?: Area;
 }
 
 export interface HandView {
@@ -56,6 +60,8 @@ export interface HandView {
 export interface EngineOutput {
   strings: StringEvent[];
   plucks: (Pluck & { string: TautString; pan: number })[];
+  /** Bows moving on violin strings, and bows lifted (bow.ts). */
+  bows: (BowEvent & { string: TautString | null; pan: number })[];
   player: PlayerEvent[];
   hands: HandView[];
 }
@@ -82,6 +88,9 @@ function toPose(p: PoseFrame, size: { width: number; height: number }): PoseObs 
     box: { x0: a.x, y0: a.y, x1: b.x, y1: b.y },
   };
 }
+
+/** How long a plucked string can still be heard, ms: a Drone until it is muted, the others a few seconds. */
+const RINGS_FOR = (s: TautString): number => (s.style === 'drone' ? Infinity : 5000);
 
 export class PlayEngine {
   readonly board = new StringBoard();
@@ -113,7 +122,10 @@ export class PlayEngine {
   setCalibration(c: PinchCalibration | null): void {
     this.pinches.setCalibration(c);
   }
+  /** One-hand gestures on strings (mute, grab, re-tune); off unless switched on. */
+  readonly tools = new HandTools();
   private readonly plucker = new PluckDetector();
+  private readonly bower = new BowDetector();
   private readonly colours = new HandColours();
   private lastSerial = new Map<number, number>();
   private lastPoseT = -Infinity;
@@ -152,7 +164,7 @@ export class PlayEngine {
 
   update(input: EngineInput): EngineOutput {
     const { t, size } = input;
-    const out: EngineOutput = { strings: [], plucks: [], player: [], hands: [] };
+    const out: EngineOutput = { strings: [], plucks: [], bows: [], player: [], hands: [] };
     if (input.poses) {
       this.lastPoseT = t;
       this.poseFresh = true;
@@ -220,6 +232,16 @@ export class PlayEngine {
     });
     out.strings.push(...this.board.update(stringHands, t));
 
+    if (this.tools.enabled) {
+      const half = { x: size.width / Math.min(size.width, size.height) / 2, y: size.height / Math.min(size.width, size.height) / 2 };
+      const toolHands = mainHands.map((h, i) => {
+        const p = pinch.get(h.id)!;
+        const sh = stringHands[i]!;
+        return { id: h.id, hand: h.hand, tracked: h.status === 'tracked', centre: toSpace(palmCentre(h.hand), size), point: sh.point, palm: sh.palm, finger: p.finger, pending: p.pending !== null, pinchSerial: p.serial, pinchSince: p.since, closed: sh.closed ?? true };
+      });
+      out.strings.push(...this.tools.update(toolHands, this.board, input.area ?? { x0: -half.x, y0: -half.y, x1: half.x, y1: half.y }, RINGS_FOR, t));
+    }
+
     const pluckHands: PluckHand[] = mainHands.map((h) => {
       const p = pinch.get(h.id)!;
       return {
@@ -237,12 +259,23 @@ export class PlayEngine {
       const seg = input.visible ? input.visible(s) : ([s.a, s.b] as [Pt, Pt]);
       return { id: s.id, a: seg?.[0] ?? s.a, b: seg?.[1] ?? s.b, pluckable: seg !== null && this.board.pluckable(s, t) };
     });
-    for (const p of this.plucker.update(pluckHands, geometry, t)) {
+    const panAt = (stringId: number, position: number) => {
+      const g = geometry.find((x) => x.id === stringId)!;
+      const x = g.a.x + (g.b.x - g.a.x) * position;
+      return Math.max(-1, Math.min(1, (input.mirrored ? -x : x) / 0.9));
+    };
+    const plucks = this.plucker.update(pluckHands, geometry, t);
+    // Bowing: only a violin string that plays single notes.
+    const bowable = geometry.filter((g) => byId.get(g.id)!.instrument === 'violin' && byId.get(g.id)!.style === 'single');
+    for (const e of this.bower.update(pluckHands, bowable, t)) {
+      out.bows.push({ ...e, string: byId.get(e.stringId) ?? null, pan: e.type === 'move' ? panAt(e.stringId, e.position) : 0 });
+    }
+    for (const p of plucks) {
+      if (!this.bower.plucks(p)) continue;
       const s = byId.get(p.stringId)!;
-      const g = geometry.find((x) => x.id === s.id)!;
-      const x = g.a.x + (g.b.x - g.a.x) * p.position;
-      const pan = Math.max(-1, Math.min(1, (input.mirrored ? -x : x) / 0.9));
+      const pan = panAt(s.id, p.position);
       out.plucks.push({ ...p, string: s, pan });
+      this.tools.plucked(s.id, p.handId, t);
     }
 
     // 4. Skeleton colours.
@@ -297,10 +330,22 @@ export class PlayEngine {
   /** Everything back to the start (new camera session or replay). */
   reset(): void {
     this.board.reset();
+    this.forgetHands();
+  }
+
+  /** Another camera, or none: hands and people start over; the pinned strings stay. */
+  resetHands(t: number): void {
+    this.board.dropLive(t);
+    this.forgetHands();
+  }
+
+  private forgetHands(): void {
     this.people.reset();
     this.player.reset();
     this.pinches.reset();
     this.plucker.reset();
+    this.bower.reset();
+    this.tools.reset();
     this.colours.reset();
     this.board.resetHands();
     this.lastSerial.clear();
@@ -308,11 +353,15 @@ export class PlayEngine {
 
   private resetAll(t: number): StringEvent[] {
     const events = this.board.clear(t);
+    // The strings were the other player's: Undo never brings them back.
+    this.board.forgetHistory();
     this.pinches.reset();
     // A new player: their own touching distance is learnt afresh.
     this.pinches.selfCal.reset();
     this.pinches.learnFrom = null;
     this.plucker.reset();
+    this.bower.reset();
+    this.tools.reset();
     this.board.resetHands();
     this.lastSerial.clear();
     return events;

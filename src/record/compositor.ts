@@ -6,10 +6,11 @@
 import { INSTRUMENTS, type InstrumentId } from '../model/instruments';
 import type { DrawableString } from '../render/strings';
 import { drawStrings } from '../render/strings';
+import { drawEffects, type Particles } from '../render/particles';
 import { drawTag } from '../render/tags';
 import type { CanvasTheme } from '../render/theme';
 import { toCanvas, type ViewTransform } from '../tracking/coords';
-import { screenSegment, type Pt } from '../tracking/space';
+import { screenSegment, spaceToCanvas, type Pt } from '../tracking/space';
 import { FINGERTIPS, FINGER_CONNECTIONS, PALM_CONNECTIONS, type HandFrame, type SourceInfo } from '../tracking/types';
 import { drawScale, videoView, type VideoSize } from './layout';
 
@@ -30,6 +31,8 @@ export interface Scene {
   hands: readonly VideoHand[];
   reducedMotion: boolean;
   glow: boolean;
+  /** Loose sparks and dust (none: left out). */
+  particles?: Particles;
 }
 
 const INDIGO = '#15132B';
@@ -65,6 +68,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, now: numb
     if (seg) strings.push({ ...s, a: seg[0], b: seg[1] });
   }
   drawStrings(ctx, strings, VIDEO_THEME, k, now, scene.reducedMotion, scene.glow, INK);
+  if (scene.particles) drawEffects(ctx, scene.particles, (p) => spaceToCanvas(p, scene.source, view), VIDEO_THEME, k, now);
 }
 
 function drawCamera(ctx: CanvasRenderingContext2D, video: HTMLVideoElement | null, view: ViewTransform, size: VideoSize): void {

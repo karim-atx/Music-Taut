@@ -46,3 +46,97 @@ for (const [name, w, h] of [['upright 390×844', 390, 844], ['sideways 844×390'
     await ctx.close();
   });
 }
+
+/** Phones that do not give what is asked: the camera opens at one fixed size and ignores every later request. */
+for (const [w, h, name] of [[1280, 720, '16:9 landscape'], [640, 480, '4:3 landscape'], [720, 1280, '9:16']] as const) {
+  test(`phone upright, camera ignores the request and gives ${name}: a sensible picture, and everything fits`, { tag: '@tracker' }, async ({ browser, browserName }) => {
+    test.skip(browserName !== 'chromium', 'phone emulation (isMobile) is Chromium only');
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, permissions: ['camera'] });
+    const page = await ctx.newPage();
+    await page.addInitScript(([cw, ch]) => {
+      const md = navigator.mediaDevices;
+      const orig = md.getUserMedia.bind(md);
+      md.getUserMedia = async () => {
+        const s = await orig({ video: { width: { exact: cw }, height: { exact: ch } } });
+        for (const t of s.getVideoTracks()) t.applyConstraints = async () => {};
+        return s;
+      };
+    }, [w, h] as const);
+    await page.goto('./?dev=1');
+    await page.getByRole('button', { name: 'Start camera' }).click();
+    await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
+    await page.waitForTimeout(800);
+    const s = await state(page);
+    expect(s.cameraSettings).toEqual(expect.objectContaining({ width: w, height: h }));
+    // Never a strip thinner than a square, and never more than the screen's width of picture.
+    expect(s.view.height).toBeGreaterThanOrEqual(389);
+    expect(s.view.shown).toBeCloseTo(w > h ? h / w : 1, 2);
+    const looking = (await page.locator('#looking').boundingBox())!;
+    for (const g of s.guides) {
+      expect(g.x).toBeGreaterThanOrEqual(0);
+      expect(g.x + g.width).toBeLessThanOrEqual(390);
+      expect(overlaps(looking, g)).toBe(false);
+    }
+    const palette = (await page.locator('#palette').boundingBox())!;
+    expect(overlaps(looking, palette)).toBe(false);
+    // The palette stays on the screen, clear of the logo and the controls.
+    const hud = (await page.locator('#hud').boundingBox())!;
+    expect(overlaps(hud, palette)).toBe(false);
+    expect(palette.y).toBeGreaterThan(60);
+    await ctx.close();
+  });
+}
+
+test('phone turned while playing: the camera follows and the image fits again, both ways', { tag: '@tracker' }, async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'phone emulation (isMobile) is Chromium only');
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, permissions: ['camera'] });
+  const page = await ctx.newPage();
+  await page.goto('./?dev=1');
+  await page.getByRole('button', { name: 'Start camera' }).click();
+  await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
+  await page.setViewportSize({ width: 844, height: 390 });
+  // (The shape, not the size: a slow test machine may drop to the lower resolution.)
+  const shape = async () => {
+    const c = (await state(page)).cameraSettings;
+    return (c?.width ?? 0) / (c?.height ?? 1);
+  };
+  await expect.poll(shape, { timeout: 10_000 }).toBeGreaterThan(1.3);
+  await expect.poll(async () => (await state(page)).view.width).toBeCloseTo(844, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(shape, { timeout: 10_000 }).toBeCloseTo(0.75, 2);
+  await expect.poll(async () => (await state(page)).view.height).toBeCloseTo(520, 0);
+  // The browser bar comes and goes: the image stays centred and whole.
+  await page.setViewportSize({ width: 390, height: 744 });
+  await expect.poll(async () => (await state(page)).view.y).toBeCloseTo(112, 0);
+  expect((await state(page)).view.shown).toBeCloseTo(1, 2);
+  await ctx.close();
+});
+
+/** Other sizes, without the dev readout: the pieces at the edges stay clear of each other. */
+for (const [w, h] of [[375, 667], [430, 932], [820, 1180], [844, 390]] as const) {
+  test(`layout ${w}×${h}: palette, controls, outlines and a long message never overlap`, { tag: '@tracker' }, async ({ browser, browserName }) => {
+    test.skip(browserName !== 'chromium', 'phone emulation (isMobile) is Chromium only');
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, permissions: ['camera'] });
+    const page = await ctx.newPage();
+    await page.goto('./?dev=1');
+    await page.getByRole('button', { name: 'Start camera' }).click();
+    await expect.poll(async () => (await state(page)).mode, { timeout: 45_000 }).toBe('live');
+    await page.waitForTimeout(800);
+    const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
+    const [palette, hud] = [await box('#palette'), await box('#hud')];
+    expect(overlaps(palette, hud)).toBe(false);
+    const s = await state(page);
+    for (const g of s.guides) expect(overlaps(palette, g) || overlaps(hud, g)).toBe(false);
+    // Shown by hand: the slow-tracking message, the longest one.
+    const hint = await page.evaluate(() => {
+      const e = document.getElementById('toast')!;
+      e.textContent = document.getElementById('slow-hint')!.textContent;
+      e.hidden = false;
+      const r = e.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+    expect(hint.height).toBeGreaterThan(0);
+    expect(overlaps(hint, palette) || overlaps(hint, hud)).toBe(false);
+    await ctx.close();
+  });
+}

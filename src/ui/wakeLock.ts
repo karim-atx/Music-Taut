@@ -9,6 +9,7 @@ type WakeLockApi = { request(type: 'screen'): Promise<Sentinel> };
 export class ScreenWakeLock {
   private sentinel: Sentinel | null = null;
   private wanted = false;
+  private asking: Promise<void> | null = null;
 
   constructor(
     private readonly api: WakeLockApi | undefined = (globalThis.navigator as Navigator & { wakeLock?: WakeLockApi } | undefined)?.wakeLock,
@@ -24,13 +25,16 @@ export class ScreenWakeLock {
     return !!this.sentinel && !this.sentinel.released;
   }
 
-  /** Playing: keep the screen on (now, and again whenever the page comes back). */
+  /**
+   * Playing: keep the screen on (now, and again whenever the page comes back). Safari grants the first request only
+   * inside a tap, so this is called at the Start tap itself, not after the camera and the model are ready.
+   */
   async request(): Promise<void> {
     this.wanted = true;
     await this.acquire();
   }
 
-  /** The page is visible again: the browser let go of the lock while it was hidden. */
+  /** The page is visible again (the browser let go of the lock while it was hidden), or a tap: ask again if needed. */
   async onVisible(): Promise<void> {
     if (this.wanted && !this.held) await this.acquire();
   }
@@ -43,7 +47,13 @@ export class ScreenWakeLock {
     if (s && !s.released) void s.release().catch(() => {});
   }
 
-  private async acquire(): Promise<void> {
+  /** One request at a time: two at once would leave a lock nobody lets go of. */
+  private acquire(): Promise<void> {
+    this.asking ??= this.ask().finally(() => (this.asking = null));
+    return this.asking;
+  }
+
+  private async ask(): Promise<void> {
     if (!this.api || !this.isVisible() || this.held) return;
     try {
       const s = await this.api.request('screen');

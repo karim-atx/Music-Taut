@@ -11,13 +11,15 @@
 
 Taut is a string instrument you play in the air. Your webcam follows both of
 your hands: pinch with both hands to pull a glowing string between them, let
-go to pin it, then flick it to play. Which fingers you pinch with choose the
-instrument (guitar, violin, harp, oud, bass or sitar), the length of the
-string sets the note, and how hard you flick sets the volume. It runs in the
+go to pin it, then flick it to play. Point at or
+tap an instrument (guitar, violin, harp, oud, bass or sitar) and one of seven
+playing styles; the length of the string sets the note, and how hard you flick
+sets the volume. No camera? Play by touch: two fingers draw a string, a swipe
+plays it. It runs in the
 browser on laptops, desktops and phones, with nothing to install.
 
 **Try it:** https://karim-atx.github.io/Music-Taut/
-(work in progress: Phase 0 shows the camera with hand tracking only).
+(work in progress).
 
 ## Privacy
 
