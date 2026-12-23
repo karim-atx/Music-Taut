@@ -32,6 +32,7 @@ import { checkSupport, checkTracking } from './tracking/support';
 import { SlowHint } from './tracking/slowHint';
 import { handSize, type ZoomRect } from './tracking/zoom';
 import { CameraFpsHint } from './tracking/cameraFpsHint';
+import { IdleWatch } from './tracking/idle';
 import { TRACKING } from './tracking/config';
 import { canvasToSpace, screenSegment as segmentOnScreen, spaceToCanvas, toSpace, type Pt, type ScreenInfo } from './tracking/space';
 import { RenderPredictor } from './tracking/renderPredict';
@@ -113,6 +114,8 @@ const fixedTier = tierFromParams(new URLSearchParams(location.search));
  */
 const detectCap = Math.max(0, Number(new URLSearchParams(location.search).get('detectfps')) || 0);
 let lastDetectAt = -Infinity;
+/** Nobody in front of the camera for a while: hands are looked for less often (tracking/idle.ts). */
+const idle = new IdleWatch();
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function $<T extends HTMLElement>(id: string): T {
@@ -1887,6 +1890,7 @@ function enterLive(): void {
   void wakeLock.request();
   stats.reset();
   loopStats.reset();
+  idle.active(performance.now());
   slowHint.reset();
   slowHintEl.hidden = true;
   soundHint.reset();
@@ -1930,7 +1934,8 @@ function enterLive(): void {
     waitingForPreview = false;
     // One frame at a time: while the tracker is busy, newer camera frames are
     // skipped rather than queued, so the hands shown are never stale.
-    if (tracker.busy || (detectCap > 0 && now - lastDetectAt < 1000 / detectCap - 4)) {
+    const gap = Math.max(detectCap > 0 ? 1000 / detectCap : 0, recorder.isRecording ? 0 : idle.gapMs(now));
+    if (tracker.busy || now - lastDetectAt < gap - 4) {
       loopStats.skip();
       return;
     }
@@ -1945,6 +1950,7 @@ function enterLive(): void {
         if (state.timing.startToFirstResult === null) state.timing.startToFirstResult = done - state.startedAt;
         if (poseMs !== undefined) state.poseMs = poseMs;
         state.zoom = zoom ?? null;
+        if (hands.length) idle.active(now);
         const out = onHands(hands, now, poses ?? null);
         if (out.plucks.length) lastPluckAt = now;
         const handled = performance.now();
