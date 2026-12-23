@@ -56,7 +56,7 @@ export interface StyleNote {
  * Levels that make every style about as loud as Single (tests/unit/playStyles.test.ts measures them). The drone is
  * softer on purpose: it stays under the other strings.
  */
-const LEVEL = { harmonic: 0.42, arpeggio: 0.68, tremolo: 0.8, double: 0.85, chord: 0.68, drone: 0.65, droneStart: 0.35 };
+const LEVEL = { harmonic: 0.64, arpeggio: 0.68, tremolo: 0.8, double: 0.85, chord: 0.68, drone: 0.8, droneStart: 0.35 };
 
 export const TREMOLO = { rate: 14, seconds: 1.5 };
 

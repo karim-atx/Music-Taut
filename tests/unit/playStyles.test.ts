@@ -1,10 +1,11 @@
 /** The seven playing styles: which notes, when, how loud, and that a drone can always be stopped. */
 import { describe, expect, it } from 'vitest';
-import { centsOff, loudest, measureFrequency, peak } from '../../src/audio/analysis';
-import { MAX_VOICES } from '../../src/audio/dsp';
+import { centsOff, loudest, loudness, measureFrequency, peak } from '../../src/audio/analysis';
+import { MAX_VOICES } from '../../src/audio/mixer';
 import { DRONE, Player } from '../../src/audio/player';
 import { TREMOLO, chordNotes, styleNotes } from '../../src/audio/playStyles';
 import type { NoteMessage } from '../../src/audio/protocol';
+import { VOICING } from '../../src/audio/voicing';
 import { INSTRUMENTS, type InstrumentId } from '../../src/model/instruments';
 import { SCALES, midiToHz, noteWindow } from '../../src/model/pitch';
 import { STYLES, type StyleId } from '../../src/model/styles';
@@ -111,14 +112,13 @@ describe('styles, rendered', () => {
     // The string's own note. Not the tremolo: each stroke starts afresh every 70 ms, too short to measure cents; it is
     // the same voice and note as Single.
     if (style !== 'tremolo') {
-      const x = L.slice(Math.round(SR * 0.4), Math.round(SR * 1.2));
+      const x = L.slice(Math.round(SR * 0.05), Math.round(SR * 0.85));
       expect(Math.abs(centsOff(measureFrequency(x, SR, midiToHz(own)), midiToHz(own)))).toBeLessThan(5);
     }
-    const single = loudest(...play(flick(id, midi, 'single'), 2), SR);
-    const db = 20 * Math.log10(loudest(L, R, SR) / single);
+    const db = loudness(L, SR) - loudness(play(flick(id, midi, 'single'), 2)[0], SR);
     expect(db).toBeGreaterThan(style === 'drone' ? -10 : -4);
     expect(db).toBeLessThan(4);
-    expect(peak(L, R)).toBeLessThan(0.89);
+    expect(peak(L, R)).toBeLessThan(0.7);
 
     // Stopped: a fade without a jump, then nothing at all.
     const p = new Player(SR);
@@ -126,19 +126,23 @@ describe('styles, rendered', () => {
     p.handle(flick(id, midi, style));
     const [a] = run(p, 0.5);
     p.handle({ type: 'stop', fadeMs: 150, stringId: 1 });
-    const [b] = run(p, 0.6);
+    const [b] = run(p, 2.5);
     expect(Math.abs(b[0]! - a[a.length - 1]!)).toBeLessThanOrEqual(maxStep(a) + 1e-6);
-    expect(peak(b.subarray(Math.round(SR * 0.3)))).toBe(0);
     expect(p.mixer.pending).toBe(0);
+    expect(p.mixer.active).toBe(0);
+    // Only the room's last breath is left after half a second, and nothing after two.
+    expect(peak(b.subarray(Math.round(SR * 0.5)))).toBeLessThan(0.004);
+    expect(peak(b.subarray(Math.round(SR * 2)))).toBeLessThan(1e-4);
   });
 
   it('notes start on their exact sample, also in the middle of a block', () => {
     const p = new Player(SR);
-    p.mixer.pluck({ freq: 220, strength: 1, position: 0.3, direction: 1, pan: 0, voicing: { t60: 1, damping: 0.1, body: { freq: 100, q: 1, mix: 0 }, buzz: 0, drive: 0, gain: 1 } }, 1001 / SR);
+    p.mixer.pluck({ freq: 220, strength: 1, position: 0.3, direction: 1, pan: 0, voicing: VOICING.guitar }, 1001 / SR);
     const [L] = run(p, 0.05);
     const first = L.findIndex((v) => v !== 0);
-    expect(first).toBeGreaterThanOrEqual(1001);
-    expect(first).toBeLessThan(1005);
+    // The limiter looks 1 ms (48 samples) ahead.
+    expect(first).toBeGreaterThanOrEqual(1001 + 48);
+    expect(first).toBeLessThan(1005 + 48);
   });
 
   it('a new flick replaces the string\'s notes to come; other strings go on', () => {
@@ -187,8 +191,8 @@ describe('drone', () => {
     run(p, 2);
     p.handle(drone());
     expect(p.droning()).toEqual([]);
-    run(p, 1);
-    expect(peak(...run(p, 0.1))).toBe(0);
+    run(p, 2.5);
+    expect(peak(...run(p, 0.1))).toBeLessThan(1e-4);
     p.handle(drone());
     expect(p.droning()).toEqual([1]);
   });
@@ -224,7 +228,7 @@ describe('drone', () => {
     expect(p.droning()).toEqual([]);
     const { stringId: _, ...noString } = drone();
     p.handle(noString);
-    expect(p.mixer.sustained()).toEqual([]);
+    expect(p.mixer.sustained('drone')).toEqual([]);
     run(p, 6);
     expect(p.mixer.active).toBe(0);
   });

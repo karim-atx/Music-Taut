@@ -8,9 +8,11 @@
  * string after a flick, so within `DRONE.settle` of starting, another flick
  * only accents the note, and within `DRONE.settle` of stopping it is ignored.
  */
-import { Mixer, type PluckParams } from './dsp';
+import type { PluckParams } from './dsp';
+import { MAX_VOICES, Mixer } from './mixer';
 import { styleNotes } from './playStyles';
-import type { NoteMessage, ToWorklet } from './protocol';
+import type { BowMessage, NoteMessage, ToWorklet } from './protocol';
+import { sympathetic } from './sympathy';
 import { TICK, VOICING } from './voicing';
 
 export const DRONE = {
@@ -20,6 +22,16 @@ export const DRONE = {
   fadeMs: 700,
 };
 
+export const BOW = {
+  /** Without news of the bow for this long it lifts by itself: a lost message never leaves a note hanging. */
+  lostMs: 500,
+  /** The bow leaving the string, ms. */
+  fadeMs: 220,
+};
+
+/** Strings ringing along: level against the plucked note, and how slowly they answer (ms). */
+const RING = { level: 0.1, attackMs: 70 };
+
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 const midiOf = (freq: number) => 69 + 12 * Math.log2(freq / 440);
 
@@ -28,6 +40,8 @@ export class Player {
   /** When each string's drone was started and stopped by a flick (mixer samples). */
   private droneStart = new Map<number, number>();
   private droneStop = new Map<number, number>();
+  /** Last news of each bow (mixer samples). */
+  private bowSeen = new Map<number, number>();
 
   constructor(sampleRate: number) {
     this.mixer = new Mixer(sampleRate);
@@ -36,16 +50,34 @@ export class Player {
   handle(m: ToWorklet): void {
     if (m.type === 'pluck') this.pluck(m);
     else if (m.type === 'stop') this.stop(m.fadeMs, m.stringId);
+    else if (m.type === 'bow') this.bow(m);
+    else if (m.type === 'bowEnd') this.bowEnd(m.stringId);
+    else if (m.type === 'light') this.mixer.light = m.on;
     else if (m.type === 'master') this.mixer.master = m.gain;
   }
 
   /** Strings whose drone is sounding. */
   droning(): number[] {
-    return this.mixer.sustained();
+    return this.mixer.sustained('drone');
   }
 
   render(left: Float32Array, right: Float32Array): void {
+    for (const [id, seen] of this.bowSeen) if (this.mixer.time - seen > (BOW.lostMs / 1000) * this.mixer.sampleRate) this.bowEnd(id);
     this.mixer.render(left, right);
+  }
+
+  private bow(m: BowMessage): void {
+    const speed = Math.min(1, Math.max(0, m.speed));
+    const bow = this.mixer.bow(m.stringId);
+    this.bowSeen.set(m.stringId, this.mixer.time);
+    if (bow) return bow.setSpeed(speed);
+    this.mixer.cancel(m.stringId);
+    this.mixer.pluck({ freq: m.freq, strength: speed, position: 0.1, direction: 1, pan: m.pan, voicing: VOICING[m.instrument], stringId: m.stringId, voice: 'bow', damps: true });
+  }
+
+  private bowEnd(stringId: number): void {
+    this.bowSeen.delete(stringId);
+    this.mixer.bow(stringId)?.fade(Math.round((BOW.fadeMs / 1000) * this.mixer.sampleRate));
   }
 
   private stop(fadeMs: number, stringId?: number): void {
@@ -53,9 +85,11 @@ export class Player {
     if (stringId === undefined) {
       this.droneStart.clear();
       this.droneStop.clear();
+      this.bowSeen.clear();
     } else {
       this.droneStart.delete(stringId);
       this.droneStop.delete(stringId);
+      this.bowSeen.delete(stringId);
     }
   }
 
@@ -97,13 +131,33 @@ export class Player {
         n.at,
       );
     }
+    if (m.others && !accent) this.ringAlong(m, midi, m.others);
+  }
+
+  /** Other strings an octave or a fifth away answer quietly, unless the sound is already busy. */
+  private ringAlong(m: NoteMessage, midi: number, others: NonNullable<NoteMessage['others']>): void {
+    if (this.mixer.light || this.mixer.active > MAX_VOICES - 6) return;
+    for (const o of sympathetic({ stringId: m.stringId, midi }, others)) {
+      this.mixer.pluck({
+        freq: hz(o.midi) * o.partial,
+        strength: m.strength,
+        position: 0.5,
+        direction: 1,
+        pan: o.pan,
+        voicing: VOICING[o.instrument],
+        stringId: o.stringId,
+        voice: 'pure',
+        level: RING.level,
+        attackMs: RING.attackMs,
+      });
+    }
   }
 
   /** What a flick does to a string's drone: false = start it, true = only accent it, null = nothing to play. */
   private drone(id: number): boolean | null {
     const now = this.mixer.time;
     const settle = DRONE.settle * this.mixer.sampleRate;
-    if (this.mixer.sustained().includes(id)) {
+    if (this.mixer.sustained('drone').includes(id)) {
       if (now - (this.droneStart.get(id) ?? -Infinity) < settle) return true;
       this.stop(DRONE.fadeMs, id);
       this.droneStop.set(id, now);

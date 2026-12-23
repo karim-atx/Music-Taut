@@ -7,7 +7,7 @@
  * (PLAN.md, Phones and tablets).
  */
 import workletUrl from './string.worklet.ts?worker&url';
-import type { FromWorklet, NoteMessage, ToWorklet, WorkletOptions } from './protocol';
+import type { BowMessage, FromWorklet, NoteMessage, ToWorklet, WorkletOptions } from './protocol';
 
 export { workletUrl };
 
@@ -50,6 +50,7 @@ export class AudioEngine {
         if (e.data.type === 'droning') this.droningNow = new Set(e.data.ids);
       };
       this.node = node;
+      if (this.light) this.setLight(true);
     });
     // Nobody is playing a hidden page: nothing may go on sounding there, least of all a drone.
     document.addEventListener('visibilitychange', () => {
@@ -89,6 +90,24 @@ export class AudioEngine {
   /** Plays a flick in the string's style. A flick on a droning string stops the drone (player.ts). */
   play(note: Omit<NoteMessage, 'type'>): void {
     this.send({ type: 'pluck', ...note });
+  }
+
+  /** A bow on a string: call it every frame while it moves (`speed` 0..1). The first call starts the note. */
+  bow(bow: Omit<BowMessage, 'type'>): void {
+    this.send({ type: 'bow', ...bow });
+  }
+
+  /** The bow leaves the string. */
+  bowEnd(stringId: number): void {
+    this.send({ type: 'bowEnd', stringId });
+  }
+
+  private light = false;
+
+  /** Cheaper sound for slow devices (the low tier). */
+  setLight(on: boolean): void {
+    this.light = on;
+    this.send({ type: 'light', on });
   }
 
   /** Fades every sound (or one string's) out over `fadeMs`, with its notes to come and its drone: no click. */
