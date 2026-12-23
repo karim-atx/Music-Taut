@@ -9,6 +9,8 @@ export function listenToStage(
   gestures: TouchGestures,
   strings: () => readonly TouchString[],
   active: () => boolean,
+  /** May the mouse play with no button down? */
+  hovers: () => boolean,
   onIntents: (intents: readonly TouchIntent[], now: number) => void,
 ): void {
   const point = (e: PointerEvent): TouchPoint => {
@@ -28,7 +30,11 @@ export function listenToStage(
     }
     send(gestures.down(point(e), strings()));
   });
-  canvas.addEventListener('pointermove', (e) => send(gestures.move(point(e))));
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      if (active() && hovers()) send(gestures.hover(point(e)));
+    } else send(gestures.move(point(e)));
+  });
   canvas.addEventListener('pointerup', (e) => send(gestures.up(point(e))));
   canvas.addEventListener('pointercancel', (e) => send(gestures.cancel(e.pointerId)));
   // Safari: `touch-action: none` (app.css) stops scrolling; these stop its page zoom and long-press menu here.

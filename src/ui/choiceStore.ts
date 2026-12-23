@@ -53,3 +53,47 @@ export function saveStyle(style: StyleId): void {
     // Not stored: it still applies until the page is closed.
   }
 }
+
+export const HAND_TOOLS_KEY = 'taut.handTools';
+
+/**
+ * Hand tools (mute, move and re-tune with one hand): off until the player turns them on. They have only been checked
+ * on recordings, none of them real playing with strings on screen (PLAN.md, One-hand tools).
+ */
+export const HAND_TOOLS_DEFAULT = false;
+
+export function loadHandTools(): boolean {
+  try {
+    const v = storage()?.getItem(HAND_TOOLS_KEY);
+    return v === '1' ? true : v === '0' ? false : HAND_TOOLS_DEFAULT;
+  } catch {
+    return HAND_TOOLS_DEFAULT;
+  }
+}
+
+export function saveHandTools(on: boolean): void {
+  try {
+    storage()?.setItem(HAND_TOOLS_KEY, on ? '1' : '0');
+  } catch {
+    // Not stored: it still applies until the page is closed.
+  }
+}
+
+export const CAMERA_KEY = 'taut.camera';
+
+/** The camera the player chose (the browser's own id for it), or null for the front camera. */
+export function loadCamera(): string | null {
+  try {
+    return storage()?.getItem(CAMERA_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCamera(deviceId: string): void {
+  try {
+    storage()?.setItem(CAMERA_KEY, deviceId);
+  } catch {
+    // Not stored: it still applies until the page is closed.
+  }
+}

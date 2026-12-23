@@ -1,5 +1,6 @@
 /** Editing strings on screen: the menu, moving, re-tuning and deleting by drag, with the mouse and with a finger. */
 import { expect, test, type Page } from '@playwright/test';
+import { fixtureText } from '../helpers/fixtures';
 import { recording, stringScenario } from '../helpers/synthetic';
 import type { LandmarkFrame } from '../../src/tracking/types';
 
@@ -95,6 +96,22 @@ test('Undo: brings back a cleared string and takes back the changes before it, t
   await undo.click();
   expect(await pinned(page)).toHaveLength(0);
   await expect(undo).toBeDisabled();
+});
+
+test('hand tools: off at first, switched on in More, remembered', { tag: '@tracker' }, async ({ page }) => {
+  await page.goto('./?dev=1');
+  const tools = () => page.evaluate(() => (window as unknown as { __taut: { state(): { handTools: boolean; trackerReady: boolean } } }).__taut.state());
+  await expect.poll(async () => (await tools()).trackerReady, { timeout: 40_000 }).toBe(true);
+  expect((await tools()).handTools).toBe(false);
+  await page.locator('#load-input').setInputFiles({ name: 'f.json', mimeType: 'application/json', buffer: Buffer.from(fixtureText('recordings/fist-palm')) });
+  await expect.poll(async () => (await state(page)).mode).toBe('replay');
+  await page.getByRole('button', { name: 'More controls' }).click();
+  const button = page.getByRole('button', { name: /^Hand tools/ });
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect.poll(async () => (await tools()).handTools).toBe(true);
 });
 
 for (const [w, h] of [[390, 844], [844, 390]] as const) {

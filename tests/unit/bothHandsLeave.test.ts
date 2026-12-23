@@ -39,7 +39,7 @@ describe('both hands leave mid-stretch (recordings)', () => {
       const length = Math.hypot(s.a.x - s.b.x, s.a.y - s.b.y);
       expect(Math.abs(length - lengthBefore) / lengthBefore).toBeLessThan(0.15);
       // The camera stopped and comes back: the string is still there. A plain reset clears it.
-      p.reset(true);
+      p.resetHands(cutAt! + 4900);
       frame(cutAt! + 5000, []);
       expect(p.engine.board.strings.map((x) => [x.id, x.state])).toEqual([[id, 'pinned']]);
       p.reset();

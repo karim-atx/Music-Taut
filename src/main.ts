@@ -43,12 +43,14 @@ import { decisionOf } from './dev/decisionLog';
 import { LoopStats, formatLoop, type FrameLoop } from './dev/loopStats';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
-import { loadFingerMode, loadStyle, saveFingerMode, saveStyle } from './ui/choiceStore';
+import { loadCamera, loadFingerMode, loadHandTools, loadStyle, saveCamera, saveFingerMode, saveHandTools, saveStyle } from './ui/choiceStore';
 import { SoundHint } from './ui/soundHint';
 import { StylePicker } from './ui/stylePicker';
 import { MorePanel } from './ui/morePanel';
+import { CameraPicker } from './ui/cameraPicker';
 import { StringMenu } from './ui/stringMenu';
 import { listenToStage } from './ui/stageInput';
+import { TOUCH_PLAY, TouchPlay } from './gestures/touchPlay';
 import { TouchGestures, type Rect, type TouchIntent, type TouchString } from './gestures/touch';
 import { ScreenWakeLock } from './ui/wakeLock';
 import { baseThresholds } from './gestures/pinch';
@@ -117,6 +119,10 @@ const ctx = canvas.getContext('2d', { alpha: false })!;
 const video = $<HTMLVideoElement>('camera');
 const startCard = $<HTMLElement>('start-card');
 const startButton = $<HTMLButtonElement>('start-button');
+const touchButton = $<HTMLButtonElement>('touch-button');
+const touchOfferEl = $<HTMLElement>('touch-offer');
+const touchHintEl = $<HTMLElement>('touch-hint');
+const useCameraButton = $<HTMLButtonElement>('use-camera-button');
 const startError = $<HTMLElement>('start-error');
 const debugReadout = $<HTMLElement>('debug-readout');
 const loopLine = document.createElement('span');
@@ -148,7 +154,8 @@ const lookingEl = $<HTMLElement>('looking');
 const hud = $<HTMLElement>('hud');
 const switchButton = $<HTMLButtonElement>('switch-button');
 const undoButton = $<HTMLButtonElement>('undo-button');
-new MorePanel($<HTMLButtonElement>('more-button'), $('more-panel'));
+const moreButton = $<HTMLButtonElement>('more-button');
+new MorePanel(moreButton, $('more-panel'));
 const clearButton = $<HTMLButtonElement>('clear-button');
 const stringCount = $<HTMLOutputElement>('string-count');
 const confirmEl = $<HTMLElement>('confirm');
@@ -167,13 +174,15 @@ const choiceSelect = $<HTMLSelectElement>('choice-select');
 const intendedSelect = $<HTMLSelectElement>('intended-select');
 const wrongInstrumentButton = $<HTMLButtonElement>('wrong-instrument-button');
 const paletteEl = $<HTMLElement>('palette');
+const handToolsButton = $<HTMLButtonElement>('hand-tools-button');
 const fingerModeButton = $<HTMLButtonElement>('finger-mode-button');
 const paletteChips = [...paletteEl.querySelectorAll<HTMLButtonElement>('button[data-instrument]')];
 /** Buttons that start a recording; enabled while live (and, for re-logging a replay, while replaying). */
 const testButtons = [pinchTestButton, anglesButton, pinchTest2Button, guidedPlayButton, qualityButton];
 const pinchBars = $<HTMLCanvasElement>('pinch-bars');
 
-type Mode = 'idle' | 'starting' | 'live' | 'replay';
+/** 'touch': played with fingers or the mouse, no camera. */
+type Mode = 'idle' | 'starting' | 'live' | 'replay' | 'touch';
 
 const state = {
   mode: 'idle' as Mode,
@@ -310,10 +319,18 @@ function loadTracker(): Promise<Tracker> {
     startError.hidden = false;
     startError.textContent = state.trackerError;
     startButton.textContent = trackingSupport.ok ? 'Try again' : startButton.textContent;
+    offerTouch(true);
   });
   return p;
 }
 let trackerReady: Promise<Tracker> = loadTracker();
+
+/** Play by touch is always on the start card; when the camera or hand tracking can't be used, it is the main offer. */
+function offerTouch(main: boolean): void {
+  touchOfferEl.hidden = !main;
+  touchButton.classList.toggle('primary', main);
+  startButton.classList.toggle('primary', !main);
+}
 
 // ---------- each detection result ----------
 
@@ -399,8 +416,24 @@ function onHands(hands: HandFrame[], nowMs: number, poses: PoseFrame[] | null = 
 function doAction(a: PlayAction, now = performance.now()): void {
   const r = pipeline.act(a, pt(now));
   recorder.addAction(a, now);
-  if (a.type === 'picker' || a.type === 'style') syncPickerUi();
+  if (a.type === 'picker' || a.type === 'style' || a.type === 'tools') syncPickerUi();
   handleOutput({ strings: r.strings, plucks: [], player: r.player }, now);
+  if (r.plucked && a.type === 'pluck') {
+    touchPlucks++;
+    sound(r.plucked, a);
+  }
+}
+
+/** Strings plucked by touch or mouse so far (read by the browser tests). */
+let touchPlucks = 0;
+
+/** A plucked string sounds and swings. `pan`: left on screen is left in the mix (default: from where it was plucked). */
+function sound(s: TautString, p: { strength: number; position: number; direction: 1 | -1; pan?: number }): void {
+  const pan = p.pan ?? panOf(s.a.x + (s.b.x - s.a.x) * p.position);
+  const others = otherStrings(s);
+  audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan, stringId: s.id, style: s.style, midi: s.note, others });
+  // Moves as it sounds: from now, not from when the camera saw it.
+  motion.pluck(s, p, others, performance.now());
 }
 
 /** Where a point sounds, −1 (left) … 1 (right), as for a pluck there (gestures/engine.ts). */
@@ -415,13 +448,7 @@ function otherStrings(s: TautString): OtherString[] {
 
 function handleOutput(out: Pick<EngineOutput, 'strings' | 'plucks' | 'player'>, nowMs: number): void {
   handleStringEvents(out.strings, nowMs);
-  for (const p of out.plucks) {
-    const s = p.string;
-    const others = otherStrings(s);
-    audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan: p.pan, stringId: s.id, style: s.style, midi: s.note, others });
-    // Moves as it sounds: from now, not from when the camera saw it.
-    motion.pluck(s, p, others, performance.now());
-  }
+  for (const p of out.plucks) sound(p.string, p);
   for (const e of out.player) {
     if (e.type === 'confirm') showConfirm(e.reason);
     else if (e.type === 'reset') {
@@ -498,13 +525,16 @@ function handleStringEvents(events: readonly StringEvent[], nowMs: number): void
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Forgets the hands and the strings (`keepStrings`: the pinned strings stay, for a camera that stopped). */
+/** Hands start over; `keepStrings`: the pinned strings stay (the camera stopped, started or changed). */
 function resetHands(keepStrings = false): void {
-  // The strings go without an event each: nothing they were sounding (a drone) may stay.
+  // Nothing the strings were sounding (a drone) may go on by itself.
   audio?.stop(150);
   state.hands = [];
   state.play = null;
-  pipeline.reset(keepStrings);
+  touchGestures.reset();
+  touchPlay.endDraw();
+  if (keepStrings) pipeline.resetHands(pt(performance.now()));
+  else pipeline.reset();
   predictor.reset();
   lastCreated = null;
   updateWrongButton();
@@ -570,7 +600,7 @@ function setBandVars(view: ViewTransform): void {
 }
 
 /** A string's ends on screen, clipped to the screen edge after a rotation (tracking/space.ts). */
-function screenSegment(s: TautString, view: ViewTransform): [Pt, Pt] | null {
+function screenSegment(s: { a: Pt; b: Pt }, view: ViewTransform): [Pt, Pt] | null {
   const source = state.source ?? { width: 1280, height: 720, mirrored: true };
   return segmentOnScreen(s, source, view, screenInfo());
 }
@@ -604,6 +634,7 @@ function draw(now: number): void {
           doAction({ type: 'calibration', calibration: null }, frameNow);
           doAction({ type: 'picker', instrument: null }, frameNow);
           doAction({ type: 'style', style: DEFAULT_STYLE }, frameNow);
+          doAction({ type: 'tools', on: false }, frameNow);
           for (const a of logged) if (a.afterFrame < 0) doAction(a.action, frameNow);
         }
         // The camera image size changed here (a rotation or lower resolution) when it was recorded.
@@ -617,6 +648,7 @@ function draw(now: number): void {
       stats.add(now, r.frame?.detectionMs);
     }
   }
+  if (state.mode === 'touch') touchFrame(now);
   const view = currentView();
   const dpr = dprNow();
   const t0 = performance.now();
@@ -648,11 +680,20 @@ function draw(now: number): void {
     // Share of the slipping end's re-grab time left (the countdown ring).
     const left = (since: number | null, until: number | null) =>
       since === null || until === null || s.state !== 'live' ? null : Math.max(0, Math.min(1, (until - pt(now)) / Math.max(1, until - since)));
-    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade * (s.id === dragged?.id && dragged.off ? 0.35 : 1), selected: s.id === stringMenu.selected || s.id === dragged?.id, label: noteName(s.note), vibration: motion.vibration(s.id), fx: motion.fx(s.id), live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
+    drawable.push({ a: seg[0], b: seg[1], colour: theme.instrument[s.instrument], style: s.style, alpha: fade * (s.id === dragged?.id && dragged.off ? 0.35 : 1), selected: s.id === stringMenu.selected || engine.board.held(s.id), label: noteName(s.note), vibration: motion.vibration(s.id), fx: motion.fx(s.id), live: s.state === 'live', slipA: left(s.aSlip, s.aPinAt), slipB: left(s.bSlip, s.bPinAt) });
+  }
+  const drawing = touchPlay.preview && screenSegment(touchPlay.preview, view);
+  if (touchPlay.preview && drawing) {
+    const { instrument, note } = touchPlay.preview;
+    drawable.push({ a: drawing[0], b: drawing[1], colour: theme.instrument[instrument], style: engine.board.style, alpha: 1, label: noteName(note), vibration: null, live: true });
   }
   drawStrings(ctx, drawable, theme, dpr, now, reducedMotion.matches, glow);
   drawEffects(ctx, motion.particles, (p) => spaceToCanvas(p, size, view), theme, dpr, now);
   drawStringTags(view, dpr);
+  if (touchPlay.preview && drawing) {
+    const { instrument: id } = touchPlay.preview;
+    drawTag(ctx, withStyle(instrument(id).name, engine.board.style), (drawing[0].x + drawing[1].x) / 2, (drawing[0].y + drawing[1].y) / 2 + 28 * dpr, { fill: theme.instrument[id], text: theme.memphisInk, shadow: theme.memphisInk, size: 12 }, theme, dpr);
+  }
   updateStringMenu(view, dpr);
 
   // Hands, coloured by instrument.
@@ -727,6 +768,7 @@ function draw(now: number): void {
     soundHintEl.hidden = !soundHint.update(!audio || audio.ctx.state === 'running', now);
     slowHintEl.hidden = !slowHint.update(stats.fps, state.hands.length, now) || !cameraFpsHintEl.hidden;
   }
+  if (state.mode === 'live' && state.camera) cameraPicker.setBusy(recorder.isRecording);
   updateDebug(now);
   requestAnimationFrame(draw);
 }
@@ -936,6 +978,7 @@ function startRecording(now: number, decisions: boolean, test: GuidedTest | null
     if (cal) doAction({ type: 'calibration', calibration: cal }, now);
     if (engine.board.picker) doAction({ type: 'picker', instrument: engine.board.picker }, now);
     doAction({ type: 'style', style: engine.board.style }, now);
+    doAction({ type: 'tools', on: engine.tools.enabled }, now);
   }
   updateWrongButton();
 }
@@ -1034,7 +1077,7 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
  * instrument by finger", remembered on this device. A replay plays in its
  * own logged mode; live play goes back to this choice.
  */
-const choice = { fingers: loadFingerMode(), picked: 'guitar' as InstrumentId, style: loadStyle() };
+const choice = { fingers: loadFingerMode(), picked: 'guitar' as InstrumentId, style: loadStyle(), handTools: loadHandTools() };
 
 /** The playing style for new strings: chosen on screen, remembered (ui/stylePicker.ts). */
 const stylePicker = new StylePicker($('style-picker'), (style, now) => {
@@ -1048,6 +1091,10 @@ const stylePicker = new StylePicker($('style-picker'), (style, now) => {
 function syncPickerUi(): void {
   const picked = engine.board.picker;
   paletteEl.hidden = picked === null || hud.hidden;
+  handToolsButton.hidden = fingerModeButton.hidden = state.mode === 'touch';
+  useCameraButton.hidden = state.mode !== 'touch';
+  if (state.mode !== 'touch') touchHintEl.hidden = true;
+  handToolsButton.setAttribute('aria-pressed', String(engine.tools.enabled));
   stylePicker.show(engine.board.style);
   stylePicker.setHidden(!!hud.hidden);
   fingerModeButton.setAttribute('aria-pressed', String(picked === null));
@@ -1058,7 +1105,9 @@ function syncPickerUi(): void {
 /** Puts the player's own choice on the board (at start, entering live play, and before a replay). */
 function applyChoice(now = performance.now()): void {
   if (engine.board.style !== choice.style) doAction({ type: 'style', style: choice.style }, now);
-  const want = choice.fingers ? null : choice.picked;
+  if (engine.tools.enabled !== choice.handTools) doAction({ type: 'tools', on: choice.handTools }, now);
+  // By touch there are no fingers to read: always the palette.
+  const want = choice.fingers && state.mode !== 'touch' ? null : choice.picked;
   if (engine.board.picker !== want) doAction({ type: 'picker', instrument: want }, now);
   else syncPickerUi();
 }
@@ -1076,6 +1125,11 @@ function choosePicked(id: InstrumentId, now = performance.now()): void {
 }
 
 fingerModeButton.addEventListener('click', () => setFingerMode(engine.board.picker !== null));
+handToolsButton.addEventListener('click', () => {
+  choice.handTools = !engine.tools.enabled;
+  saveHandTools(choice.handTools);
+  doAction({ type: 'tools', on: choice.handTools });
+});
 choiceSelect.addEventListener('change', () => setFingerMode(choiceSelect.value === 'fingers'));
 for (const b of paletteChips) {
   b.addEventListener('click', () => {
@@ -1204,7 +1258,7 @@ function updateDebug(now: number): void {
   if (state.mode === 'live' && state.camera) {
     // What the camera says it is doing right now (track.getSettings()).
     const cs = state.camera.settings();
-    info.source = `${cs.width ?? '?'}×${cs.height ?? '?'}${cs.frameRate ? ` @${Math.round(cs.frameRate)}` : ''} mirrored`;
+    info.source = `${cs.width ?? '?'}×${cs.height ?? '?'}${cs.frameRate ? ` @${Math.round(cs.frameRate)}` : ''}${state.camera.mirrored ? ' mirrored' : ''}`;
   }
   // How much of the camera image is on screen (upright phones: all of it; cover crops the rest).
   if (info.source) info.source += ` · ${Math.round(visibleShare(currentView(), canvas.width, canvas.height) * 100)}% shown`;
@@ -1375,7 +1429,27 @@ function onTouch(intents: readonly TouchIntent[], now: number): void {
       doAction({ type: 'drop', remove: i.remove }, now);
       dragHintEl.hidden = true;
       dragged = null;
-    }
+    } else if (i.type === 'draw') {
+      stringMenu.close();
+      if (touchPlay.draw(space(i.a), space(i.b), engine.board.picker ?? choice.picked)) {
+        const { note, instrument } = touchPlay.preview!;
+        audio?.play({ instrument, freq: midiToHz(note), strength: TICK.strength, position: 0.5, direction: 1, pan: 0, kind: 'tick' });
+      }
+    } else if (i.type === 'draw-end') {
+      const made = touchPlay.preview;
+      touchPlay.endDraw();
+      if (made && i.ok) {
+        ensureAudio();
+        doAction({ type: 'make', a: space(i.a), b: space(i.b), palm: TOUCH_PLAY.palm, instrument: made.instrument }, now);
+      }
+    } else if (i.type === 'swipe') {
+      const strings = engine.board.strings.flatMap((s) => {
+        const seg = engine.board.pluckable(s, pt(now)) ? screenSegment(s, currentView()) : null;
+        const css = (p: Pt) => space({ x: p.x / dpr, y: p.y / dpr });
+        return seg ? [{ id: s.id, a: css(seg[0]), b: css(seg[1]), pluckable: true }] : [];
+      });
+      for (const p of touchPlay.swipe(i.id, space(i.at), strings, i.t)) doAction({ type: 'pluck', stringId: p.stringId, strength: p.strength, position: p.position, direction: p.direction }, now);
+    } else if (i.type === 'swipe-end') touchPlay.endSwipe();
   }
 }
 
@@ -1393,7 +1467,48 @@ function onStageTap(stringId: number | null, at: Pt): void {
 }
 
 const touchGestures = new TouchGestures(playArea);
-listenToStage(canvas, touchGestures, touchStrings, () => state.mode === 'live' || state.mode === 'replay', onTouch);
+const touchPlay = new TouchPlay();
+listenToStage(
+  canvas,
+  touchGestures,
+  touchStrings,
+  () => state.mode === 'live' || state.mode === 'replay' || state.mode === 'touch',
+  // With the camera on, a mouse on its way to a button must not play the strings it passes.
+  () => state.mode === 'touch',
+  onTouch,
+);
+
+/** Without a camera the picture is as large as a camera's would be, so strings and controls sit where they would with one. */
+const touchSource = (): SourceInfo => ({ ...(canvas.height > canvas.width ? { width: 960, height: 1280 } : { width: 1280, height: 720 }), mirrored: true });
+
+/** Play by touch: no camera, no hand tracking. Strings already on screen stay. */
+function enterTouch(): void {
+  ensureAudio();
+  state.mode = 'touch';
+  state.source = touchSource();
+  resetHands(true);
+  placeStringsFor(true);
+  void wakeLock.request();
+  startCard.hidden = true;
+  lookingEl.hidden = true;
+  hud.hidden = false;
+  applyChoice();
+}
+
+/** Each drawn frame while playing by touch: what the hand tracking frames do otherwise. */
+function touchFrame(now: number): void {
+  engine.board.expire(pt(now));
+  const portrait = canvas.height > canvas.width;
+  if (state.source && portrait !== state.source.height > state.source.width) state.source = touchSource();
+  touchHintEl.hidden = engine.board.strings.length > 0 || touchPlay.preview !== null || engine.board.canUndo;
+}
+
+touchButton.addEventListener('click', enterTouch);
+useCameraButton.addEventListener('click', () => {
+  moreButton.click();
+  toStartCard();
+  void startLive();
+});
 
 /** Keeps the selected string's menu beside it, clear of the string, its tag and the other controls. */
 function updateStringMenu(view: ViewTransform, dpr: number): void {
@@ -1422,7 +1537,7 @@ function updateStringMenu(view: ViewTransform, dpr: number): void {
 let cameraInfo: string | null = null;
 
 function cameraSource(cam: CameraSession, tracker: Tracker): SourceInfo {
-  const s: SourceInfo = { width: cam.width, height: cam.height, mirrored: true };
+  const s: SourceInfo = { width: cam.width, height: cam.height, mirrored: cam.mirrored };
   if (cameraInfo) s.camera = cameraInfo;
   if (cam.frameRate !== undefined) s.frameRate = cam.frameRate;
   s.delegate = tracker.delegate;
@@ -1450,6 +1565,7 @@ async function startLive(): Promise<void> {
     startButton.textContent = 'Try again';
     startError.hidden = false;
     startError.textContent = support.message ?? 'This browser cannot run hand tracking.';
+    offerTouch(true);
     return;
   }
   // Hand tracking failed before: "Try again" really loads it again.
@@ -1457,7 +1573,7 @@ async function startLive(): Promise<void> {
     state.trackerError = null;
     trackerReady = loadTracker();
   }
-  const [camResult, trackerResult] = await Promise.allSettled([state.camera ? Promise.resolve(state.camera) : startCamera(video), trackerReady]);
+  const [camResult, trackerResult] = await Promise.allSettled([state.camera ? Promise.resolve(state.camera) : startCamera(video, { deviceId: loadCamera() }), trackerReady]);
   if (camResult.status === 'fulfilled' && trackerResult.status === 'fulfilled') {
     state.camera = camResult.value;
     state.tracker = trackerResult.value;
@@ -1473,27 +1589,90 @@ async function startLive(): Promise<void> {
     const err = camResult.status === 'rejected' ? camResult.reason : (trackerResult as PromiseRejectedResult).reason;
     startError.textContent =
       err instanceof CameraError ? err.message : (state.trackerError ?? `Hand tracking could not load (${err instanceof Error ? err.message : String(err)}).`);
+    offerTouch(true);
     return;
   }
   // Strings pinned before the camera stopped are still there.
-  enterLive(true);
+  enterLive();
   state.timing.startToLive = performance.now() - state.startedAt;
-  // In the background: drop to 640×480 if this camera is too slow at 1280×720,
-  // then (phones) camera settings against motion blur (camera/blur.ts).
-  const cam = state.camera;
-  watchCameraEnd(cam);
-  // First the orientation: the phone may have been turned during the permission question, or have sent its image the
-  // other way round.
+  watchCameraEnd(state.camera);
+  tuneCamera(state.camera);
+}
+
+/**
+ * In the background: first the orientation (the phone may have been turned during the permission question, or have sent
+ * its image the other way round), then down to 640×480 if this camera is too slow at 1280×720, then (phones) camera
+ * settings against motion blur (camera/blur.ts).
+ */
+function tuneCamera(cam: CameraSession): void {
   void turnCamera(cam)
-    .then(() => checkFrameRate(cam))
+    .then(() => (state.camera === cam ? checkFrameRate(cam) : false))
     .then(async (switched) => {
+      // Another camera by now: this one is off.
+      if (state.camera !== cam) return;
       if (switched) syncSource();
       const track = cam.stream.getVideoTracks()[0];
       if (!track) return;
-      cameraInfo = await applyBlurSettings(track, video, { mobile: prefersLowFrameRate(), shortExposure: new URLSearchParams(location.search).get('exposure') === 'short' });
-      if (state.camera === cam) syncSource();
+      const info = await applyBlurSettings(track, video, { mobile: prefersLowFrameRate(), shortExposure: new URLSearchParams(location.search).get('exposure') === 'short' });
+      if (state.camera !== cam) return;
+      cameraInfo = info;
+      syncSource();
     })
     .catch((err: unknown) => console.warn('Could not read or set the camera settings.', err));
+}
+
+const cameraPicker = new CameraPicker($('camera-row'), $<HTMLSelectElement>('camera-select'), (id) => void switchCamera(id));
+
+/**
+ * Another camera while playing: the old one is turned off first (phones can't run two), strings and undo stay. If the
+ * new one can't start, the one before comes back, with a message.
+ */
+async function switchCamera(deviceId: string): Promise<void> {
+  const before = state.camera;
+  const tracker = state.tracker;
+  if (state.mode !== 'live' || !before || !tracker || before.deviceId === deviceId || recorder.isRecording) return;
+  cameraPicker.setBusy(true);
+  before.stop();
+  // Until the next one runs there is no camera: results still on their way from the old one are dropped.
+  state.camera = null;
+  let cam: CameraSession;
+  try {
+    cam = await startCamera(video, { deviceId, only: true });
+    saveCamera(deviceId);
+  } catch (err) {
+    console.warn('Could not switch cameras.', err);
+    try {
+      cam = await startCamera(video, { deviceId: before.deviceId });
+      showToast('That camera could not start, so the one before is back');
+    } catch (err2) {
+      cameraPicker.setBusy(false);
+      if (state.mode === 'live') {
+        leaveLive(err2 instanceof CameraError ? err2.message : 'The camera could not start again. Press Start camera to try once more.');
+        offerTouch(true);
+      }
+      return;
+    }
+  }
+  cameraPicker.setBusy(false);
+  // Something else took over meanwhile (a replay, for example).
+  if (state.mode !== 'live') return cam.stop();
+  state.camera = cam;
+  cameraInfo = null;
+  state.source = { ...cameraSource(cam, tracker), tier: tiers.tier, ...(device ? { device: describeDevice(device) } : {}) };
+  resetHands(true);
+  placeStringsFor(cam.mirrored);
+  stats.reset();
+  watchCameraEnd(cam);
+  tuneCamera(cam);
+  void cameraPicker.show(cam.deviceId, true);
+}
+
+/** Whether the picture was a mirror image when the strings on screen were placed. */
+let stringsMirrored = true;
+/** Strings stay where they are on screen when a mirrored picture gives way to one that is not, or back. */
+function placeStringsFor(mirrored: boolean): void {
+  if (mirrored !== stringsMirrored) engine.board.flip();
+  stringsMirrored = mirrored;
 }
 
 /**
@@ -1521,6 +1700,19 @@ function cameraEnded(cam: CameraSession): void {
   leaveLive('The camera stopped (it may have been unplugged or taken by another app). Press Start camera to turn it back on.');
 }
 
+/** Back to the start card; the strings stay for when play goes on. */
+function toStartCard(keepView = false): void {
+  state.mode = 'idle';
+  if (!keepView) state.source = null;
+  resetHands(true);
+  wakeLock.release();
+  startCard.hidden = false;
+  hud.hidden = true;
+  lookingEl.hidden = true;
+  void cameraPicker.show(null, false);
+  syncPickerUi();
+}
+
 /** From live play back to the start card, camera off, with `message` on the card. */
 function leaveLive(message: string): void {
   state.mode = 'idle';
@@ -1533,28 +1725,28 @@ function leaveLive(message: string): void {
   state.stopFrameLoop = null;
   state.camera?.stop();
   state.camera = null;
-  // state.source stays: the pinned strings keep their place on the screen until the camera is back.
-  resetHands(true);
+  // The pinned strings keep their place on the screen until the camera is back.
+  toStartCard(true);
   stopPressure();
-  wakeLock.release();
   sideHintEl.hidden = slowHintEl.hidden = soundHintEl.hidden = true;
-  startCard.hidden = false;
-  hud.hidden = true;
-  lookingEl.hidden = true;
-  syncPickerUi();
   startButton.disabled = false;
   startButton.textContent = 'Start camera';
   startError.hidden = false;
   startError.textContent = message;
 }
 
-function enterLive(keepStrings = false): void {
+function enterLive(): void {
   const cam = state.camera;
   const tracker = state.tracker;
   if (!cam || !tracker) return;
+  // Strings from before (played by touch, or before the camera stopped) stay; a replay's do not.
+  const keep = state.mode !== 'replay';
   state.mode = 'live';
   state.source = cameraSource(cam, tracker);
-  resetHands(keepStrings);
+  offerTouch(false);
+  resetHands(keep);
+  placeStringsFor(cam.mirrored);
+  void cameraPicker.show(cam.deviceId, true);
   void wakeLock.request();
   stats.reset();
   loopStats.reset();
@@ -1584,7 +1776,8 @@ function enterLive(keepStrings = false): void {
   calibrateButton.disabled = false;
   state.stopFrameLoop?.();
   state.stopFrameLoop = onEachVideoFrame(video, (now, captured) => {
-    if (state.mode !== 'live') return;
+    const from = state.camera;
+    if (state.mode !== 'live' || !from) return;
     // (Not every browser sends 'resize' for a camera that turned.)
     if (video.videoWidth > 0 && (video.videoWidth !== state.source?.width || video.videoHeight !== state.source.height)) syncSource();
     stats.addCameraFrame(now);
@@ -1603,7 +1796,7 @@ function enterLive(keepStrings = false): void {
       tracker.canPose && engine.wantsPose(pt(now), state.hands.length, { fps: TRACKING.poseFps, searchMs: TRACKING.poseSearchMs, censusMs: TRACKING.poseCensusMs });
     tracker.detect(video, now, { pose }).then(
       ({ hands, detectionMs, poses, poseMs, zoom, refind, workerMs }) => {
-        if (state.mode !== 'live' || state.tracker !== tracker) return;
+        if (state.mode !== 'live' || state.tracker !== tracker || state.camera !== from) return;
         const done = performance.now();
         if (state.timing.startToFirstResult === null) state.timing.startToFirstResult = done - state.startedAt;
         if (poseMs !== undefined) state.poseMs = poseMs;
@@ -1748,6 +1941,7 @@ pipeline.act({ type: 'calibration', calibration: loadCalibration() }, 0);
 // The instrument picker by default; finger pairs if the player chose them ("Advanced: choose instrument by finger").
 pipeline.act({ type: 'picker', instrument: choice.fingers ? null : choice.picked }, 0);
 pipeline.act({ type: 'style', style: choice.style }, 0);
+pipeline.act({ type: 'tools', on: choice.handTools }, 0);
 syncPickerUi();
 resetCalibrationButton.disabled = loadCalibration() === null;
 
@@ -1836,6 +2030,8 @@ loadInput.addEventListener('change', async () => {
     state.replayer.start(performance.now());
     state.replayFrameIndex = -1;
     state.source = recording.source;
+    stringsMirrored = recording.source.mirrored;
+    void cameraPicker.show(null, false);
     state.mode = 'replay';
     resetHands();
     stats.reset();
@@ -1948,8 +2144,11 @@ if (devMode) {
         recording: recorder.isRecording,
         logsDecisions: recorder.logsDecisions,
         selectedString: stringMenu.selected,
+        touchPlucks,
+        preview: touchPlay.preview,
         picker: engine.board.picker,
         style: engine.board.style,
+        handTools: engine.tools.enabled,
         paletteShown: !paletteEl.hidden,
         stringTags: stringTagBoxes.map((t) => ({ id: t.id, x: (t.box.x0 + t.box.x1) / 2 / dpr, y: (t.box.y0 + t.box.y1) / 2 / dpr })),
         lastCreated,

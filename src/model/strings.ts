@@ -86,8 +86,8 @@ export interface TautString {
   style: StyleId;
   /** The fingers that made it (hand A's, hand B's), as read when it was made. */
   fingers: [Finger, Finger];
-  /** How the instrument was chosen: by the finger pair, the palette, or changed afterwards by the player. */
-  chosenBy: 'fingers' | 'picker' | 'fixed';
+  /** How the instrument was chosen: by the finger pair, the palette, drawn by touch, or changed afterwards by the player. */
+  chosenBy: 'fingers' | 'picker' | 'fixed' | 'touch';
   a: Pt;
   b: Pt;
   /** Hand still holding each end (null once that end slips or is pinned). */
@@ -385,13 +385,17 @@ export class StringBoard {
   /** Feed the main player's hands (only those in view) for one frame. */
   update(hands: readonly StringHand[], t: number): StringEvent[] {
     const events: StringEvent[] = [];
-    // Forget faded-out strings.
-    this.list = this.list.filter((s) => s.state !== 'removing' || t - (s.removedAt ?? t) < this.cfg.removeFadeMs);
+    this.expire(t);
 
     const live = this.live;
     if (live) this.stretch(live, hands, t, events);
     else this.tryArm(hands, t, events);
     return events;
+  }
+
+  /** Forgets strings that have faded out (each frame; by itself when there is no hand tracking). */
+  expire(t: number): void {
+    this.list = this.list.filter((s) => s.state !== 'removing' || t - (s.removedAt ?? t) < this.cfg.removeFadeMs);
   }
 
   private tryArm(hands: readonly StringHand[], t: number, events: StringEvent[]): void {
@@ -494,7 +498,7 @@ export class StringBoard {
     if (this.noneHeld && a && b && !byId.has(a.hand) && !byId.has(b.hand) && t > this.noneHeld.since + this.cfg.bothGoneMs) {
       const length = this.palm ? dist(s.a, s.b) / this.palm : 0;
       if (this.noneHeld.since - s.createdAt < this.cfg.bothGoneMinHeldMs || length < this.cfg.bothGoneMinPalms) {
-        this.dropLive();
+        this.forgetLive();
         events.push({ type: 'cancelled', id: s.id });
         return;
       }
@@ -579,8 +583,49 @@ export class StringBoard {
     if (s.aHand === null && s.bHand === null && s.aSlip === null && s.bSlip === null) this.pin(s, t, events);
   }
 
+  /** A string drawn by touch or mouse: pinned at once. `palm`: the length its pitch is measured in (camera space). */
+  add(a: Pt, b: Pt, palm: number, instrument: InstrumentId, t: number): StringEvent[] {
+    const lengthPalms = dist(a, b) / palm;
+    const s: TautString = {
+      id: this.nextId++,
+      instrument,
+      style: this.styleNow,
+      fingers: ['index', 'index'],
+      chosenBy: 'touch',
+      a: { ...a },
+      b: { ...b },
+      aHand: null,
+      bHand: null,
+      aSlip: null,
+      bSlip: null,
+      aPinAt: null,
+      bPinAt: null,
+      note: new PitchTracker(instrument).update(lengthPalms),
+      state: 'live',
+      createdAt: t,
+      pinnedAt: null,
+      removedAt: null,
+      lengthPalms,
+      palm,
+      maxLengthPalms: lengthPalms,
+    };
+    const events: StringEvent[] = [{ type: 'created', string: s }];
+    this.remember('make');
+    this.settle(s, t, events);
+    this.list.push(s);
+    return events;
+  }
+
   private pin(s: TautString, t: number, events: StringEvent[]): void {
     this.remember('make');
+    this.settle(s, t, events);
+    this.pitch = null;
+    this.ends = { a: null, b: null };
+    this.noneHeld = null;
+  }
+
+  /** The string is pinned; over the limit, the oldest goes. */
+  private settle(s: TautString, t: number, events: StringEvent[]): void {
     const pinned = this.list.filter((x) => x.state === 'pinned').sort((x, y) => (x.pinnedAt ?? 0) - (y.pinnedAt ?? 0));
     if (pinned.length >= this.cfg.maxStrings) {
       const oldest = pinned[0]!;
@@ -589,14 +634,11 @@ export class StringBoard {
     }
     s.state = 'pinned';
     s.pinnedAt = t;
-    this.pitch = null;
-    this.ends = { a: null, b: null };
-    this.noneHeld = null;
     events.push({ type: 'pinned', string: s });
   }
 
   /** Forgets the string being stretched, if any (no fade, nothing pinned). */
-  dropLive(): void {
+  private forgetLive(): void {
     this.list = this.list.filter((x) => x.state !== 'live');
     this.pitch = null;
     this.ends = { a: null, b: null };
@@ -645,6 +687,26 @@ export class StringBoard {
     this.quiet.clear();
     this.ends = { a: null, b: null };
     this.noneHeld = null;
+    this.resetHands();
+  }
+
+  /** Swaps left and right: a mirrored camera gave way to one that is not (or back), and strings stay where they are on screen. */
+  flip(): void {
+    const all = [...this.list, ...this.history.flatMap((h) => h.before)];
+    for (const s of all) {
+      s.a = { x: -s.a.x, y: s.a.y };
+      s.b = { x: -s.b.x, y: s.b.y };
+    }
+  }
+
+  /** The hands are gone for good (the camera stopped or changed): a string being stretched fades, the others stay. */
+  dropLive(t: number): void {
+    const s = this.live;
+    if (s) this.fade(s, t);
+    this.pitch = null;
+    this.ends = { a: null, b: null };
+    this.noneHeld = null;
+    for (const holder of [...this.grabs.keys()]) this.drop(holder, t);
     this.resetHands();
   }
 
