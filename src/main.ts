@@ -1881,8 +1881,8 @@ startButton.addEventListener('click', () => void startLive());
 if (devMode) {
   devPanel.hidden = false;
   debugReadout.hidden = false;
-  // On small screens the panel starts folded, so it does not cover the playing area.
-  devDetails.open = !window.matchMedia('(max-width: 640px), (max-height: 500px)').matches;
+  // On small screens and upright tablets the panel starts folded, so it does not cover the playing area.
+  devDetails.open = !window.matchMedia('(max-width: 900px), (max-height: 500px)').matches;
   setUpFilterSliders();
 }
 
