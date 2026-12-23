@@ -264,3 +264,8 @@
     max-height: calc(100dvh - 72px);
   }
 }
+
+/* Upright phones: the open More panel lies where the Record button is. */
+@media (orientation: portrait) and (max-width: 640px) {
+  body:has(#more-panel:not([hidden])) .video-button[data-phase='idle'] { visibility: hidden; }
+}
