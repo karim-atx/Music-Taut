@@ -30,7 +30,7 @@ interface State {
 
 const state = (page: Page): Promise<State> => page.evaluate(() => (window as unknown as { __taut: { state(): State } }).__taut.state());
 
-/** These scenarios choose instruments by finger pairs: "Advanced: choose instrument by finger" on, as the player would set it. */
+/** These scenarios choose instruments by finger pairs: "Choose the instrument by finger" on, as the player would set it. */
 const fingerMode = (page: Page) => page.addInitScript(() => localStorage.setItem('taut.fingerMode', '1'));
 
 async function replay(page: Page, name: string, frames: ReturnType<typeof stringScenario>, url = './?dev'): Promise<void> {

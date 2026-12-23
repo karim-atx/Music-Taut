@@ -53,6 +53,8 @@
   --ui-on-accent: var(--memphis-ink);
   /* Hard offset shadow under the main button */
   --ui-shadow-strong: #000;
+  /* Focus rings: at least 3:1 on the panels and the background */
+  --focus: var(--memphis-sun);
   --ui-outline-width: 2.5px;
   --ui-shadow-offset: 3px;
 
@@ -91,4 +93,5 @@
   --ui-text-muted: #4d4970;
   --ui-outline: var(--memphis-ink);
   --ui-shadow-strong: var(--memphis-ink);
+  --focus: var(--memphis-cobalt);
 }

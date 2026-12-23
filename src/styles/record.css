@@ -215,7 +215,7 @@
 }
 
 .video-save:focus-visible {
-  outline: 3px solid var(--memphis-sun);
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -271,13 +271,13 @@
   }
 }
 
-/* Upright phones: the open More panel lies where the round Record button is; while recording it stays above Stop. */
+/* Upright phones: the open settings lie where the round Record button is; while recording they stay above Stop. */
 @media (orientation: portrait) and (max-width: 640px) {
-  :root:not(.short-band) body:has(#more-panel:not([hidden])) .video-button[data-phase='idle'] {
+  :root:not(.short-band) body:has(#settings-panel:not([hidden])) .video-button[data-phase='idle'] {
     visibility: hidden;
   }
-  :root:not(.short-band) body:has(.video-button:not([data-phase='idle'])) .more-panel {
-    bottom: calc(100% + 92px);
+  :root:not(.short-band) body:has(.video-button:not([data-phase='idle'])) .settings {
+    --below: 162px;
   }
 
   /* Short screens (iPhone SE, Safari with its bars): no room under the image, so Record is a small button in the row. */
@@ -339,16 +339,11 @@
   .short-band .hud > .icon-button {
     padding: 0;
   }
-  .short-band .more-panel {
-    right: auto;
-    left: 4px;
-    transform: none;
-  }
 }
 
-/* Tablets upright: Record is above the row in the middle, and More would reach it. */
+/* Tablets upright: Record is above the row in the middle, and Settings would reach it. */
 @media (min-width: 641px) and (max-width: 999px) and (min-height: 501px) {
-  .more-panel {
-    bottom: calc(100% + 92px);
+  .settings {
+    --below: 158px;
   }
 }

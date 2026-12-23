@@ -1,4 +1,5 @@
 @import './tokens.css';
+@import './settings.css';
 
 /*
  * Interface styles: Memphis art direction (docs/PLAN.md, "Art direction").
@@ -229,7 +230,7 @@ button.primary {
 }
 
 button:focus-visible {
-  outline: 3px solid var(--memphis-sun);
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 
@@ -614,7 +615,7 @@ button[aria-pressed='true'] {
   --shadow: var(--memphis-sun);
 }
 
-/* Round-ish icon buttons in the controls (More, Undo). */
+/* Round-ish icon buttons in the controls (Settings, Undo). */
 .hud .icon-button {
   display: inline-grid;
   place-items: center;
@@ -631,75 +632,10 @@ button[aria-pressed='true'] {
   --shadow: var(--memphis-mint);
 }
 
-/* Rarely needed controls: above the row on laptops and upright phones, beside the column on phones sideways. */
-/* Open, the panel is in front of the palette and the style button it may reach on a small screen. */
-.hud:has(.more-panel:not([hidden])) {
+/* Open, Settings is in front of the palette and the style button it may reach on a small screen. */
+.hud:has(.settings:not([hidden])) {
   z-index: 4;
 }
-
-.more-panel {
-  position: absolute;
-  /* Left of the palette and the style button. */
-  right: 128px;
-  bottom: calc(100% + 14px);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 250px;
-  padding: 12px;
-  background: var(--ui-panel);
-  border: var(--ui-outline-width) solid var(--ui-outline);
-  border-radius: 18px;
-  box-shadow: 4px 4px 0 var(--memphis-lilac);
-  z-index: 4;
-}
-
-.hud .more-panel button {
-  width: 100%;
-  min-height: 48px;
-  padding: 6px 14px;
-  border-radius: 14px;
-  font-size: 0.85rem;
-  line-height: 1.2;
-  white-space: normal;
-}
-
-#finger-mode-button {
-  --shadow: var(--memphis-lilac);
-}
-
-.camera-row {
-  display: grid;
-  gap: 6px;
-  font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: 0.85rem;
-}
-
-.camera-row select {
-  width: 100%;
-  min-height: 46px;
-  padding: 0 10px;
-  /* 16px: Safari zooms the page into smaller fields. */
-  font: 400 16px var(--font-ui);
-  border-radius: 14px;
-  border: var(--ui-outline-width) solid var(--ui-outline);
-  background: var(--ui-button);
-  color: var(--ui-text);
-  /* A long camera name ends in …, clear of the arrow. */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.more-panel small {
-  display: block;
-  margin-top: 2px;
-  font-family: var(--font-ui);
-  font-weight: 400;
-  font-size: 0.74rem;
-}
-
 /*
  * Phones in portrait: controls in a row at the bottom, within thumb reach;
  * the folded dev tools pill sits top right.
@@ -721,13 +657,8 @@ button[aria-pressed='true'] {
     padding: 0 12px;
     font-size: 0.85rem;
   }
-  .hud .icon-button {
+  .hud > .icon-button {
     width: 44px;
-  }
-  .more-panel {
-    right: 50%;
-    transform: translateX(50%);
-    width: calc(100vw - 24px);
   }
   .dev-panel {
     left: auto;
@@ -807,17 +738,11 @@ button[aria-pressed='true'] {
     align-items: stretch;
     gap: 8px;
   }
-  .hud .icon-button {
+  .hud > .icon-button {
     width: 100%;
   }
   .hud .count {
     justify-content: center;
-  }
-  .more-panel {
-    right: calc(100% + 14px);
-    bottom: auto;
-    /* Under the strip where messages show. */
-    top: 52px;
   }
   .debug-readout {
     top: max(10px, env(safe-area-inset-top));
@@ -936,13 +861,6 @@ button[aria-pressed='true'] {
 [data-theme='light'] .palette button[aria-pressed='true'] { color: var(--memphis-indigo); }
 [data-theme='light'] .palette [data-instrument='violin'][aria-pressed='true'],
 [data-theme='light'] .palette [data-instrument='oud'][aria-pressed='true'] { color: #FFFFFF; }
-
-#hand-tools-button[aria-pressed='true'],
-#finger-mode-button[aria-pressed='true'] {
-  background: var(--memphis-sun);
-  color: var(--memphis-ink);
-  border-color: var(--memphis-ink);
-}
 
 @media (max-width: 640px), (max-height: 500px) {
   .palette {

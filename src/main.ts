@@ -21,7 +21,7 @@ import { DWELL, DwellSelector, type DwellTarget } from './gestures/dwell';
 import { GESTURES } from './gestures/config';
 import { FINGERS, INSTRUMENTS, instrument, instrumentForSingleFinger, type Finger, type InstrumentId } from './model/instruments';
 import { personAt } from './model/players';
-import { midiToHz, noteName } from './model/pitch';
+import { DEFAULT_TUNING, midiToHz, noteName } from './model/pitch';
 import type { StringEvent, TautString } from './model/strings';
 import { DEFAULT_STYLE, playingStyle, type StyleId } from './model/styles';
 import { DistanceHint } from './tracking/distanceHint';
@@ -45,11 +45,11 @@ import { decisionOf } from './dev/decisionLog';
 import { LoopStats, formatLoop, type FrameLoop } from './dev/loopStats';
 import { CalibrationRunner } from './ui/calibrationUi';
 import { clearCalibration, loadCalibration, saveCalibration } from './ui/calibrationStore';
-import { cameraChoice, fingerModeChoice, handToolsChoice, styleChoice } from './ui/choiceStore';
+import { cameraChoice, fingerModeChoice, handLinesChoice, handToolsChoice, styleChoice, volumeChoice } from './ui/choiceStore';
 import './ui/theme';
 import { SoundHint } from './ui/soundHint';
 import { StylePicker } from './ui/stylePicker';
-import { MorePanel } from './ui/morePanel';
+import { Settings } from './ui/settings';
 import { CameraPicker } from './ui/cameraPicker';
 import { StringMenu } from './ui/stringMenu';
 import { listenToStage } from './ui/stageInput';
@@ -126,7 +126,6 @@ const startButton = $<HTMLButtonElement>('start-button');
 const touchButton = $<HTMLButtonElement>('touch-button');
 const touchOfferEl = $<HTMLElement>('touch-offer');
 const touchHintEl = $<HTMLElement>('touch-hint');
-const useCameraButton = $<HTMLButtonElement>('use-camera-button');
 const startError = $<HTMLElement>('start-error');
 const debugReadout = $<HTMLElement>('debug-readout');
 const loopLine = document.createElement('span');
@@ -144,8 +143,6 @@ const stopReplayButton = $<HTMLButtonElement>('stop-replay-button');
 const devStatus = $<HTMLOutputElement>('dev-status');
 const sideHintEl = $<HTMLElement>('side-hint');
 const sideHint = new SideOnHint();
-const calibrateButton = $<HTMLButtonElement>('calibrate-button');
-const resetCalibrationButton = $<HTMLButtonElement>('reset-calibration-button');
 const distanceHintEl = $<HTMLElement>('distance-hint');
 const slowHintEl = $<HTMLElement>('slow-hint');
 const slowHint = new SlowHint();
@@ -158,13 +155,41 @@ const lookingEl = $<HTMLElement>('looking');
 const hud = $<HTMLElement>('hud');
 const switchButton = $<HTMLButtonElement>('switch-button');
 const undoButton = $<HTMLButtonElement>('undo-button');
-const moreButton = $<HTMLButtonElement>('more-button');
-const morePanel = new MorePanel(moreButton, $('more-panel'), () => {
-  stylePicker.close();
-  stringMenu.close();
+const settings = new Settings({
+  opened: () => {
+    stylePicker.close();
+    stringMenu.close();
+  },
+  volume: (v) => {
+    choice.volume = v;
+    audio?.setVolume(v);
+  },
+  tuning: (tuning) => doAction({ type: 'tuning', tuning: { ...tuning } }),
+  handLines: (on) => {
+    choice.handLines = on;
+    handLinesChoice.save(on);
+  },
+  handTools: (on) => {
+    choice.handTools = on;
+    handToolsChoice.save(on);
+    doAction({ type: 'tools', on });
+  },
+  fingerMode: (on) => setFingerMode(on),
+  calibrate: () => startCalibration(),
+  resetCalibration: () => {
+    clearCalibration();
+    doAction({ type: 'calibration', calibration: null });
+    syncPickerUi();
+    showToast('Your pinch is forgotten');
+  },
+  guide: () => {},
+  useCamera: () => {
+    toStartCard();
+    void startLive();
+  },
 });
 // Recording starts: nothing in front of the Stop button (the pointer closes the panel; a keyboard does not).
-$('video-button').addEventListener('click', () => morePanel.setOpen(false));
+$('video-button').addEventListener('click', () => settings.setOpen(false));
 const clearButton = $<HTMLButtonElement>('clear-button');
 const stringCount = $<HTMLOutputElement>('string-count');
 const confirmEl = $<HTMLElement>('confirm');
@@ -183,8 +208,6 @@ const choiceSelect = $<HTMLSelectElement>('choice-select');
 const intendedSelect = $<HTMLSelectElement>('intended-select');
 const wrongInstrumentButton = $<HTMLButtonElement>('wrong-instrument-button');
 const paletteEl = $<HTMLElement>('palette');
-const handToolsButton = $<HTMLButtonElement>('hand-tools-button');
-const fingerModeButton = $<HTMLButtonElement>('finger-mode-button');
 const paletteChips = [...paletteEl.querySelectorAll<HTMLButtonElement>('button[data-instrument]')];
 /** Buttons that start a recording; enabled while live (and, for re-logging a replay, while replaying). */
 const testButtons = [pinchTestButton, anglesButton, pinchTest2Button, guidedPlayButton, qualityButton];
@@ -303,8 +326,9 @@ function resumeCamera(): void {
 
 /** Starts sound. Must run inside a tap or click handler. */
 function ensureAudio(): void {
-  if (!audio) audio = new AudioEngine();
-  else audio.resume();
+  if (audio) return audio.resume();
+  audio = new AudioEngine();
+  audio.setVolume(choice.volume);
 }
 
 // ---------- preload: model and warm-up while the start screen shows ----------
@@ -440,7 +464,7 @@ let touchPlucks = 0;
 function sound(s: TautString, p: { strength: number; position: number; direction: 1 | -1; pan?: number }): void {
   const pan = p.pan ?? panOf(s.a.x + (s.b.x - s.a.x) * p.position);
   const others = otherStrings(s);
-  audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan, stringId: s.id, style: s.style, midi: s.note, others });
+  audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan, stringId: s.id, style: s.style, midi: s.note, others, scale: s.tuning.scale });
   // Moves as it sounds: from now, not from when the camera saw it.
   motion.pluck(s, p, others, performance.now());
 }
@@ -664,6 +688,7 @@ function draw(now: number): void {
           doAction({ type: 'calibration', calibration: null }, frameNow);
           doAction({ type: 'picker', instrument: null }, frameNow);
           doAction({ type: 'style', style: DEFAULT_STYLE }, frameNow);
+          doAction({ type: 'tuning', tuning: DEFAULT_TUNING }, frameNow);
           doAction({ type: 'tools', on: false }, frameNow);
           for (const a of logged) if (a.afterFrame < 0) doAction(a.action, frameNow);
         }
@@ -763,7 +788,7 @@ function draw(now: number): void {
   const raw: OverlayHand[] = rawOnly
     ? state.hands.map((h) => ({ hand: h, opacity: 1, colour: sourceColour(h.source ?? 'full'), palmColour: sourceColour(h.source ?? 'full'), note: `raw ${h.source ?? 'full'}` }))
     : [];
-  const boxes = rawOnly ? (drawHandOverlay(ctx, raw, view, theme, dpr), []) : drawHandOverlay(ctx, overlay, view, theme, dpr);
+  const boxes = rawOnly ? (drawHandOverlay(ctx, raw, view, theme, dpr), []) : drawHandOverlay(ctx, overlay, view, theme, dpr, choice.handLines || bySource);
 
   // Tags: instrument names near pinching hands, "Main player" when others are visible.
   shown.forEach((h, i) => {
@@ -1027,6 +1052,7 @@ function startRecording(now: number, decisions: boolean, test: GuidedTest | null
     if (cal) doAction({ type: 'calibration', calibration: cal }, now);
     if (engine.board.picker) doAction({ type: 'picker', instrument: engine.board.picker }, now);
     doAction({ type: 'style', style: engine.board.style }, now);
+    doAction({ type: 'tuning', tuning: engine.board.tuning }, now);
     doAction({ type: 'tools', on: engine.tools.enabled }, now);
   }
   updateWrongButton();
@@ -1125,11 +1151,11 @@ function pointAtControls(shown: readonly ShownHand[], playHands: Map<number, Pla
 /**
  * How the player chooses the instrument (PLAN.md, Instrument picker): the
  * picker by default (its chosen instrument for every string, made with an
- * index-finger pinch on both hands), or finger pairs under "Advanced: choose
+ * index-finger pinch on both hands), or finger pairs under "Choose the
  * instrument by finger", remembered on this device. A replay plays in its
  * own logged mode; live play goes back to this choice.
  */
-const choice = { fingers: fingerModeChoice.load(), picked: 'guitar' as InstrumentId, style: styleChoice.load(), handTools: handToolsChoice.load() };
+const choice = { fingers: fingerModeChoice.load(), picked: 'guitar' as InstrumentId, style: styleChoice.load(), handTools: handToolsChoice.load(), handLines: handLinesChoice.load(), volume: volumeChoice.load() };
 
 /** The playing style for new strings: chosen on screen, remembered (ui/stylePicker.ts). */
 const stylePicker = new StylePicker($('style-picker'), (style, now) => {
@@ -1138,7 +1164,7 @@ const stylePicker = new StylePicker($('style-picker'), (style, now) => {
   styleChoice.save(style);
   doAction({ type: 'style', style }, now);
 }, () => {
-  morePanel.setOpen(false);
+  settings.setOpen(false);
   stringMenu.close();
 });
 
@@ -1146,13 +1172,10 @@ const stylePicker = new StylePicker($('style-picker'), (style, now) => {
 function syncPickerUi(): void {
   const picked = engine.board.picker;
   paletteEl.hidden = picked === null || hud.hidden;
-  handToolsButton.hidden = fingerModeButton.hidden = state.mode === 'touch';
-  useCameraButton.hidden = state.mode !== 'touch';
+  settings.show({ handLines: choice.handLines, handTools: engine.tools.enabled, fingerMode: picked === null, calibrated: loadCalibration() !== null, live: state.mode === 'live', touch: state.mode === 'touch' });
   if (state.mode !== 'touch') touchHintEl.hidden = true;
-  handToolsButton.setAttribute('aria-pressed', String(engine.tools.enabled));
   stylePicker.show(engine.board.style);
   stylePicker.setHidden(!!hud.hidden);
-  fingerModeButton.setAttribute('aria-pressed', String(picked === null));
   choiceSelect.value = picked ? 'picker' : 'fingers';
   if (picked) for (const b of paletteChips) b.setAttribute('aria-pressed', String(b.dataset.instrument === picked));
 }
@@ -1160,6 +1183,7 @@ function syncPickerUi(): void {
 /** Puts the player's own choice on the board (at start, entering live play, and before a replay). */
 function applyChoice(now = performance.now()): void {
   if (engine.board.style !== choice.style) doAction({ type: 'style', style: choice.style }, now);
+  if (JSON.stringify(engine.board.tuning) !== JSON.stringify(settings.tuning)) doAction({ type: 'tuning', tuning: { ...settings.tuning } }, now);
   if (engine.tools.enabled !== choice.handTools) doAction({ type: 'tools', on: choice.handTools }, now);
   // By touch there are no fingers to read: always the palette.
   const want = choice.fingers && state.mode !== 'touch' ? null : choice.picked;
@@ -1167,7 +1191,7 @@ function applyChoice(now = performance.now()): void {
   else syncPickerUi();
 }
 
-/** "Advanced: choose instrument by finger": on (finger pairs) or off (the instrument picker). Remembered. */
+/** "Choose the instrument by finger": on (finger pairs) or off (the instrument picker). Remembered. */
 function setFingerMode(on: boolean): void {
   choice.fingers = on;
   fingerModeChoice.save(on);
@@ -1179,12 +1203,6 @@ function choosePicked(id: InstrumentId, now = performance.now()): void {
   if (engine.board.picker !== id) doAction({ type: 'picker', instrument: id }, now);
 }
 
-fingerModeButton.addEventListener('click', () => setFingerMode(engine.board.picker !== null));
-handToolsButton.addEventListener('click', () => {
-  choice.handTools = !engine.tools.enabled;
-  handToolsChoice.save(choice.handTools);
-  doAction({ type: 'tools', on: choice.handTools });
-});
 choiceSelect.addEventListener('change', () => setFingerMode(choiceSelect.value === 'fingers'));
 for (const b of paletteChips) {
   b.addEventListener('click', () => {
@@ -1489,7 +1507,7 @@ function onTouch(intents: readonly TouchIntent[], now: number): void {
       dragged = null;
     } else if (i.type === 'draw') {
       stringMenu.close();
-      if (touchPlay.draw(space(i.a), space(i.b), engine.board.picker ?? choice.picked)) {
+      if (touchPlay.draw(space(i.a), space(i.b), engine.board.picker ?? choice.picked, engine.board.tuning)) {
         const { note, instrument } = touchPlay.preview!;
         audio?.play({ instrument, freq: midiToHz(note), strength: TICK.strength, position: 0.5, direction: 1, pan: 0, kind: 'tick' });
       }
@@ -1517,7 +1535,7 @@ function onStageTap(stringId: number | null, at: Pt): void {
   if (stringId !== null) {
     if (stringMenu.selected === stringId) stringMenu.close();
     else {
-      morePanel.setOpen(false);
+      settings.setOpen(false);
       stylePicker.close();
       stringMenu.open(stringId);
     }
@@ -1566,11 +1584,6 @@ function touchFrame(now: number): void {
 }
 
 touchButton.addEventListener('click', enterTouch);
-useCameraButton.addEventListener('click', () => {
-  morePanel.setOpen(false);
-  toStartCard();
-  void startLive();
-});
 
 /** Keeps the selected string's menu beside it, clear of the string, its tag and the other controls. */
 function updateStringMenu(view: ViewTransform, dpr: number): void {
@@ -1697,7 +1710,7 @@ function tuneCamera(cam: CameraSession): void {
 
 const cameraPicker = new CameraPicker($('camera-row'), $<HTMLSelectElement>('camera-select'), (id) => {
   // What happens next is said at the top of the screen, which the panel may cover.
-  morePanel.setOpen(false);
+  settings.setOpen(false);
   void switchCamera(id);
 });
 
@@ -1798,7 +1811,7 @@ function leaveLive(message: string): void {
   if (pinchTest.isRunning) $('pt-stop').click();
   if (calibration.isRunning) $('cal-cancel').click();
   if (recorder.isRecording) recordButton.click();
-  for (const b of [recordButton, calibrateButton, ...testButtons]) b.disabled = true;
+  for (const b of [recordButton, ...testButtons]) b.disabled = true;
   state.stopFrameLoop?.();
   state.stopFrameLoop = null;
   state.camera?.stop();
@@ -1853,7 +1866,6 @@ function enterLive(): void {
   lookingEl.hidden = state.foundHand;
   recordButton.disabled = false;
   for (const b of testButtons) b.disabled = false;
-  calibrateButton.disabled = false;
   state.stopFrameLoop?.();
   state.stopFrameLoop = onEachVideoFrame(video, (now, captured) => {
     const from = state.camera;
@@ -1996,6 +2008,7 @@ const pinchTest = new PinchTestRunner(
     for (const b of testButtons) b.disabled = state.mode !== 'live';
     recordButton.disabled = state.mode !== 'live';
     updateWrongButton();
+    if (state.mode === 'live') applyChoice();
   },
   // Guided play clears the strings on Retry, and the pinned ones at each task (a string still being stretched stays).
   (now, keepLive) => {
@@ -2004,48 +2017,41 @@ const pinchTest = new PinchTestRunner(
   },
 );
 
-// ---------- pinch calibration (optional, about 10 s) ----------
+// ---------- "Teach Taut your pinch" (optional, about 10 s; from Settings) ----------
 
 const calibration = new CalibrationRunner(
   {
     card: $('calibrate'),
+    count: $('cal-count'),
     title: $('cal-title'),
     detail: $('cal-detail'),
     progress: $<HTMLProgressElement>('cal-progress'),
+    start: $<HTMLButtonElement>('cal-start'),
     cancel: $<HTMLButtonElement>('cal-cancel'),
   },
   (f) => baseThresholds(f),
   (result, cancelled) => {
-    calibrateButton.disabled = state.mode !== 'live';
+    if (!hud.hidden) settings.button.focus({ preventScroll: true });
     if (result) {
       saveCalibration(result);
       doAction({ type: 'calibration', calibration: result });
-      resetCalibrationButton.disabled = false;
-      showToast('Pinch calibrated for your hand');
-    } else if (!cancelled) showToast('I could not see your hand well enough — try the calibration again');
+      syncPickerUi();
+      showToast('Taut knows your pinch now');
+    } else if (!cancelled) showToast('Taut could not see your hand well enough. Try again with more light');
   },
 );
 pipeline.act({ type: 'calibration', calibration: loadCalibration() }, 0);
-// The instrument picker by default; finger pairs if the player chose them ("Advanced: choose instrument by finger").
+// The instrument picker by default; finger pairs if the player chose them ("Choose the instrument by finger").
 pipeline.act({ type: 'picker', instrument: choice.fingers ? null : choice.picked }, 0);
 pipeline.act({ type: 'style', style: choice.style }, 0);
+pipeline.act({ type: 'tuning', tuning: { ...settings.tuning } }, 0);
 pipeline.act({ type: 'tools', on: choice.handTools }, 0);
 syncPickerUi();
-resetCalibrationButton.disabled = loadCalibration() === null;
 
 function startCalibration(): void {
   if (state.mode !== 'live' || calibration.isRunning || pinchTest.isRunning) return;
-  calibrateButton.disabled = true;
-  calibration.start(performance.now());
+  calibration.open();
 }
-
-calibrateButton.addEventListener('click', startCalibration);
-resetCalibrationButton.addEventListener('click', () => {
-  clearCalibration();
-  doAction({ type: 'calibration', calibration: null });
-  resetCalibrationButton.disabled = true;
-  showToast('Pinch calibration reset');
-});
 
 /**
  * Starts a guided test (Pinch test, Pinch test 2, Guided play, Quality
@@ -2056,8 +2062,9 @@ resetCalibrationButton.addEventListener('click', () => {
 function startTest(test: GuidedTest): void {
   if (state.mode !== 'live' || !state.source || recorder.isRecording) return;
   const now = performance.now();
-  // A clean start: no strings to pluck by accident while moving around.
+  // A clean start: no strings to pluck by accident while moving around, and the notes its tasks ask for.
   audio?.stop(150);
+  doAction({ type: 'tuning', tuning: DEFAULT_TUNING }, now);
   doAction({ type: 'clear' }, now);
   for (const b of testButtons) b.disabled = true;
   recordButton.disabled = true;
@@ -2236,6 +2243,9 @@ if (devMode) {
         preview: touchPlay.preview,
         picker: engine.board.picker,
         style: engine.board.style,
+        tuning: engine.board.tuning,
+        volume: choice.volume,
+        theme: theme.mode,
         handTools: engine.tools.enabled,
         paletteShown: !paletteEl.hidden,
         stringTags: stringTagBoxes.map((t) => ({ id: t.id, x: (t.box.x0 + t.box.x1) / 2 / dpr, y: (t.box.y0 + t.box.y1) / 2 / dpr })),

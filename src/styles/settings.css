@@ -1,0 +1,348 @@
+/* Settings: one panel above the controls (laptops, upright phones) or beside them (phones sideways). */
+
+/*
+ * `position: absolute` against the controls: on phones they are moved with a transform, which would also move a fixed
+ * panel. --below is the room it leaves under it for the controls, and for Stop while recording (record.css).
+ */
+.settings {
+  --below: 80px;
+  position: absolute;
+  /* Left of the palette and the style button. */
+  right: 128px;
+  bottom: calc(var(--below) - 16px);
+  display: flex;
+  flex-direction: column;
+  width: 348px;
+  max-height: calc(100dvh - var(--below) - 24px);
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  border: 3px solid var(--ui-outline);
+  border-radius: 20px;
+  box-shadow: 6px 6px 0 var(--memphis-lilac);
+  z-index: 4;
+}
+
+.settings-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 8px 18px;
+  border-bottom: 2px solid var(--ui-outline);
+}
+
+.settings h2,
+.settings h3 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.settings h2 {
+  font-size: 1.25rem;
+}
+
+/* A short Memphis squiggle's worth of colour before each group. */
+.settings h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 1.05rem;
+}
+
+.settings h3::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: var(--memphis-coral);
+  clip-path: polygon(50% 4%, 100% 96%, 0 96%);
+}
+
+.settings h3:nth-of-type(2)::before {
+  background: var(--memphis-sun);
+  clip-path: circle(50%);
+}
+
+.settings .settings-group h3::before {
+  background: var(--memphis-mint);
+  clip-path: inset(0 round 3px);
+}
+
+#settings-close {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+
+.settings-body,
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-body {
+  padding: 16px 18px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.setting {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.setting legend {
+  padding: 0;
+  margin-bottom: 8px;
+}
+
+.setting legend,
+.setting label,
+.switch-row {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.setting-name {
+  display: flex;
+  justify-content: space-between;
+}
+
+.setting-value {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--ui-text-muted);
+}
+
+.setting-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--ui-text-muted);
+}
+
+.settings-body button,
+.settings-links a {
+  display: grid;
+  align-content: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  font-size: 0.95rem;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
+}
+
+.settings small {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--ui-text-muted);
+}
+
+#guide-button {
+  --shadow: var(--memphis-sun);
+}
+
+#calibrate-button {
+  --shadow: var(--memphis-mint);
+}
+
+.settings-body button.quiet,
+.settings-links a {
+  min-height: 44px;
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ui-text);
+  font-family: var(--font-heading);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.settings-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.settings-links a {
+  width: auto;
+}
+
+.settings-links a:focus-visible,
+.settings select:focus-visible,
+.settings input:focus-visible,
+.segments label:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.settings select {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 10px;
+  /* 16px: Safari zooms the page into smaller fields. */
+  font: 400 16px var(--font-ui);
+  border-radius: 14px;
+  border: var(--ui-outline-width) solid var(--ui-outline);
+  background: var(--ui-button);
+  color: var(--ui-text);
+  /* A long camera name ends in …, clear of the arrow. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A few choices side by side: radio buttons that look like one control. */
+.segments {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  border: var(--ui-outline-width) solid var(--ui-outline);
+  border-radius: 14px;
+  background: var(--ui-button);
+}
+
+.segments label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: 11px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.segments input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segments label:has(:checked) {
+  background: var(--memphis-sun);
+  color: var(--memphis-ink);
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.switch-row input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 54px;
+  height: 32px;
+  margin: 0;
+  border: var(--ui-outline-width) solid var(--ui-outline);
+  border-radius: 999px;
+  background: var(--ui-button);
+  cursor: pointer;
+}
+
+.switch-row input::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  width: 19px;
+  height: 19px;
+  translate: 0 -50%;
+  border-radius: 50%;
+  background: var(--ui-outline);
+  transition: translate 120ms ease-out;
+}
+
+.switch-row input:checked {
+  background: var(--memphis-mint);
+}
+
+.switch-row input:checked::before {
+  translate: 22px -50%;
+  background: var(--memphis-ink);
+}
+
+/* The volume slider is a string: the part up to the knob glows. */
+.settings input[type='range'] {
+  --fill: 100%;
+  appearance: none;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background: linear-gradient(to right, var(--memphis-coral) var(--fill), var(--ui-text-muted) var(--fill)) center / 100% 5px no-repeat;
+  cursor: pointer;
+}
+
+.settings input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--memphis-ink);
+  border-radius: 50%;
+  background: var(--memphis-sun);
+}
+
+.settings input[type='range']::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--memphis-ink);
+  border-radius: 50%;
+  background: var(--memphis-sun);
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .settings {
+    --below: 84px;
+    right: 50%;
+    bottom: calc(var(--below) - 20px);
+    translate: 50% 0;
+    width: calc(100vw - 24px);
+  }
+  /* The controls start at the left there (record.css), not in the middle. */
+  .short-band .settings {
+    right: auto;
+    left: 4px;
+    translate: none;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .settings {
+    right: calc(100% + 14px);
+    /* Under the strip where messages show. */
+    top: 52px;
+    bottom: auto;
+    max-height: calc(100dvh - 78px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-row input::before {
+    transition: none;
+  }
+}

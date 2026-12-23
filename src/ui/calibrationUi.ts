@@ -1,19 +1,22 @@
 /**
- * The quick pinch calibration on screen (PLAN.md, Pinch detection:
- * calibration): a card with each prompt (open hand, then pinch each finger)
- * and a countdown, about 10 s. The main hand's pinch scores are collected
- * on every tracked frame; at the end the result is stored and applied.
+ * "Teach Taut your pinch" (PLAN.md, Pinch detection: calibration): a card that says what is about to happen and waits
+ * for Start, then each prompt (open hand, then pinch each finger) with a countdown, about 10 s. The main hand's pinch
+ * scores are collected on every tracked frame; at the end the result is stored and applied.
  */
 import { CalibrationSession, type CalibrationWhat, type PinchCalibration } from '../gestures/calibration';
 import type { Finger } from '../model/instruments';
 
 export interface CalibrationElements {
   card: HTMLElement;
+  count: HTMLElement;
   title: HTMLElement;
   detail: HTMLElement;
   progress: HTMLProgressElement;
+  start: HTMLButtonElement;
   cancel: HTMLButtonElement;
 }
+
+const INTRO = { title: 'Teach Taut your pinch', detail: 'Hold one hand up to the camera and copy five hand shapes, two seconds each. It stays on this device.' };
 
 const PROMPT: Record<CalibrationWhat, { title: string; detail: string }> = {
   open: { title: 'Open your hand', detail: 'Palm to the camera, fingers apart' },
@@ -26,29 +29,40 @@ const PROMPT: Record<CalibrationWhat, { title: string; detail: string }> = {
 export class CalibrationRunner {
   private session: CalibrationSession | null = null;
   private shown: CalibrationWhat | null = null;
-  private returnFocus: HTMLElement | null = null;
 
   constructor(
     private readonly el: CalibrationElements,
     private readonly base: (f: Finger) => { on: number; off: number },
     private readonly onDone: (result: PinchCalibration | null, cancelled: boolean) => void,
   ) {
+    el.start.addEventListener('click', () => this.start(performance.now()));
     el.cancel.addEventListener('click', () => this.finish(null, true));
   }
 
+  /** The card is open (waiting for Start, or going through the prompts). */
   get isRunning(): boolean {
-    return this.session !== null;
+    return !this.el.card.hidden;
   }
 
-  start(now: number): void {
-    if (this.session) return;
-    this.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    this.session = new CalibrationSession(now);
-    this.shown = null;
+  open(): void {
+    this.el.count.textContent = 'About 10 seconds';
+    this.el.title.textContent = INTRO.title;
+    this.el.detail.textContent = INTRO.detail;
+    this.el.progress.hidden = true;
+    this.el.start.hidden = false;
+    delete this.el.card.dataset.kind;
     this.el.card.hidden = false;
     document.documentElement.classList.add('calibrating');
-    this.tick(now, null);
+    this.el.start.focus({ preventScroll: true });
+  }
+
+  private start(now: number): void {
+    this.session = new CalibrationSession(now);
+    this.shown = null;
+    this.el.progress.hidden = false;
     this.el.cancel.focus({ preventScroll: true });
+    this.el.start.hidden = true;
+    this.tick(now, null);
   }
 
   /** Once per frame: the main hand's pinch scores when it is tracked, else null. */
@@ -65,17 +79,17 @@ export class CalibrationRunner {
       this.shown = at.what;
       this.el.card.dataset.kind = at.what === 'open' ? 'open' : 'pinch';
       this.el.title.textContent = PROMPT[at.what].title;
-      this.el.detail.textContent = `${PROMPT[at.what].detail} · ${at.index + 1} of 5`;
+      this.el.detail.textContent = PROMPT[at.what].detail;
+      this.el.count.textContent = `${at.index + 1} of 5`;
     }
     this.el.progress.value = 1 - at.leftMs / 2000;
   }
 
   private finish(result: PinchCalibration | null, cancelled: boolean): void {
-    if (!this.session) return;
+    if (!this.isRunning) return;
     this.session = null;
     this.el.card.hidden = true;
     document.documentElement.classList.remove('calibrating');
-    this.returnFocus?.focus({ preventScroll: true });
     this.onDone(result, cancelled);
   }
 }
