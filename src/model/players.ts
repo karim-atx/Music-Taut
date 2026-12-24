@@ -290,6 +290,7 @@ export type PlayerEvent =
 /**
  * The main player: the only person whose hands make, pin and pluck strings.
  * - Nobody is main at the start; the first person to pinch becomes main.
+ * - With strings there already, the only person in view stands in until somebody pinches (or no string is left).
  * - Switching (tap, click or the Switch player button) clears all strings;
  *   if there are any, the app asks first.
  * - A main player out of view for over 3 s is released (strings kept). The
@@ -305,6 +306,8 @@ export class MainPlayer {
   private lastMain: number | null = null;
   private lastSeen = 0;
   private released = false;
+  /** The main player has not pinched yet: the only one there when strings were. */
+  private standIn = false;
   private pending: { personId: number; reason: 'switch' | 'takeover'; since: number } | null = null;
 
   constructor(private readonly cfg = GESTURES.player) {}
@@ -331,21 +334,32 @@ export class MainPlayer {
         this.released = true;
       }
     }
+    // Playing without having pinched: whoever pinches first is the player, and with no strings left nobody is.
+    if (this.standIn && this.main !== null && !this.pending) {
+      if (pinched.includes(this.main)) this.standIn = false;
+      else if (strings === 0 || pinched.some((id) => persons.some((p) => p.id === id))) {
+        this.main = null;
+        this.released = false;
+        this.standIn = false;
+      }
+    }
     if (this.pending && this.pending.reason === 'takeover' && t - this.pending.since > this.cfg.confirmTimeoutMs) {
       events.push(...this.confirm(true, t));
     }
     if (this.main === null && !this.pending) {
       let who = pinched.find((id) => persons.some((p) => p.id === id));
-      // Strings are there already (a song, drawn by touch, or the player stepped away and is back) and only one person
-      // is: they play at once, without a pinch first.
+      // Strings are there already (a song, drawn by touch, or the player stepped away) and only one person is: they
+      // play at once, without a pinch first, until somebody pinches.
       const only = persons.length === 1 && persons[0]!.handIds.length > 0 ? persons[0]!.id : undefined;
-      if (who === undefined && strings > 0 && (!this.released || only === this.lastMain)) who = only;
+      const stand = who === undefined && strings > 0 && (!this.released || only === this.lastMain);
+      if (stand) who = only;
       if (who !== undefined) {
         if (this.released && strings > 0 && who !== this.lastMain) {
           this.pending = { personId: who, reason: 'takeover', since: t };
           events.push({ type: 'confirm', personId: who, reason: 'takeover' });
         } else {
           this.become(who, t);
+          this.standIn = stand;
           events.push({ type: 'main', personId: who });
         }
       }
@@ -385,6 +399,7 @@ export class MainPlayer {
     this.main = null;
     this.lastMain = null;
     this.released = false;
+    this.standIn = false;
     this.pending = null;
   }
 
@@ -393,6 +408,7 @@ export class MainPlayer {
     this.lastMain = personId;
     this.lastSeen = t;
     this.released = false;
+    this.standIn = false;
   }
 }
 

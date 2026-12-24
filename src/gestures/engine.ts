@@ -267,7 +267,10 @@ export class PlayEngine {
       out.bows.push({ ...e, string: byId.get(e.stringId) ?? null, pan: e.type === 'move' ? panAt(e.stringId, e.position) : 0 });
     }
     for (const p of plucks) {
-      if (!this.bower.plucks(p)) continue;
+      if (!this.bower.plucks(p)) {
+        this.plucker.forget(p);
+        continue;
+      }
       const s = byId.get(p.stringId)!;
       const pan = panAt(s.id, p.position);
       out.plucks.push({ ...p, string: s, pan });

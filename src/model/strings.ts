@@ -436,6 +436,8 @@ export class StringBoard {
   /** Forgets strings that have faded out (each frame; by itself when there is no hand tracking). */
   expire(t: number): void {
     this.list = this.list.filter((s) => s.state !== 'removing' || t - (s.removedAt ?? t) < this.cfg.removeFadeMs);
+    // (An undone string comes back long after its hands let go.)
+    for (const id of [...this.openedAt.keys()]) if (!this.list.some((s) => s.id === id)) this.openedAt.delete(id);
   }
 
   private tryArm(hands: readonly StringHand[], t: number, events: StringEvent[]): void {

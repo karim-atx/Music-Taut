@@ -13,7 +13,8 @@
  *   2 processed frames and at least `stableMs` (not sluggish at 30 fps, not
  *   jumpy at 8 fps). In picker mode the index starts by its distance to the
  *   thumb instead, gated by the classifier.
- * - It ends only when the fingers have clearly opened (`release`), so one odd
+ * - Side-on, where the 3D landmarks often put touching fingers apart, a score that stays sure starts it too, later.
+ * - It ends only when the fingers have clearly opened (`release`; sooner when they are wide apart), so one odd
  *   frame, a neighbouring finger or a turn of the hand never drops it.
  * - Fast motion: no new pinch starts while the hand moves faster than
  *   `fastHandSizesPerS` (blur makes fake pinches). A held one stays held.
@@ -160,6 +161,8 @@ export class HandPinch {
   private openSince: number | null = null;
   /** Since when the fingers have been wide apart (GESTURES.pinch.release.wideImage). */
   private wideSince: number | null = null;
+  /** Frames wide apart since. */
+  private wideCount = 0;
   private dIndex = NaN;
   private slipping = false;
   private releasing: number | null = null;
@@ -330,7 +333,7 @@ export class HandPinch {
     // Too far apart in 3D. Side-on that depth is poor (real ring and pinky pinches read up to 1.3), so there a score
     // that stays sure is believed after all, only later.
     const apart = depthGap(hand, top!) > (side ? depth.sideMax : depth.max)[top!] * (this.partner ? mate.depth : 1);
-    if (apart && !(side && q >= depth.sideSure)) return null;
+    if (apart && !(side && this.scores[top!] >= depth.sideSure)) return null;
     if (adj(top!) - adj(next!) < (q >= model.on ? model.margin * ease : e.faintMargin)) return null;
     const needMs = q >= model.on ? mix(stableMs, e.sureMs, (q - model.on) / (e.sure - model.on)) : mix(e.faintMs, stableMs, (q - e.faint) / (model.on - e.faint));
     return { finger: top!, needMs: apart ? Math.max(needMs, depth.sideSureMs) : needMs, byDistance: false };
@@ -375,7 +378,12 @@ export class HandPinch {
     // Fingers wide apart, in the picture and in 3D, need no long proof: the classifier is slow to follow an opening
     // hand (200 to 400 ms in play), and only has to stop being sure of the pinch.
     const wide = g - this.minGap >= r.wideImage && gaps.world - this.minWorld >= r.wideWorld && this.scores[f] < r.wideScore && this.pNone >= r.wideNone;
-    this.wideSince = wide ? (this.wideSince ?? t) : null;
+    if (!wide) this.wideSince = null;
+    else if (this.wideSince === null) {
+      this.wideSince = t;
+      this.wideCount = 1;
+    } else this.wideCount++;
+    const wideForGood = this.wideCount >= r.wideFrames || g - this.minGap >= r.wideSure;
     const releasingNow = (fist && !this.closedNow) || opening || wide;
     this.releaseSince = releasingNow ? (this.releaseSince ?? t) : null;
     this.lowSince = sure ? (this.lowSince ?? t) : null;
@@ -388,7 +396,7 @@ export class HandPinch {
     const due =
       (this.switchSince !== null && t - this.switchSince >= r.switchMs) ||
       (this.releaseSince !== null && t - this.releaseSince >= r.holdMs) ||
-      (this.wideSince !== null && t - this.wideSince >= r.wideMs) ||
+      (this.wideSince !== null && wideForGood && t - this.wideSince >= r.wideMs) ||
       (this.openSince !== null && t - this.openSince >= r.openLongMs) ||
       (this.lowSince !== null && t - this.lowSince >= r.maxLowMs);
     this.releasing = this.releaseSince !== null ? Math.min(1, (t - this.releaseSince) / r.holdMs) : null;

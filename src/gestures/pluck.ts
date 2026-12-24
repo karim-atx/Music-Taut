@@ -99,6 +99,8 @@ interface Crossed {
   at: number;
   direction: 1 | -1;
   predicted: boolean;
+  /** Strength of the note it made. */
+  strength: number;
 }
 
 export class PluckDetector {
@@ -119,6 +121,11 @@ export class PluckDetector {
     this.crossed.clear();
   }
 
+  /** This crossing was not played after all (part of a bow stroke): the next one is not the rest of it. */
+  forget(p: Pick<Pluck, 'handId' | 'stringId'>): void {
+    this.crossed.delete(`${p.handId}:${p.stringId}`);
+  }
+
   update(hands: readonly PluckHand[], strings: readonly PluckString[], t: number): Pluck[] {
     const out: Pluck[] = [];
     this.brushed = [];
@@ -127,6 +134,8 @@ export class PluckDetector {
       seen.add(h.id);
       const before = this.prev.get(h.id);
       this.prev.set(h.id, { points: h.points, t, predicted: h.predicted ?? false });
+      // A pinch or a fist ends any swipe.
+      if (h.blocked) for (const key of [...this.crossed.keys()]) if (key.startsWith(`${h.id}:`)) this.crossed.delete(key);
       if (!before || h.blocked || h.palm <= 0) continue;
       const dt = t - before.t;
       if (dt <= 0 || dt > this.cfg.maxGapMs) continue;
@@ -174,9 +183,11 @@ export class PluckDetector {
       for (const c of [...best.values()].sort((a, b) => a.at - b.at)) {
         const key = `${h.id}:${c.stringId}`;
         const mine = this.crossed.get(key);
+        // A swipe that began too softly to hear and then speeds up sounds as it was meant.
+        const louder = !!mine && c.direction === mine.direction && mine.strength < this.cfg.soft && c.strength - mine.strength >= this.cfg.louder;
         if (mine) {
           // The rest of a strum that already sounded (each point within strumMs of the one before), or of a swipe.
-          if (c.direction === mine.direction && c.at - mine.at < (c.carried ? Math.max(this.cfg.sweepMs, this.cfg.strumMs) : this.cfg.strumMs)) {
+          if (!louder && c.direction === mine.direction && c.at - mine.at < (c.carried ? Math.max(this.cfg.sweepMs, this.cfg.strumMs) : this.cfg.strumMs)) {
             mine.at = c.at;
             this.brushed.push({ stringId: c.stringId, handId: h.id });
             continue;
@@ -188,9 +199,13 @@ export class PluckDetector {
           }
         }
         const lastT = this.last.get(c.stringId);
-        if (lastT !== undefined && c.at - lastT < this.cfg.lockoutMs) continue;
+        if (!louder && lastT !== undefined && c.at - lastT < this.cfg.lockoutMs) {
+          // Silent, but the hand did turn back: its next stroke is a new one.
+          if (mine && c.direction !== mine.direction) this.crossed.delete(key);
+          continue;
+        }
         this.last.set(c.stringId, c.at);
-        this.crossed.set(key, { at: c.at, direction: c.direction, predicted: c.predicted });
+        this.crossed.set(key, { at: c.at, direction: c.direction, predicted: c.predicted, strength: c.strength });
         const { predicted: _p, carried: _c, ...pluck } = c;
         out.push(pluck);
       }

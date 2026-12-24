@@ -107,6 +107,21 @@ describe('plucking', () => {
     expect(plucks[0]!.speed).toBeGreaterThanOrEqual(one[0]!.speed);
   });
 
+  it('after a pinch, or a stroke back too soon to sound, the next stroke is a new one', () => {
+    const down = (d: PluckDetector, t: number, id = 3) => [...d.update([handAt(-0.4, 0, { id })], [STRING], t), ...d.update([handAt(0.4, 0, { id })], [STRING], t + 40)];
+    const d = new PluckDetector();
+    expect(down(d, 0)).toHaveLength(1);
+    d.update([handAt(0.4, 0, { blocked: true })], [STRING], 80);
+    d.update([handAt(-0.4, 0, { blocked: true })], [STRING], 120);
+    expect(d.update([handAt(0.4)], [STRING], 160)).toHaveLength(1);
+    // A crossing that turned out to belong to a bow stroke does not swallow the flick after it.
+    const e = new PluckDetector();
+    const [first] = down(e, 0);
+    e.forget(first!);
+    e.update([], [STRING], 60);
+    expect(down(e, 100)).toHaveLength(1);
+  });
+
   it('the palm centre plucks on its own (fingers curled away from the string)', () => {
     const d = new PluckDetector();
     const palmOnly = (y: number): PluckHand => ({ id: 4, points: [FAR, FAR, FAR, FAR, FAR, { x: 0, y }], palm: 0.1, blocked: false });
