@@ -1,26 +1,67 @@
 /**
  * Songs to play along (PLAN.md, Songs): Taut sets up a string for each note and lights the next one. Pure.
  *
- * Only tunes long out of copyright, with at most six different notes (the string limit). MIDI notes around middle C;
+ * Only tunes long out of copyright: traditional ones, and composers who died long ago (Beethoven, Sayed Darwish, d.
+ * 1923). Of Bint El Shalabiya only the old folk part is here, not the middle the Rahbani brothers added. The Arabic and
+ * Lebanese ones were taken from written scores (docs/PLAN.md, Songs, names them). MIDI notes around middle C;
  * `forInstrument` moves them by whole octaves to where the instrument sounds best.
  */
 import { instrument, type InstrumentId } from './instruments';
+import type { ScaleId } from './scales';
 
-const [C, D, E, F, G, A] = [60, 62, 64, 65, 67, 69] as const;
+/** One string for each different note: more than a player can make, because only the lit one sounds. */
+export const SONG_STRINGS = 9;
+
+export const SONG_GROUPS = [
+  { id: 'english', name: 'English' },
+  { id: 'arabic', name: 'Arabic' },
+  { id: 'lebanese', name: 'Lebanese' },
+] as const;
+export type SongGroup = (typeof SONG_GROUPS)[number]['id'];
 
 export interface Song {
   id: string;
+  group: SongGroup;
   name: string;
-  /** For the list. */
-  hint: string;
+  /** Its name in Arabic. */
+  arabic?: string;
+  /** For the list, where there is no Arabic name. */
+  hint?: string;
   notes: readonly number[];
+  /** How its notes are written (E♭ or D♯). */
+  scale: ScaleId;
 }
 
+const STEP: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+/**
+ * Notes as musicians write them: "C D E♭". From middle C up; a comma lowers by an octave (B,), an apostrophe raises (C').
+ * b is flat, # is sharp, h is half flat (a quarter tone).
+ */
+export function tune(text: string): number[] {
+  return text.trim().split(/[\s|]+/).map((t) => {
+    const m = /^([A-G])([b#h]?)([,']?)$/.exec(t);
+    if (!m) throw new Error(`Not a note: ${t}`);
+    return 60 + STEP[m[1]!]! + ({ b: -1, '#': 1, h: -0.5 }[m[2]!] ?? 0) + ({ ',': -12, "'": 12 }[m[3]!] ?? 0);
+  });
+}
+
+const twinkle = 'C C G G A A G | F F E E D D C';
+
 export const SONGS: readonly Song[] = [
-  { id: 'mary', name: 'Mary Had a Little Lamb', hint: 'Four strings, the easiest', notes: [E, D, C, D, E, E, E, D, D, D, E, G, G, E, D, C, D, E, E, E, E, D, D, E, D, C] },
-  { id: 'jingle', name: 'Jingle Bells', hint: 'Five strings, the chorus', notes: [E, E, E, E, E, E, E, G, C, D, E, F, F, F, F, F, E, E, E, E, G, G, F, D, C] },
-  { id: 'ode', name: 'Ode to Joy', hint: 'Five strings, Beethoven', notes: [E, E, F, G, G, F, E, D, C, C, D, E, E, D, D, E, E, F, G, G, F, E, D, C, C, D, E, D, C, C] },
-  { id: 'twinkle', name: 'Twinkle Twinkle', hint: 'Six strings', notes: [C, C, G, G, A, A, G, F, F, E, E, D, D, C, G, G, F, F, E, E, D, G, G, F, F, E, E, D, C, C, G, G, A, A, G, F, F, E, E, D, D, C] },
+  { id: 'mary', group: 'english', scale: 'major', name: 'Mary Had a Little Lamb', hint: 'The easiest', notes: tune('E D C D E E E | D D D | E G G | E D C D E E E E | D D E D C') },
+  { id: 'jingle', group: 'english', scale: 'major', name: 'Jingle Bells', hint: 'The chorus', notes: tune('E E E | E E E | E G C D E | F F F F F E E E E | G G F D C') },
+  { id: 'birthday', group: 'english', scale: 'major', name: 'Happy Birthday', hint: 'For someone you love', notes: tune("G, G, A, G, C B, | G, G, A, G, D C | G, G, G E C B, A, | F F E C D C") },
+  { id: 'twinkle', group: 'english', scale: 'major', name: 'Twinkle Twinkle', hint: 'A lullaby', notes: tune(`${twinkle} | G G F F E E D | G G F F E E D | ${twinkle}`) },
+  { id: 'row', group: 'english', scale: 'major', name: 'Row Your Boat', hint: 'Sing it as a round', notes: tune("C C C D E | E D E F G | C' C' C' G G G E E E C C C | G F E D C") },
+  { id: 'ode', group: 'english', scale: 'major', name: 'Ode to Joy', hint: 'Beethoven', notes: tune('E E F G G F E D C C D E E D D | E E F G G F E D C C D E D C C') },
+
+  { id: 'helwa', group: 'arabic', scale: 'hijaz', name: 'El Helwa Di', arabic: 'الحلوة دي', notes: tune("A D' D' D' D' | E' D' C#' Bb C#' | A C#' C#' C#' C#' | D' C#' Bb A Bb | A Bb A Bb D' C#' | C#' Bb Bb A A | G A Bb C#' D' C#' | C#' Bb Bb A A") },
+  { id: 'nourha', group: 'arabic', scale: 'major', name: 'Talaat Ya Mahla Nourha', arabic: 'طلعت يا محلا نورها', notes: tune("E D C | D E D C C B, C | G, C D E | D C E D | C C D E F E D | D E D C C G, | G G F E E D | D C D E D C C") },
+  { id: 'lamma', group: 'arabic', scale: 'minor', name: 'Lamma Bada', arabic: 'لما بدا يتثنى', notes: tune("G, C D Eb F Eb Eb D D C C B, C | G, C D Eb F Eb Eb D D C C B, C | D Eb F G F Eb D D C C B, C") },
+
+  { id: 'shalabiya', group: 'lebanese', scale: 'minor', name: 'Bint El Shalabiya', arabic: 'البنت الشلبية', notes: tune("G G G G | Ab G F Ab G | G Ab C' | B Ab Ab G F | Ab Ab G | G F Eb F Eb D | C D Eb F Eb Eb D | D C C B, C | Ab Ab G | G F Eb F Eb D | C D Eb F Eb Eb D | D C C B, C") },
+  { id: 'rozana', group: 'lebanese', scale: 'major', name: 'Al Rozana', arabic: 'عالروزنا', notes: tune('E E E | F D E F | G E F G E F | D G F F E D F | E | E E E | F E D D E D | C E D D C C B, | C E D D C C B, | C') },
+  { id: 'dalouna', group: 'lebanese', scale: 'bayati', name: 'Ala Dalouna', arabic: 'على دلعونا', notes: tune('D A A A | G A Bb A G | F G | F G A G F | Eh G G Eh | F G F Eh D') },
 ];
 
 /** Its different notes, lowest first: one string each. */
@@ -48,6 +89,11 @@ export class SongPlay {
     readonly song: Song,
     private readonly strings: ReadonlyMap<number, number>,
   ) {}
+
+  /** Its home note: the one it ends on. */
+  get home(): number {
+    return this.song.notes[this.song.notes.length - 1]!;
+  }
 
   get done(): boolean {
     return this.at >= this.song.notes.length;
@@ -101,7 +147,7 @@ export function songLayout(count: number, area: { x0: number; y0: number; x1: nu
   const wide = w > h;
   const across = wide ? w : h;
   const along = wide ? h : w;
-  const gap = Math.min(across / count, Math.max(along * 0.17, 64));
+  const gap = Math.min(across / count, Math.max(along * 0.17, 64), Math.max(along / Math.max(1, count - 1), 44));
   return Array.from({ length: count }, (_, i) => {
     const half = (along / 2) * (1 - (0.42 * i) / Math.max(1, count - 1));
     const off = (i - (count - 1) / 2) * gap;
