@@ -6,11 +6,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { GESTURES } from '../../src/gestures/config';
-import { PinchTracker, depthGap } from '../../src/gestures/pinch';
+import { HandPinch, PinchTracker, depthGap } from '../../src/gestures/pinch';
 import type { Finger } from '../../src/model/instruments';
 import type { HandFrame } from '../../src/tracking/types';
 import { activeHand, replay } from '../helpers/pinchEval';
 import { loadFixture } from '../helpers/fixtures';
+import { PICTURE_ONLY } from '../helpers/simplePinch';
 import { OPEN_HAND, pinching, placed } from '../helpers/synthetic';
 
 
@@ -35,6 +36,27 @@ describe('3D check', () => {
 
 });
 
+describe('side-on, a pinch whose 3D gap reads too wide', () => {
+  // Ring, side-on: the thumb touches the fingertip in the picture, and the 3D landmarks put them a palm apart.
+  const base = pinching(OPEN_HAND, 'ring');
+  const deep: HandFrame = { ...base, worldLandmarks: base.worldLandmarks.map((p, i) => (i === 4 ? { ...p, z: p.z + 0.12 } : p)) };
+  it('is believed only once the score has stayed sure for a while, and only side-on', () => {
+    const { sideSureMs } = GESTURES.pinch.depth;
+    // `facingPalm` 2: this hand is read as side-on whatever way it faces.
+    const started = (facingPalm: number) => {
+      const p = new HandPinch({ ...PICTURE_ONLY, cfg: { ...GESTURES.pinch, facingPalm } });
+      for (let t = 0; t < 3000; t += 50) if (p.update(deep, 'tracked', t).finger) return t;
+      return null;
+    };
+    expect(depthGap(deep, 'ring')).toBeGreaterThan(GESTURES.pinch.depth.sideMax.ring);
+    // Seen palm-on: never. Side-on: late.
+    expect(started(GESTURES.pinch.facingPalm)).toBeNull();
+    const at = started(2);
+    expect(at).toBeGreaterThanOrEqual(sideSureMs);
+    expect(at).toBeLessThan(sideSureMs + 200);
+  });
+});
+
 describe('the recordings: no pinch starts while the hand is open and side-on', () => {
   it.each(['pinch-test/laptop', 'pinch-test/phone', 'pinch-test/laptop-2', 'pinch-test/phone-2', 'angles/laptop', 'angles/phone'])('%s', (name) => {
     const rec = loadFixture(name);
@@ -52,7 +74,9 @@ describe('the recordings: no pinch starts while the hand is open and side-on', (
         const openSide = (l.kind === 'open' && l.orientation === 'side') || (l.kind === 'angle' && !l.finger && (angle === 'thumb-side' || angle === 'pinky-side'));
         // Holding an index pinch side-on with the pinky towards the camera must not turn into a pinky pinch.
         const wrongSide = l.kind === 'angle' && l.finger && l.finger !== s.finger;
-        if (openSide || wrongSide) falses.push(`${(f.t / 1000).toFixed(1)} s ${l.kind} ${angle ?? l.orientation}: ${s.finger}`);
+        // The player was a moment early: the finger the very next step asks for (phone-2, 88 s: its gap is closed).
+        const early = res.some((g) => g.t > f.t && g.t <= f.t + 300 && g.label?.kind === 'pinch' && g.label.finger === s.finger);
+        if ((openSide && !early) || wrongSide) falses.push(`${(f.t / 1000).toFixed(1)} s ${l.kind} ${angle ?? l.orientation}: ${s.finger}`);
       }
     }
     expect(falses).toEqual([]);

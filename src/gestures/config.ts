@@ -49,10 +49,13 @@ export const GESTURES = {
      * - Never while the 3D gap is still closed (grown by less than `openWorld`) and "no pinch" is under `noneOpen`:
      *   side-on, the thumb can hide the contact, and the picture shows a gap that is not there.
      * - `switchMs`: finger pairs only, another finger clearly pinched this long while the held one reads low takes over.
+     * - Fingers wide apart (the gap grown by `wideImage` in the picture and `wideWorld` in 3D, "no pinch" at `wideNone`
+     *   or more and the finger's score under `wideScore`) let go after `wideMs`, two frames in play: the classifier
+     *   needs 200 to 400 ms to follow an opening hand all the way.
      * - `closedWithin`: a frame is "still closed" while its gap is within
      *   this of the pinch's smallest gap (strings pin at the last such frame).
      */
-    release: { openImage: 0.25, openWorld: 0.35, noneOpen: 0.5, switchMs: 200, holdMs: 150, openLongMs: 1000, maxLowMs: 4000, sureNone: 0.8, closedWithin: 0.08, wideImage: 0.45, wideWorld: 0.35, wideScore: 0.6, wideMs: 50 },
+    release: { openImage: 0.25, openWorld: 0.35, noneOpen: 0.5, switchMs: 200, holdMs: 150, openLongMs: 1000, maxLowMs: 4000, sureNone: 0.8, closedWithin: 0.08, wideImage: 0.45, wideWorld: 0.35, wideScore: 0.6, wideNone: 0.4, wideMs: 50 },
     /**
      * Picker-mode start for the index: the
      * image thumb-tip–index-tip distance in hand sizes reaches `on`, while the
@@ -90,6 +93,9 @@ export const GESTURES = {
       max: { index: 0.45, middle: 0.6, ring: 0.6, pinky: 0.55 },
       /** Side-on. */
       sideMax: { index: 0.6, middle: 1.0, ring: 0.9, pinky: 0.6 },
+      /** Side-on, past that limit: a score of `sideSure` that lasts `sideSureMs` starts the pinch all the same. */
+      sideSure: 0.5,
+      sideSureMs: 800,
       /** Side-on, added to the finger's `on` level. */
       sideOnBoost: { index: 0, middle: 0, ring: 0.05, pinky: 0.05 },
     },

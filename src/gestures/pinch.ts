@@ -327,10 +327,13 @@ export class HandPinch {
     // The score as if on its own: levels shrink by `ease`, and side-on ring and pinky need a little more.
     const q = (adj(top!) - (side ? depth.sideOnBoost[top!] : 0)) / ease + model.on - this.th[top!].on;
     if (q < e.faint) return null;
-    if (depthGap(hand, top!) > (side ? depth.sideMax : depth.max)[top!] * (this.partner ? mate.depth : 1)) return null;
+    // Too far apart in 3D. Side-on that depth is poor (real ring and pinky pinches read up to 1.3), so there a score
+    // that stays sure is believed after all, only later.
+    const apart = depthGap(hand, top!) > (side ? depth.sideMax : depth.max)[top!] * (this.partner ? mate.depth : 1);
+    if (apart && !(side && q >= depth.sideSure)) return null;
     if (adj(top!) - adj(next!) < (q >= model.on ? model.margin * ease : e.faintMargin)) return null;
     const needMs = q >= model.on ? mix(stableMs, e.sureMs, (q - model.on) / (e.sure - model.on)) : mix(e.faintMs, stableMs, (q - e.faint) / (model.on - e.faint));
-    return { finger: top!, needMs, byDistance: false };
+    return { finger: top!, needMs: apart ? Math.max(needMs, depth.sideSureMs) : needMs, byDistance: false };
   }
 
   /**
@@ -371,7 +374,7 @@ export class HandPinch {
     // fingers curled reads as a fist (QA round 2, gestures F7).
     // Fingers wide apart, in the picture and in 3D, need no long proof: the classifier is slow to follow an opening
     // hand (200 to 400 ms in play), and only has to stop being sure of the pinch.
-    const wide = g - this.minGap >= r.wideImage && gaps.world - this.minWorld >= r.wideWorld && this.scores[f] < r.wideScore;
+    const wide = g - this.minGap >= r.wideImage && gaps.world - this.minWorld >= r.wideWorld && this.scores[f] < r.wideScore && this.pNone >= r.wideNone;
     this.wideSince = wide ? (this.wideSince ?? t) : null;
     const releasingNow = (fist && !this.closedNow) || opening || wide;
     this.releaseSince = releasingNow ? (this.releaseSince ?? t) : null;
