@@ -335,7 +335,11 @@ export class MainPlayer {
       events.push(...this.confirm(true, t));
     }
     if (this.main === null && !this.pending) {
-      const who = pinched.find((id) => persons.some((p) => p.id === id));
+      let who = pinched.find((id) => persons.some((p) => p.id === id));
+      // Strings are there already (a song, drawn by touch, or the player stepped away and is back) and only one person
+      // is: they play at once, without a pinch first.
+      const only = persons.length === 1 && persons[0]!.handIds.length > 0 ? persons[0]!.id : undefined;
+      if (who === undefined && strings > 0 && (!this.released || only === this.lastMain)) who = only;
       if (who !== undefined) {
         if (this.released && strings > 0 && who !== this.lastMain) {
           this.pending = { personId: who, reason: 'takeover', since: t };

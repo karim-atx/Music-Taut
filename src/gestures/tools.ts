@@ -143,6 +143,12 @@ export class HandTools {
     this.rings.set(stringId, { t, hand });
   }
 
+  /** The hand that plucked it is still going over it (the rest of its swipe). */
+  brushed(stringId: number, hand: number, t: number): void {
+    const ring = this.rings.get(stringId);
+    if (ring?.hand === hand) ring.t = t;
+  }
+
   muted(stringId: number): void {
     this.rings.delete(stringId);
   }

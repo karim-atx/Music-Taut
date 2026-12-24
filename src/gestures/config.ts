@@ -52,7 +52,7 @@ export const GESTURES = {
      * - `closedWithin`: a frame is "still closed" while its gap is within
      *   this of the pinch's smallest gap (strings pin at the last such frame).
      */
-    release: { openImage: 0.25, openWorld: 0.35, noneOpen: 0.5, switchMs: 200, holdMs: 150, openLongMs: 1000, maxLowMs: 4000, sureNone: 0.8, closedWithin: 0.08 },
+    release: { openImage: 0.25, openWorld: 0.35, noneOpen: 0.5, switchMs: 200, holdMs: 150, openLongMs: 1000, maxLowMs: 4000, sureNone: 0.8, closedWithin: 0.08, wideImage: 0.45, wideWorld: 0.35, wideScore: 0.6, wideMs: 50 },
     /**
      * Picker-mode start for the index: the
      * image thumb-tip–index-tip distance in hand sizes reaches `on`, while the
@@ -205,6 +205,10 @@ export const GESTURES = {
     fullSpeed: 10,
     /** Points of one hand crossing the same string within this long are one pluck (a strum), ms. */
     strumMs: 50,
+    /** …and within this long when the whole hand carries them over: one swipe is one note, ms. */
+    sweepMs: 250,
+    /** The hand carries a point when its own speed across the string is at least this share of the point's. */
+    carried: 0.6,
     /** A crossing back over a string within this long of a crossing on a predicted (coasting) path is the prediction being corrected: silent, ms. */
     correctionMs: 300,
     /** Frames further apart than this are not joined into one path (coasting frames keep paths joined), ms. */

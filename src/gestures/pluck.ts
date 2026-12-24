@@ -17,6 +17,8 @@
  * - A coasting hand (tracking lost during a fast move) keeps plucking along
  *   its predicted path. If tracking comes back and the path crosses straight
  *   back over that string, the prediction overshot: that crossing is silent.
+ * - One swipe, one note: when the whole hand carries its fingers over a string, they are one pluck however far apart
+ *   they come (`sweepMs`), until the hand turns back. A finger moving by itself is its own pluck.
  * - A hand that is pinching or making a fist never plucks.
  */
 import { GESTURES } from './config';
@@ -106,6 +108,9 @@ export class PluckDetector {
   /** Last crossing per hand and string, for strums and prediction corrections. */
   private crossed = new Map<string, Crossed>();
 
+  /** Strings touched on the last frame without a new note: the rest of a strum or swipe. */
+  brushed: { stringId: number; handId: number }[] = [];
+
   constructor(private readonly cfg = GESTURES.pluck) {}
 
   reset(): void {
@@ -116,6 +121,7 @@ export class PluckDetector {
 
   update(hands: readonly PluckHand[], strings: readonly PluckString[], t: number): Pluck[] {
     const out: Pluck[] = [];
+    this.brushed = [];
     const seen = new Set<number>();
     for (const h of hands) {
       seen.add(h.id);
@@ -125,9 +131,12 @@ export class PluckDetector {
       const dt = t - before.t;
       if (dt <= 0 || dt > this.cfg.maxGapMs) continue;
       const predicted = before.predicted || (h.predicted ?? false);
+      // The hand's own way in this frame, for telling a swipe from a finger that moves by itself.
+      const palm0 = before.points[PALM_POINT];
+      const palm1 = h.points[PALM_POINT];
 
       // The fastest crossing of each string by any point of this hand in this frame.
-      const best = new Map<number, Pluck & { predicted: boolean }>();
+      const best = new Map<number, Pluck & { predicted: boolean; carried: boolean }>();
       h.points.forEach((p1, i) => {
         const p0 = before.points[i];
         if (!p0) return;
@@ -136,12 +145,10 @@ export class PluckDetector {
           if (!s.pluckable) continue;
           const hit = crossing(p0, p1, s.a, s.b);
           if (!hit) continue;
-          const len = Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
-          if (len === 0) continue;
           // Speed across the string: the move's component perpendicular to it.
-          const cross = ((s.b.x - s.a.x) * (p1.y - p0.y) - (s.b.y - s.a.y) * (p1.x - p0.x)) / len;
+          const cross = across(p0, p1, s);
           const speed = Math.abs(cross) / (dt / 1000) / h.palm;
-          if (speed < minSpeed) continue;
+          if (!(speed >= minSpeed)) continue;
           const at = before.t + hit[0] * dt;
           const prior = best.get(s.id);
           if (prior && prior.speed >= speed) {
@@ -159,6 +166,7 @@ export class PluckDetector {
             t,
             at: prior ? Math.min(prior.at, at) : at,
             predicted,
+            carried: !!palm0 && !!palm1 && across(palm0, palm1, s) / cross >= this.cfg.carried,
           });
         }
       });
@@ -167,9 +175,10 @@ export class PluckDetector {
         const key = `${h.id}:${c.stringId}`;
         const mine = this.crossed.get(key);
         if (mine) {
-          // The rest of a strum that already sounded (each point within strumMs of the one before).
-          if (c.direction === mine.direction && c.at - mine.at < this.cfg.strumMs) {
+          // The rest of a strum that already sounded (each point within strumMs of the one before), or of a swipe.
+          if (c.direction === mine.direction && c.at - mine.at < (c.carried ? Math.max(this.cfg.sweepMs, this.cfg.strumMs) : this.cfg.strumMs)) {
             mine.at = c.at;
+            this.brushed.push({ stringId: c.stringId, handId: h.id });
             continue;
           }
           // Tracking came back after a predicted path overshot the string: the correction is silent.
@@ -182,11 +191,17 @@ export class PluckDetector {
         if (lastT !== undefined && c.at - lastT < this.cfg.lockoutMs) continue;
         this.last.set(c.stringId, c.at);
         this.crossed.set(key, { at: c.at, direction: c.direction, predicted: c.predicted });
-        const { predicted: _p, ...pluck } = c;
+        const { predicted: _p, carried: _c, ...pluck } = c;
         out.push(pluck);
       }
     }
     for (const id of [...this.prev.keys()]) if (!seen.has(id)) this.prev.delete(id);
     return out;
   }
+}
+
+/** How far a move from p0 to p1 goes across the string (positive: direction 1). */
+function across(p0: Pt, p1: Pt, s: PluckString): number {
+  const len = Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
+  return len > 0 ? ((s.b.x - s.a.x) * (p1.y - p0.y) - (s.b.y - s.a.y) * (p1.x - p0.x)) / len : 0;
 }

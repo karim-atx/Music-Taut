@@ -158,6 +158,8 @@ export class HandPinch {
   private holdDs: number[] = [];
   private releaseSince: number | null = null;
   private openSince: number | null = null;
+  /** Since when the fingers have been wide apart (GESTURES.pinch.release.wideImage). */
+  private wideSince: number | null = null;
   private dIndex = NaN;
   private slipping = false;
   private releasing: number | null = null;
@@ -204,6 +206,7 @@ export class HandPinch {
     this.byDistance = false;
     this.releaseSince = null;
     this.openSince = null;
+    this.wideSince = null;
     this.slipping = false;
     this.weakSince = null;
     this.releasing = null;
@@ -366,7 +369,11 @@ export class HandPinch {
     }
     // A fist ends the pinch only once the pinched gap is no longer closed: a tight back-on pinch with the other
     // fingers curled reads as a fist (QA round 2, gestures F7).
-    const releasingNow = (fist && !this.closedNow) || opening;
+    // Fingers wide apart, in the picture and in 3D, need no long proof: the classifier is slow to follow an opening
+    // hand (200 to 400 ms in play), and only has to stop being sure of the pinch.
+    const wide = g - this.minGap >= r.wideImage && gaps.world - this.minWorld >= r.wideWorld && this.scores[f] < r.wideScore;
+    this.wideSince = wide ? (this.wideSince ?? t) : null;
+    const releasingNow = (fist && !this.closedNow) || opening || wide;
     this.releaseSince = releasingNow ? (this.releaseSince ?? t) : null;
     this.lowSince = sure ? (this.lowSince ?? t) : null;
     // Another finger clearly pinched (score over its `on`) while the held one reads low, for `switchMs`: the player
@@ -378,6 +385,7 @@ export class HandPinch {
     const due =
       (this.switchSince !== null && t - this.switchSince >= r.switchMs) ||
       (this.releaseSince !== null && t - this.releaseSince >= r.holdMs) ||
+      (this.wideSince !== null && t - this.wideSince >= r.wideMs) ||
       (this.openSince !== null && t - this.openSince >= r.openLongMs) ||
       (this.lowSince !== null && t - this.lowSince >= r.maxLowMs);
     this.releasing = this.releaseSince !== null ? Math.min(1, (t - this.releaseSince) / r.holdMs) : null;
