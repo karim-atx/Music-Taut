@@ -256,12 +256,25 @@ describe('making a string', () => {
     expect(board.strings[0]!.a.x).toBeCloseTo(-0.2, 9);
   });
 
-  it('a pinned string can be plucked only after settling for 250 ms', () => {
+  it('a pinned string can be plucked only 250 ms after the hands let go of it', () => {
     const board = new StringBoard();
     makeString(board, ['index', 'index'], 0);
     const s = board.strings[0]!;
-    expect(board.pluckable(s, s.pinnedAt! + 100)).toBe(false);
-    expect(board.pluckable(s, s.pinnedAt! + GESTURES.string.settleMs + 1)).toBe(true);
+    const letGo = 433;
+    expect(board.pluckable(s, letGo + GESTURES.string.settleMs - 1)).toBe(false);
+    expect(board.pluckable(s, letGo + GESTURES.string.settleMs + 1)).toBe(true);
+  });
+
+  it('while the fingers open, the end stays where they last held it: no drift, no change of note', () => {
+    const board = new StringBoard();
+    for (let t = 0; t <= 400; t += 33) board.update([hand(1, -0.2, 'index', 1, 0), hand(2, 0.2, 'index', 1, 0)], t);
+    const note = board.live!.note;
+    // The midpoint of opening fingers wanders off.
+    const opening = (x: number, id: number, off: number) => ({ ...hand(id, x + off, 'index', 1, 0), closed: false, opening: true });
+    for (const [t, off] of [[433, 0.05], [466, 0.12]] as const) board.update([opening(-0.2, 1, -off), opening(0.2, 2, off)], t);
+    expect(board.live!.a.x).toBeCloseTo(-0.2, 9);
+    expect(board.live!.b.x).toBeCloseTo(0.2, 9);
+    expect(board.live!.note).toBe(note);
   });
 });
 

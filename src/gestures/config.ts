@@ -49,10 +49,14 @@ export const GESTURES = {
      * - Never while the 3D gap is still closed (grown by less than `openWorld`) and "no pinch" is under `noneOpen`:
      *   side-on, the thumb can hide the contact, and the picture shows a gap that is not there.
      * - `switchMs`: finger pairs only, another finger clearly pinched this long while the held one reads low takes over.
+     * - Fingers wide apart (the gap grown by `wideImage` in the picture and `wideWorld` in 3D, "no pinch" at `wideNone`
+     *   or more and the finger's score under `wideScore`) let go after `wideMs` once the gap has grown
+     *   `wideSure` in the picture or been wide for `wideFrames` frames (two bad frames of a held pinch do neither): the classifier
+     *   needs 200 to 400 ms to follow an opening hand all the way.
      * - `closedWithin`: a frame is "still closed" while its gap is within
      *   this of the pinch's smallest gap (strings pin at the last such frame).
      */
-    release: { openImage: 0.25, openWorld: 0.35, noneOpen: 0.5, switchMs: 200, holdMs: 150, openLongMs: 1000, maxLowMs: 4000, sureNone: 0.8, closedWithin: 0.08 },
+    release: { openImage: 0.25, openWorld: 0.35, noneOpen: 0.5, switchMs: 200, holdMs: 150, openLongMs: 1000, maxLowMs: 4000, sureNone: 0.8, closedWithin: 0.08, wideImage: 0.45, wideWorld: 0.35, wideScore: 0.6, wideNone: 0.4, wideMs: 50, wideFrames: 3, wideSure: 0.6 },
     /**
      * Picker-mode start for the index: the
      * image thumb-tip–index-tip distance in hand sizes reaches `on`, while the
@@ -90,6 +94,9 @@ export const GESTURES = {
       max: { index: 0.45, middle: 0.6, ring: 0.6, pinky: 0.55 },
       /** Side-on. */
       sideMax: { index: 0.6, middle: 1.0, ring: 0.9, pinky: 0.6 },
+      /** Side-on, past that limit: a score of `sideSure` that lasts `sideSureMs` starts the pinch all the same. */
+      sideSure: 0.5,
+      sideSureMs: 800,
       /** Side-on, added to the finger's `on` level. */
       sideOnBoost: { index: 0, middle: 0, ring: 0.05, pinky: 0.05 },
     },
@@ -205,6 +212,13 @@ export const GESTURES = {
     fullSpeed: 10,
     /** Points of one hand crossing the same string within this long are one pluck (a strum), ms. */
     strumMs: 50,
+    /** …and within this long when the whole hand carries them over: one swipe is one note, ms. */
+    sweepMs: 250,
+    /** The hand carries a point when its own speed across the string is at least this share of the point's. */
+    carried: 0.6,
+    /** …unless the swipe began with a note softer than `soft` (0..1) and this one is `louder` more. */
+    soft: 0.25,
+    louder: 0.35,
     /** A crossing back over a string within this long of a crossing on a predicted (coasting) path is the prediction being corrected: silent, ms. */
     correctionMs: 300,
     /** Frames further apart than this are not joined into one path (coasting frames keep paths joined), ms. */

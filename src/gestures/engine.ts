@@ -222,6 +222,7 @@ export class PlayEngine {
         palm: palmLength(h.hand, size),
         // A coasting hand's point is predicted, not seen: never a place to pin (QA round 2, gestures F14).
         closed: p.closed && h.status === 'tracked',
+        opening: p.releasing !== null,
       };
     });
     out.strings.push(...this.board.update(stringHands, t));
@@ -259,13 +260,17 @@ export class PlayEngine {
       return Math.max(-1, Math.min(1, (input.mirrored ? -x : x) / 0.9));
     };
     const plucks = this.plucker.update(pluckHands, geometry, t);
+    for (const b of this.plucker.brushed) this.tools.brushed(b.stringId, b.handId, t);
     // Bowing: only a violin string that plays single notes.
     const bowable = geometry.filter((g) => byId.get(g.id)!.instrument === 'violin' && byId.get(g.id)!.style === 'single');
     for (const e of this.bower.update(pluckHands, bowable, t)) {
       out.bows.push({ ...e, string: byId.get(e.stringId) ?? null, pan: e.type === 'move' ? panAt(e.stringId, e.position) : 0 });
     }
     for (const p of plucks) {
-      if (!this.bower.plucks(p)) continue;
+      if (!this.bower.plucks(p)) {
+        this.plucker.forget(p);
+        continue;
+      }
       const s = byId.get(p.stringId)!;
       const pan = panAt(s.id, p.position);
       out.plucks.push({ ...p, string: s, pan });

@@ -68,6 +68,8 @@ export interface StringHand {
   palm: number;
   /** The held pinch's gap is still closed this frame (PinchState.closed): the end may pin here. Default true. */
   closed?: boolean;
+  /** The fingers are opening: the pinch is about to end. */
+  opening?: boolean;
 }
 
 /** One end of the live string: its recent positions while held, and its slip. */
@@ -248,6 +250,8 @@ export class StringBoard {
   private grabs = new Map<string, Grab>();
   /** Strings just put down ignore plucks until this time (the hand that moved them is right there). */
   private quiet = new Map<number, number>();
+  /** When the hands let go of a string they made, by its id: its fingers are clear of it `settleMs` later. */
+  private openedAt = new Map<number, number>();
 
   /** What can be undone, oldest first: the change, and the pinned strings before it. */
   private history: { what: UndoKind; before: TautString[] }[] = [];
@@ -432,6 +436,8 @@ export class StringBoard {
   /** Forgets strings that have faded out (each frame; by itself when there is no hand tracking). */
   expire(t: number): void {
     this.list = this.list.filter((s) => s.state !== 'removing' || t - (s.removedAt ?? t) < this.cfg.removeFadeMs);
+    // (An undone string comes back long after its hands let go.)
+    for (const id of [...this.openedAt.keys()]) if (!this.list.some((s) => s.id === id)) this.openedAt.delete(id);
   }
 
   private tryArm(hands: readonly StringHand[], t: number, events: StringEvent[]): void {
@@ -510,8 +516,8 @@ export class StringBoard {
       if (!e || handId === null) continue;
       const h = byId.get(handId);
       if (h && h.finger) {
-        // Held: the end follows the pinch point.
-        s[end] = { ...h.point };
+        // Held: the end follows the pinch point; while the fingers are opening it stays where they last held it.
+        s[end] = h.opening ? this.pinPoint(e, t) : { ...h.point };
         e.history.push({ t, p: { ...h.point }, closed: h.closed ?? true });
         while (e.history.length > 1 && e.history[0]!.t < t - this.cfg.pinHistoryMs - 200) e.history.shift();
         continue;
@@ -678,7 +684,10 @@ export class StringBoard {
 
   private pin(s: TautString, t: number, events: StringEvent[]): void {
     this.remember('make');
+    const letGo = this.noneHeld?.since ?? t;
     this.settle(s, t, events);
+    // The fingers opened a while ago: the wait before it can be played counts from then.
+    this.openedAt.set(s.id, Math.min(t, letGo));
     this.pitch = null;
     this.ends = { a: null, b: null };
     this.noneHeld = null;
@@ -707,7 +716,7 @@ export class StringBoard {
 
   /** Can the string be plucked at time t? (pinned and settled) */
   pluckable(s: TautString, t: number): boolean {
-    return s.state === 'pinned' && s.pinnedAt !== null && t - s.pinnedAt >= this.cfg.settleMs && t >= (this.quiet.get(s.id) ?? -Infinity);
+    return s.state === 'pinned' && s.pinnedAt !== null && t - (this.openedAt.get(s.id) ?? s.pinnedAt) >= this.cfg.settleMs && t >= (this.quiet.get(s.id) ?? -Infinity);
   }
 
   /** Removes every string with a fade (`keepLive`: all but a string still being stretched). */
@@ -745,6 +754,7 @@ export class StringBoard {
     this.grabs.clear();
     this.history = [];
     this.quiet.clear();
+    this.openedAt.clear();
     this.ends = { a: null, b: null };
     this.noneHeld = null;
     this.resetHands();

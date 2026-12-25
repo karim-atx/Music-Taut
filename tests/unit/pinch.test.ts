@@ -142,16 +142,30 @@ describe('pinch timing and rules', () => {
     expect(p.state.serial).toBe(0);
   });
 
-  it(`releases only after the fingers are clearly open for ${GESTURES.pinch.release.holdMs} ms, never on one open frame`, () => {
-    const holdMs = GESTURES.pinch.release.holdMs;
-    // One open frame (a classifier dip, a bad frame) does not release.
+  it('fingers wide apart let go within a frame or two, never on the first', () => {
     const p = new HandPinch(SIMPLE);
+    const every = 50;
+    let t = 0;
+    for (; t < 400; t += every) p.update(pinching(OPEN_HAND, 'index'), 'tracked', t);
+    expect(p.state.finger).toBe('index');
+    const from = t;
+    expect(p.update(OPEN_HAND, 'tracked', t).finger).toBe('index');
+    while (p.state.finger && t < from + 1000) p.update(OPEN_HAND, 'tracked', (t += every));
+    expect(t - from).toBeLessThanOrEqual(GESTURES.pinch.release.wideMs + every);
+  });
+
+  it(`fingers open a little release only after ${GESTURES.pinch.release.holdMs} ms, never on one open frame`, () => {
+    const holdMs = GESTURES.pinch.release.holdMs;
+    // (The synthetic hands open wide at once, so the quick rule for that is off here.)
+    const slow = { ...SIMPLE, cfg: { ...GESTURES.pinch, release: { ...GESTURES.pinch.release, wideMs: Infinity } } };
+    // One open frame (a classifier dip, a bad frame) does not release.
+    const p = new HandPinch(slow);
     hold(p, pinching(OPEN_HAND, 'index'), 0, 300);
     p.update(OPEN_HAND, 'tracked', 333);
     expect(hold(p, pinching(OPEN_HAND, 'index'), 366, 300).finger).toBe('index');
     expect(p.state.serial).toBe(1);
     // Open for good: still held just before holdMs, released after it, and "releasing" says how far along it is.
-    const q = new HandPinch(SIMPLE);
+    const q = new HandPinch(slow);
     hold(q, pinching(OPEN_HAND, 'index'), 0, 300);
     const s1 = q.update(OPEN_HAND, 'tracked', 333);
     expect(s1.finger).toBe('index');

@@ -26,7 +26,7 @@ const input = (hand: HandFrame): PinchInput[] => [{ id: 1, hand, status: 'tracke
 describe('picker mode: the index pinch', () => {
   const closed = pinching(OPEN_HAND, 'index');
 
-  it('starts on a touching index, holds through one open frame, and lets go after a sustained opening', () => {
+  it('starts on a touching index, holds through one open frame, and lets go soon after a wide opening', () => {
     const p = picker();
     let t = 0;
     for (; t < 300; t += 33) p.update(input(closed), t, ASPECT);
@@ -35,7 +35,7 @@ describe('picker mode: the index pinch', () => {
     // One open frame (a tracking glitch): still held.
     expect(p.update(input(OPEN_HAND), t, ASPECT).get(1)?.finger).toBe('index');
     for (let k = 0; k < 3; k++) expect(p.update(input(closed), (t += 33), ASPECT).get(1)?.finger).toBe('index');
-    // Opened for good: released within the sustained-opening time plus a couple of frames.
+    // Opened wide for good: released after `wideMs`, never on the first frame.
     const from = (t += 33);
     let released: number | null = null;
     for (; t < from + 1500; t += 33) {
@@ -45,8 +45,8 @@ describe('picker mode: the index pinch', () => {
       }
     }
     expect(released).not.toBeNull();
-    expect(released! - from).toBeGreaterThanOrEqual(GESTURES.pinch.release.holdMs);
-    expect(released! - from).toBeLessThanOrEqual(GESTURES.pinch.release.holdMs + 200);
+    expect(released! - from).toBeGreaterThanOrEqual(GESTURES.pinch.release.wideMs);
+    expect(released! - from).toBeLessThanOrEqual(GESTURES.pinch.release.wideMs + 100);
   });
 
   it('an open hand never starts a pinch', () => {
