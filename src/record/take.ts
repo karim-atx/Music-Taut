@@ -53,6 +53,20 @@ export class Take {
     this.recorder = recorder;
   }
 
+  /** Still taking pictures and sound (or waiting to). */
+  get alive(): boolean {
+    return this.recorder !== null && this.recorder.state !== 'inactive';
+  }
+
+  /** Nothing is recorded until resume(): a hidden page draws nothing. */
+  pause(): void {
+    if (this.recorder?.state === 'recording') this.recorder.pause();
+  }
+
+  resume(): void {
+    if (this.recorder?.state === 'paused') this.recorder.resume();
+  }
+
   /** Ends the recording and returns the file, or null when there is nothing in it. */
   async stop(): Promise<Blob | null> {
     const r = this.recorder;

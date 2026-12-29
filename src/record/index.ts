@@ -1,5 +1,6 @@
 /**
- * Recording a video (docs/PLAN.md, Recording): the Record button, 3-2-1, the recording itself and the preview card.
+ * Recording a video (docs/PLAN.md, Recording): the Record button, 3-2-1, the recording itself, its outro and the
+ * preview card.
  * main.ts makes one VideoRecording and calls frame() on every screen frame.
  */
 import '../styles/record.css';
@@ -7,6 +8,8 @@ import { drawScene, type Scene } from './compositor';
 import { RecordFlow, clock, type Phase, type Step } from './flow';
 import { pickFormat, videoFileName, type VideoFormat } from './format';
 import { frameGapMs, videoSize, type VideoSize } from './layout';
+import { OUTRO_FONT, OUTRO_MS, Outro } from './outro';
+import outroMusic from './outro.mp3';
 import { Take } from './take';
 import { patchWebmDuration } from './webm';
 
@@ -27,6 +30,8 @@ export interface RecordingHost {
   weak(): boolean;
   /** Stops ringing strings, so they don't sound over the preview. */
   quiet(): void;
+  /** Loads a sound; what comes back plays it from an offset (seconds) and returns its stop, or null if it can't yet. */
+  music(url: string): Promise<(offset: number) => (() => void) | null>;
   message(text: string): void;
 }
 
@@ -48,6 +53,7 @@ export class VideoRecording {
   private readonly buttonText = el('video-button-text');
   private readonly countdown = el('video-countdown');
   private readonly announce = el('video-status');
+  private readonly ending = el('video-ending');
   private readonly card = el<HTMLDialogElement>('video-card');
   private readonly player = el<HTMLVideoElement>('video-player');
   private readonly note = el('video-note');
@@ -68,6 +74,10 @@ export class VideoRecording {
   private cost = 0;
   private frames = 0;
   private shown = '';
+  /** The outro being filmed. `at`: its time so far, ms; `since`: the last frame's time, null after a pause. */
+  private outro: { picture: Outro; still: Promise<Blob | null>; at: number; since: number | null; playedMs: number } | null = null;
+  private music: Awaited<ReturnType<RecordingHost['music']>> | null = null;
+  private stopMusic: (() => void) | null = null;
 
   constructor(private readonly host: RecordingHost) {
     this.handsToggle.checked = loadHands();
@@ -77,9 +87,11 @@ export class VideoRecording {
       this.act(this.flow.press(now), now);
       this.show(now);
     });
-    // The browser may freeze a hidden page at any moment: finish the file right away.
+    // A hidden page draws nothing: the recording ends there, and its outro is filmed when the player is back.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') this.interrupt('Recording stopped when you left the page.');
+      if (document.visibilityState !== 'hidden') return;
+      this.interrupt('Recording stopped when you left the page.');
+      this.holdOutro();
     });
     this.saveLink.addEventListener('click', () => this.markKept());
     this.shareButton.addEventListener('click', () => void this.share());
@@ -91,9 +103,9 @@ export class VideoRecording {
     this.card.addEventListener('close', () => this.cleanUp());
   }
 
-  /** The preview card is open: play waits. */
+  /** The outro is being filmed or the preview card is open: play waits. */
   get previewing(): boolean {
-    return this.flow.phase === 'preview';
+    return this.flow.phase === 'outro' || this.flow.phase === 'finishing' || this.flow.phase === 'preview';
   }
 
   /** Counting down, recording or making the file: the button is needed. */
@@ -122,14 +134,15 @@ export class VideoRecording {
       if (step === 'stop') this.note.textContent = 'That was the full minute, the longest a video can be.';
       this.act(step, now);
     }
-    if (this.flow.phase === 'recording' && now - this.lastFrameAt >= frameGapMs(this.cost) - 4) this.drawFrame(now, scene());
+    if (this.flow.phase === 'recording' && now - this.lastFrameAt >= frameGapMs(this.cost) - 4) this.drawFrame(now, () => drawScene(this.take!.ctx, scene(), now));
+    if (this.flow.phase === 'outro') this.outroFrame(now);
     this.show(now);
   }
 
   private act(step: Step, now: number): void {
     if (step === 'prepare') this.prepare();
     else if (step === 'cancel') this.dropTake();
-    else if (step === 'stop') void this.finish(now);
+    else if (step === 'stop') this.beginOutro(now);
   }
 
   private prepare(): void {
@@ -138,6 +151,9 @@ export class VideoRecording {
     const source = this.host.source();
     this.take = new Take(videoSize(source, this.host.screen(), this.host.weak()), this.format!);
     const take = this.take;
+    // Ready long before the recording ends. Without its music the outro is silent.
+    void document.fonts?.load(`700 50px ${OUTRO_FONT}`).catch(() => {});
+    if (!this.music) this.host.music(outroMusic).then((m) => (this.music = m), (err) => console.warn('No music for the outro.', err));
     this.host.sound().then(
       (s) => {
         if (this.take === take) this.sound = s;
@@ -152,9 +168,11 @@ export class VideoRecording {
     this.frames = 0;
     this.startedAt = now;
     try {
-      this.drawFrame(now, scene());
+      this.drawFrame(now, () => drawScene(take.ctx, scene(), now));
       take.start(this.sound, () => {
-        if (this.take === take) this.interrupt('Recording stopped early. This is what was recorded.');
+        if (this.take !== take) return;
+        this.interrupt('Recording stopped early. This is what was recorded.');
+        this.endOutro(performance.now());
       });
     } catch (err) {
       console.warn('Recording could not start.', err);
@@ -167,9 +185,9 @@ export class VideoRecording {
     this.announce.textContent = 'Recording';
   }
 
-  private drawFrame(now: number, scene: Scene): void {
+  private drawFrame(now: number, draw: () => void): void {
     const t0 = performance.now();
-    drawScene(this.take!.ctx, scene, now);
+    draw();
     const cost = performance.now() - t0;
     this.cost = this.frames ? this.cost * 0.9 + cost * 0.1 : cost;
     this.frames++;
@@ -185,11 +203,59 @@ export class VideoRecording {
     this.show(now);
   }
 
-  private async finish(now: number): Promise<void> {
+  /** The recorder runs on: the outro goes into the same file, drawn for the same size. */
+  private beginOutro(now: number): void {
     const take = this.take!;
-    const ms = now - this.startedAt;
-    this.announce.textContent = 'Recording stopped';
+    const playedMs = now - this.startedAt;
     const still = take.still();
+    this.announce.textContent = 'Recording stopped';
+    // Too short to keep, or the recorder gave up: there is nothing to add to.
+    if (playedMs < MIN_MS || !take.alive) {
+      this.flow.ended(now);
+      void this.finish(playedMs, playedMs, still);
+      return;
+    }
+    this.host.quiet();
+    const last = document.createElement('canvas');
+    last.width = take.canvas.width;
+    last.height = take.canvas.height;
+    last.getContext('2d')!.drawImage(take.canvas, 0, 0);
+    this.outro = { picture: new Outro(take.ctx, last), still, at: 0, since: null, playedMs };
+    this.announce.textContent = 'Recording stopped. Adding the Taut ending';
+    this.ending.hidden = false;
+    take.canvas.classList.add('ending');
+  }
+
+  private outroFrame(now: number): void {
+    const o = this.outro;
+    if (!o || document.visibilityState === 'hidden') return;
+    this.take!.resume();
+    if (o.since !== null) o.at += now - o.since;
+    o.since = now;
+    this.stopMusic ??= this.music?.(o.at / 1000) ?? null;
+    if (now - this.lastFrameAt >= frameGapMs(this.cost) - 4 || o.at >= OUTRO_MS) this.drawFrame(now, () => o.picture.draw(o.at));
+    if (o.at >= OUTRO_MS) this.endOutro(now);
+  }
+
+  /** The page is hidden: the outro waits. */
+  private holdOutro(): void {
+    if (!this.outro) return;
+    this.take?.pause();
+    this.outro.since = null;
+    this.stopMusic?.();
+    this.stopMusic = null;
+  }
+
+  private endOutro(now: number): void {
+    const o = this.outro;
+    if (!o || this.flow.phase !== 'outro') return;
+    this.flow.ended(now);
+    void this.finish(o.playedMs, o.playedMs + o.at, o.still);
+  }
+
+  /** `playedMs`: the recording alone; `ms`: with its outro. */
+  private async finish(playedMs: number, ms: number, still: Promise<Blob | null>): Promise<void> {
+    const take = this.take!;
     let blob: Blob | null = null;
     try {
       blob = await take.stop();
@@ -199,14 +265,18 @@ export class VideoRecording {
     }
     const poster = await still.catch(() => null);
     this.dropTake();
-    const usable = blob !== null && ms >= MIN_MS;
+    const usable = blob !== null && playedMs >= MIN_MS;
     this.flow.finished(usable, performance.now());
     if (usable) this.openCard(blob!, poster);
-    else this.host.message(ms < MIN_MS ? 'That was too short to keep' : 'The video could not be made. Please try again');
+    else this.host.message(playedMs < MIN_MS ? 'That was too short to keep' : 'The video could not be made. Please try again');
     this.show(performance.now());
   }
 
   private dropTake(): void {
+    this.stopMusic?.();
+    this.stopMusic = null;
+    this.outro = null;
+    this.ending.hidden = true;
     this.take?.dispose();
     this.take = null;
     this.sound = null;
@@ -300,19 +370,29 @@ export class VideoRecording {
     const phase = this.flow.phase;
     const count = this.flow.count(now);
     const time = clock(this.flow.elapsed(now));
-    const hidden = !this.format || (!this.host.playing() && phase !== 'finishing');
+    const hidden = !this.format || (!this.host.playing() && phase !== 'finishing' && phase !== 'outro');
     const key = `${phase} ${count} ${time} ${hidden}`;
     if (key === this.shown) return;
     this.shown = key;
     this.button.hidden = hidden;
     this.button.dataset.phase = phase;
-    this.button.disabled = phase === 'finishing' || phase === 'preview';
+    this.button.disabled = phase === 'outro' || phase === 'finishing' || phase === 'preview';
     this.button.setAttribute('aria-label', phase === 'countdown' ? 'Cancel recording' : phase === 'recording' ? 'Stop recording' : 'Record');
-    this.buttonText.textContent = phase === 'countdown' ? 'Cancel' : phase === 'recording' ? time : phase === 'finishing' ? 'Wait…' : 'Record';
+    this.buttonText.textContent = phase === 'countdown' ? 'Cancel' : phase === 'recording' ? time : phase === 'outro' || phase === 'finishing' ? 'Wait…' : 'Record';
     this.countdown.hidden = count === null;
     if (count !== null) this.countdown.textContent = String(count);
     document.body.classList.toggle('video-counting', count !== null);
   }
+}
+
+/** One moment of the outro as a picture, for the browser tests. */
+export async function outroPicture(width: number, height: number, ms: number): Promise<string> {
+  await document.fonts.load(`700 50px ${OUTRO_FONT}`);
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  new Outro(c.getContext('2d', { alpha: false })!).draw(ms);
+  return c.toDataURL('image/png');
 }
 
 function loadHands(): boolean {

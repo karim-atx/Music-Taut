@@ -83,7 +83,13 @@ describe('steps', () => {
     expect(f.elapsed(11_500)).toBe(7500);
     expect(clock(f.elapsed(11_500))).toBe('0:07');
     expect(f.press(12_000)).toBe('stop');
-    expect(f.press(12_001)).toBeNull(); // still writing the file
+    // The outro is filmed, then the file is written: pressing or leaving changes nothing.
+    expect(f.phase).toBe('outro');
+    expect(f.press(12_001)).toBeNull();
+    expect(f.interrupt(12_002)).toBeNull();
+    f.ended(19_000);
+    expect(f.phase).toBe('finishing');
+    expect(f.press(19_001)).toBeNull();
     f.finished(true, 12_100);
     expect(f.phase).toBe('preview');
     expect(f.interrupt(12_200)).toBeNull(); // the video stays

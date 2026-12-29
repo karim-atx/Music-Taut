@@ -1,11 +1,11 @@
 /**
- * The steps of making a video: idle → countdown (3-2-1) → recording (60 s at most) → finishing → preview → idle.
+ * The steps of making a video: idle → countdown (3-2-1) → recording (60 s at most) → outro → finishing → preview → idle.
  * Pure: time comes in, what to do comes out (tests/unit/recordVideo.test.ts).
  */
 export const COUNTDOWN_MS = 3000;
 export const MAX_MS = 60_000;
 
-export type Phase = 'idle' | 'countdown' | 'recording' | 'finishing' | 'preview';
+export type Phase = 'idle' | 'countdown' | 'recording' | 'outro' | 'finishing' | 'preview';
 /** What the caller must do now. */
 export type Step = 'prepare' | 'cancel' | 'start' | 'stop' | null;
 
@@ -23,7 +23,7 @@ export class RecordFlow {
         this.enter('idle', now);
         return 'cancel';
       case 'recording':
-        this.enter('finishing', now);
+        this.enter('outro', now);
         return 'stop';
       default:
         return null;
@@ -37,7 +37,7 @@ export class RecordFlow {
       return 'start';
     }
     if (this.phase === 'recording' && now - this.since >= MAX_MS) {
-      this.enter('finishing', now);
+      this.enter('outro', now);
       return 'stop';
     }
     return null;
@@ -46,6 +46,11 @@ export class RecordFlow {
   /** Play ended, the page was hidden, or something failed: a countdown is dropped, a recording is kept. */
   interrupt(now: number): Step {
     return this.phase === 'countdown' || this.phase === 'recording' ? this.press(now) : null;
+  }
+
+  /** The outro is filmed (or cannot be): the file is being written. */
+  ended(now: number): void {
+    this.enter('finishing', now);
   }
 
   /** The file is ready (or there is nothing usable). */
