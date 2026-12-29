@@ -45,10 +45,10 @@ export default defineConfig({
     },
     {
       // WebKit (Safari's engine) has no fake camera in Playwright: only the tests that replay recordings (no camera),
-      // plus the page load and sound checks.
+      // plus the page load and sound checks, and the pictures of the outro.
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
-      grep: /home page loads|no WebGL|replays a landmark recording|sound: every instrument|replay: both hands pinch|six strings vibrating|instrument picker: tap a chip|several people|session logged in the browser replays/,
+      grep: /home page loads|no WebGL|replays a landmark recording|sound: every instrument|replay: both hands pinch|six strings vibrating|instrument picker: tap a chip|several people|session logged in the browser replays|the outro is drawn/,
     },
   ],
   webServer: {
