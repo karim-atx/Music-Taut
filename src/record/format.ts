@@ -1,6 +1,5 @@
 /**
- * Which video format to record in, how many bits to spend, and what to call the file. Pure (tested in
- * tests/unit/recordVideo.test.ts).
+ * Which video format to record in, how many bits to spend. Pure (tested in tests/unit/recordVideo.test.ts).
  */
 export interface VideoFormat {
   /** For MediaRecorder (with codecs). */
@@ -36,9 +35,3 @@ export function videoBitrate(width: number, height: number): number {
   return width * height > 1280 * 720 ? 8_000_000 : 4_500_000;
 }
 export const AUDIO_BITRATE = 160_000;
-
-/** For example "Taut-2026-12-23-0148.mp4", in the player's own time. */
-export function videoFileName(when: Date, extension: string): string {
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `Taut-${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())}-${two(when.getHours())}${two(when.getMinutes())}.${extension}`;
-}
