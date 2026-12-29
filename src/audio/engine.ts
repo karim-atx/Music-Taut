@@ -98,6 +98,27 @@ export class AudioEngine {
     return this.tapNode.stream;
   }
 
+  /** A sound file, ready to play. */
+  async load(url: string): Promise<AudioBuffer> {
+    return this.ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+  }
+
+  /**
+   * Plays a sound from `offset` seconds, heard at the player's volume and recorded at full. Returns what stops it, or
+   * null while the sound is paused (try again: it would start late otherwise).
+   */
+  playSound(buffer: AudioBuffer, offset: number): (() => void) | null {
+    if (this.ctx.state !== 'running') return null;
+    const source = new AudioBufferSourceNode(this.ctx, { buffer });
+    source.connect(this.volume);
+    if (this.tapNode) source.connect(this.tapNode);
+    source.start(0, offset);
+    return () => {
+      source.stop();
+      source.disconnect();
+    };
+  }
+
   /** Plays a flick in the string's style. A flick on a droning string stops the drone (player.ts). */
   play(note: Omit<NoteMessage, 'type'>): void {
     // While the sound is paused (a call), notes would pile up and all play at once afterwards.

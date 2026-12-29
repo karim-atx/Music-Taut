@@ -3,8 +3,9 @@
  * the saved file (picture and sound, length, brightness, the string), the preview card, and interruptions.
  * TAUT_SAVE_VIDEO=<folder> keeps the videos and screenshots, to look at them.
  */
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { OUTRO_MS } from '../../src/record/outro';
 import { drawScale, videoView } from '../../src/record/layout';
 import { screenSegment } from '../../src/tracking/space';
 import { stringScenario } from '../helpers/synthetic';
@@ -15,6 +16,10 @@ type Info = { phase: string; format: { extension: string } | null; costMs: numbe
 type Api = { __taut: { state(): S; video(): Info; playHands(f: unknown): void; pluckAll(): void } };
 const state = (page: Page) => page.evaluate(() => (window as unknown as Api).__taut.state());
 const video = (page: Page) => page.evaluate(() => (window as unknown as Api).__taut.video());
+
+const OUTRO_S = OUTRO_MS / 1000;
+/** The preview card comes after the outro, filmed in real time. */
+const CARD = { timeout: 30_000 };
 
 const keep = process.env.TAUT_SAVE_VIDEO;
 if (keep) mkdirSync(keep, { recursive: true });
@@ -103,10 +108,21 @@ for (const [name, w, h, phone, scheme, tier, expected] of [
     const seconds = Number((await page.locator('#video-button').textContent())!.split(':')[1]) + 0.5;
     await page.getByRole('button', { name: 'Stop recording' }).click();
 
+    // The outro is filmed in front of the player, whole and on screen.
+    await expect(page.locator('#video-ending')).toBeVisible();
+    await page.waitForTimeout(4500);
+    const showing = (await page.locator('.video-canvas').boundingBox())!;
+    expect(showing.x).toBeGreaterThanOrEqual(0);
+    expect(showing.y).toBeGreaterThanOrEqual(0);
+    expect(showing.x + showing.width).toBeLessThanOrEqual(w);
+    expect(showing.y + showing.height).toBeLessThanOrEqual(h);
+    expect(showing.width / showing.height).toBeCloseTo(expected.width / expected.height, 1);
+    await shot(page, `${name}-4-outro`);
+
     // The preview card.
-    await expect(page.locator('#video-card')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#video-card')).toBeVisible(CARD);
     await expect(page.locator('#video-card')).toContainText('Nothing is uploaded');
-    await shot(page, `${name}-4-preview`);
+    await shot(page, `${name}-5-preview`);
     const card = (await page.locator('#video-card').boundingBox())!;
     expect(card.x).toBeGreaterThanOrEqual(0);
     expect(card.y).toBeGreaterThanOrEqual(0);
@@ -116,25 +132,27 @@ for (const [name, w, h, phone, scheme, tier, expected] of [
     const info = await video(page);
     console.log(`${name}: ${info.format!.extension}, ${rate.frames} frames, ${rate.costMs.toFixed(1)} ms a frame, ${(info.bytes / 1e6).toFixed(2)} MB`);
     expect(info.bytes).toBeGreaterThan(50_000);
-    const meta = await page.evaluate(async () => {
+    const meta = await page.evaluate(async (outro) => {
       const v = document.querySelector<HTMLVideoElement>('#video-player')!;
       if (v.readyState < 1) await new Promise((r) => v.addEventListener('loadedmetadata', r, { once: true }));
       const seek = async (t: number) => {
         v.currentTime = t;
         await new Promise((r) => v.addEventListener('seeked', r, { once: true }));
       };
-      await seek(v.duration * 0.8);
+      await seek((v.duration - outro) * 0.8);
       const sound = await new OfflineAudioContext(2, 48000, 48000).decodeAudioData(await (await fetch(v.src)).arrayBuffer());
-      let peak = 0;
-      for (const x of sound.getChannelData(0)) peak = Math.max(peak, Math.abs(x));
-      return { width: v.videoWidth, height: v.videoHeight, duration: v.duration, soundSeconds: sound.duration, peak };
-    });
+      const peakOf = (part: Float32Array) => part.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+      const wave = sound.getChannelData(0);
+      const cut = Math.round((sound.duration - outro) * 48000);
+      return { width: v.videoWidth, height: v.videoHeight, duration: v.duration - outro, soundSeconds: sound.duration - outro, peak: peakOf(wave.subarray(0, cut)), outroPeak: peakOf(wave.subarray(cut + 48000)) };
+    }, OUTRO_S);
     expect({ width: meta.width, height: meta.height }).toEqual(rate.size);
     expect(meta.duration).toBeGreaterThan(2);
     // The time on the button and the file's own length agree (the machine may be slow, so the length itself varies).
     expect(Math.abs(meta.duration - seconds)).toBeLessThan(1.5);
     expect(meta.soundSeconds).toBeGreaterThan(meta.duration * 0.7);
     expect(meta.peak).toBeGreaterThan(0.01);
+    expect(meta.outroPeak, 'the outro has its music').toBeGreaterThan(0.1);
 
     // Not darkened: the camera part of the saved picture is as bright as the camera (the screen shows about 35%).
     const size = rate.size!;
@@ -149,6 +167,8 @@ for (const [name, w, h, phone, scheme, tier, expected] of [
     const [a, b] = screenSegment(during.strings[0]!, during.source, view, { ...size, margin: 6 * drawScale(size) })!;
     const near = await page.evaluate(alongString, { a, b });
     expect(near.goldShare, JSON.stringify(near)).toBeGreaterThan(0.6);
+
+    await expectOutro(page, size);
 
     const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#video-save').click()]);
     expect(download.suggestedFilename()).toMatch(/^Taut-\d{4}-\d\d-\d\d-\d{4}\.(mp4|webm)$/);
@@ -186,7 +206,8 @@ test('cancel, a recording cut short by the camera, a hidden page, and Discard as
     document.dispatchEvent(new Event('visibilitychange'));
     delete (document as unknown as Record<string, unknown>).visibilityState;
   });
-  await expect(page.locator('#video-card')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#video-card')).toBeVisible(CARD);
+  await expectOutro(page, { width: 1920, height: 1080 });
   await expect(page.locator('#video-note')).toHaveText('Recording stopped when you left the page.');
   // Discard asks again; Escape counts as Discard.
   await page.locator('#video-discard').click();
@@ -205,7 +226,8 @@ test('cancel, a recording cut short by the camera, a hidden page, and Discard as
     t.stop();
     t.dispatchEvent(new Event('ended'));
   });
-  await expect(page.locator('#video-card')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#video-card')).toBeVisible(CARD);
+  await expectOutro(page, { width: 1920, height: 1080 });
   await expect(page.locator('#video-note')).toHaveText('Recording stopped because play stopped.');
   await expect(button).toBeHidden();
   expect((await video(page)).bytes).toBeGreaterThan(10_000);
@@ -240,17 +262,19 @@ test('the phone turns while recording: the video keeps its size and plays; Share
   expect((await video(page)).size).toEqual({ width: 1080, height: 1920 });
   await shot(page, 'turned-recording');
   await button.click();
-  await expect(page.locator('#video-card')).toBeVisible({ timeout: 15_000 });
-  const meta = await page.evaluate(async () => {
+  await expect(page.locator('#video-card')).toBeVisible(CARD);
+  // Filmed upright, though the phone is sideways now.
+  await expectOutro(page, { width: 1080, height: 1920 });
+  const meta = await page.evaluate(async (outro) => {
     const v = document.querySelector<HTMLVideoElement>('#video-player')!;
     if (v.readyState < 1) await new Promise((r) => v.addEventListener('loadedmetadata', r, { once: true }));
-    v.currentTime = v.duration - 0.3;
+    v.currentTime = v.duration - outro - 0.3;
     await new Promise((r) => v.addEventListener('seeked', r, { once: true }));
     return { width: v.videoWidth, height: v.videoHeight, duration: v.duration, error: v.error?.message ?? null };
-  });
+  }, OUTRO_S);
   expect(meta).toEqual(expect.objectContaining({ width: 1080, height: 1920, error: null }));
-  expect(meta.duration).toBeGreaterThan(2);
-  // The last picture: the sideways image fits across, with bands above and below it.
+  expect(meta.duration).toBeGreaterThan(2 + OUTRO_S);
+  // The recording's last picture: the sideways image fits across, with bands above and below it.
   const last = await page.evaluate(partLuminance, { x: 0, y: 1920 / 2 - 300, w: 1080, h: 600 });
   const band = await page.evaluate(partLuminance, { x: 200, y: 420, w: 600, h: 60 });
   expect(last).toBeGreaterThan(70);
@@ -270,6 +294,49 @@ test('the phone turns while recording: the video keeps its size and plays; Share
   await ctx.close();
 });
 
+test('the page is hidden during the outro: it waits, and goes on when the player is back', { tag: '@tracker' }, async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Chromium fake camera');
+  test.setTimeout(120_000);
+  await live(page);
+  const button = page.locator('#video-button');
+  await button.click();
+  await expect(button).toContainText(/0:0[2-9]/, { timeout: 10_000 });
+  await button.click();
+  await expect(page.locator('#video-ending')).toBeVisible();
+  await page.waitForTimeout(1500);
+  const hide = (hidden: boolean) =>
+    page.evaluate((h) => {
+      if (h) Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      else delete (document as unknown as Record<string, unknown>).visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  await hide(true);
+  await page.waitForTimeout(8000);
+  expect((await video(page)).phase).toBe('outro');
+  await hide(false);
+  await expect(page.locator('#video-card')).toBeVisible(CARD);
+  await expectOutro(page, { width: 1920, height: 1080 });
+  // The 8 seconds away are not in the video.
+  expect(await page.evaluate(() => document.querySelector<HTMLVideoElement>('#video-player')!.duration)).toBeLessThan(OUTRO_S + 6);
+});
+
+for (const [w, h] of [[1080, 1920], [1920, 1080], [720, 1280], [1280, 720]] as const)
+  test(`the outro is drawn for ${w}×${h}, in every browser`, async ({ page }) => {
+    await page.goto('./?dev=1');
+    const at = (ms: number) => page.evaluate(([w, h, ms]) => (window as unknown as { __taut: { outroPicture(w: number, h: number, ms: number): Promise<string> } }).__taut.outroPicture(w!, h!, ms!), [w, h, ms]);
+    for (const ms of [700, 2300, 5200]) {
+      const t0 = Date.now();
+      const url = await at(ms);
+      console.log(`outro ${w}×${h} at ${ms}: ${Date.now() - t0} ms with its set-up and PNG; ${(await page.evaluate(([w, h, ms]) => (window as unknown as { __taut: { outroCost(w: number, h: number, ms: number): number } }).__taut.outroCost(w!, h!, ms!), [w, h, ms])).toFixed(1)} ms a frame`);
+      if (keep) writeFileSync(`${keep}/outro-${w}x${h}-${ms}.png`, Buffer.from(url.split(',')[1]!, 'base64'));
+      const got = await page.evaluate(marks, { sel: null, url, up: h > w });
+      // The string between the hands; the six panels; the address and the logo.
+      if (ms === 700) expect(got.middle[0]! + got.middle[1]!).toBeGreaterThan(350);
+      if (ms === 2300) expect(got.panels).toBe(6);
+      if (ms === 5200) expect(got.pill, JSON.stringify(got)).toBe(true);
+    }
+  });
+
 test('no recording in this browser: no Record button', { tag: '@tracker' }, async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Chromium fake camera');
   await page.addInitScript(() => Reflect.deleteProperty(window, 'MediaRecorder'));
@@ -280,7 +347,55 @@ test('no recording in this browser: no Record button', { tag: '@tracker' }, asyn
   await expect(page.locator('#video-button')).toBeHidden();
 });
 
+/** The saved video ends with the outro, laid out for its size: the address in its gold pill near the end. */
+async function expectOutro(page: Page, size: { width: number; height: number }): Promise<void> {
+  const got = await page.evaluate(marks, { sel: '#video-player', url: null, up: size.height > size.width });
+  expect(got.size).toEqual([size.width, size.height]);
+  expect(got.pill, JSON.stringify(got)).toBe(true);
+}
+
 // ---------- run in the page ----------
+
+/** What the outro shows (of a picture, or of a video 0.8 s before its end). */
+async function marks({ sel, url, up }: { sel: string | null; url: string | null; up: boolean }) {
+  let from: HTMLVideoElement | HTMLImageElement;
+  let w: number;
+  let h: number;
+  if (sel) {
+    const v = document.querySelector<HTMLVideoElement>(sel)!;
+    if (v.readyState < 1) await new Promise((r) => v.addEventListener('loadedmetadata', r, { once: true }));
+    v.currentTime = v.duration - 0.8;
+    await new Promise((r) => v.addEventListener('seeked', r, { once: true }));
+    [from, w, h] = [v, v.videoWidth, v.videoHeight];
+  } else {
+    const i = new Image();
+    i.src = url!;
+    await i.decode();
+    [from, w, h] = [i, i.naturalWidth, i.naturalHeight];
+  }
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const x = c.getContext('2d')!;
+  x.drawImage(from, 0, 0);
+  const u = Math.min(w, h) / 1080;
+  const px = (a: number, b: number) => [...x.getImageData(Math.round(a), Math.round(b), 1, 1).data.slice(0, 3)];
+  const near = (p: number[], q: number[]) => p.every((n, i) => Math.abs(n - q[i]!) < 40);
+  const gold = [255, 194, 71];
+  const night = [21, 19, 43];
+  const y = h * (up ? 0.685 : 0.745);
+  const half = (up ? 380 : 320) * u;
+  // Gold inside the pill's ends, night just past them.
+  const pill = near(px(w / 2 - half + 40 * u, y), gold) && near(px(w / 2 + half - 40 * u, y), gold) && near(px(w / 2 - half - 25 * u, y), night) && near(px(w / 2 + half + 40 * u, y), night);
+  const panelColours = [[255, 143, 184], [255, 201, 60], [34, 195, 166], [169, 149, 255], [127, 223, 247], [255, 122, 92]];
+  const panels = panelColours.filter((q, i) => near(up ? px(w * 0.03, (h * (i + 0.15)) / 6) : px((w * (i + 0.12)) / 6, h * 0.04), q)).length;
+  let middle = [0, 0, 0];
+  for (let d = -20; d <= 20; d++) {
+    const p = px(w / 2, h / 2 + d);
+    if (p[0]! + p[1]! > middle[0]! + middle[1]!) middle = p;
+  }
+  return { size: [w, h], pill, panels, middle };
+}
 
 function luminance(sel: string): number {
   const v = document.querySelector<HTMLVideoElement>(sel)!;

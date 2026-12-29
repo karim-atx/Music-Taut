@@ -41,7 +41,7 @@ import type { PoseFrame } from './tracking/workerProtocol';
 import { FrameStats, formatDebug } from './dev/debugOverlay';
 import { LandmarkRecorder, downloadRecording } from './dev/recorder';
 import { Replayer, loadRecordingFile } from './dev/replayer';
-import { VideoRecording } from './record';
+import { VideoRecording, outroCost, outroPicture } from './record';
 import { VIDEO_THEME } from './record/compositor';
 import { PinchTestRunner } from './dev/pinchTestUi';
 import { PINCH_TEST, anglesTest, guidedPlay, pinchTest2, qualityCheck, type GuidedTest } from './dev/guidedTests';
@@ -613,6 +613,11 @@ const videoRecording = new VideoRecording({
   screen: () => ({ width: canvas.width, height: canvas.height }),
   weak: () => tiers.tier === 'low',
   quiet: () => audio?.stop(200),
+  music: async (url) => {
+    ensureAudio();
+    const buffer = await audio!.load(url);
+    return (offset) => audio!.playSound(buffer, offset);
+  },
   message: (text) => showToast(text),
 });
 const videoLayer = new VideoLayer();
@@ -2489,6 +2494,8 @@ if (devMode) {
     },
     /** The video being made (src/record). */
     video: () => videoRecording.info,
+    outroPicture,
+    outroCost,
     /** Live play with these hands instead of the camera's (tests of what needs a live camera and strings). */
     playHands: (frames: { t: number; hands: HandFrame[] }[]) => {
       let t0 = -1;

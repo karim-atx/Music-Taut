@@ -10,6 +10,52 @@
   pointer-events: none;
 }
 
+/* After a recording, its ending is filmed in front of the player (without movement: only the words). */
+.video-ending {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 16px max(18px, env(safe-area-inset-bottom));
+  background: rgb(21 19 43 / 0.97);
+  z-index: 20;
+}
+
+.video-ending[hidden] {
+  display: none;
+}
+
+.video-ending p {
+  margin: 0;
+  color: #fff4e2;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .video-canvas.ending {
+    inset: 0;
+    margin: auto;
+    translate: 0 -14px;
+    width: auto;
+    height: auto;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100dvh - 92px);
+    border: 2.5px solid var(--memphis-paper, #fff4e2);
+    border-radius: 14px;
+    opacity: 1;
+    z-index: 21;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .video-ending {
+    align-items: center;
+  }
+}
+
 /* Bottom centre, above the row of controls (beside it on wide screens, where there is room). */
 .video-button {
   --shadow: var(--memphis-pink);
@@ -63,6 +109,7 @@
 }
 
 .video-button[data-phase='countdown'] .video-dot,
+.video-button[data-phase='outro'] .video-dot,
 .video-button[data-phase='finishing'] .video-dot {
   display: none;
 }
