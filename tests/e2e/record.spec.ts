@@ -325,7 +325,9 @@ for (const [w, h] of [[1080, 1920], [1920, 1080], [720, 1280], [1280, 720]] as c
     await page.goto('./?dev=1');
     const at = (ms: number) => page.evaluate(([w, h, ms]) => (window as unknown as { __taut: { outroPicture(w: number, h: number, ms: number): Promise<string> } }).__taut.outroPicture(w!, h!, ms!), [w, h, ms]);
     for (const ms of [700, 2300, 5200]) {
+      const t0 = Date.now();
       const url = await at(ms);
+      console.log(`outro ${w}×${h} at ${ms}: ${Date.now() - t0} ms with its set-up and PNG; ${(await page.evaluate(([w, h, ms]) => (window as unknown as { __taut: { outroCost(w: number, h: number, ms: number): number } }).__taut.outroCost(w!, h!, ms!), [w, h, ms])).toFixed(1)} ms a frame`);
       if (keep) writeFileSync(`${keep}/outro-${w}x${h}-${ms}.png`, Buffer.from(url.split(',')[1]!, 'base64'));
       const got = await page.evaluate(marks, { sel: null, url, up: h > w });
       // The string between the hands; the six panels; the address and the logo.

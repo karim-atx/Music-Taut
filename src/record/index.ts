@@ -395,6 +395,24 @@ export async function outroPicture(width: number, height: number, ms: number): P
   return c.toDataURL('image/png');
 }
 
+/** Time to draw a frame of the outro around that moment, ms, for the browser tests. */
+export function outroCost(width: number, height: number, ms: number): number {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d', { alpha: false })!;
+  const o = new Outro(ctx);
+  o.draw(ms);
+  ctx.getImageData(0, 0, 1, 1);
+  const t0 = performance.now();
+  for (let i = 0; i < 10; i++) {
+    o.draw(ms + i * 10);
+    // Reading a pixel makes the browser finish drawing.
+    ctx.getImageData(0, 0, 1, 1);
+  }
+  return (performance.now() - t0) / 10;
+}
+
 function loadHands(): boolean {
   try {
     return window.localStorage.getItem(HANDS_KEY) === '1';
