@@ -87,7 +87,9 @@ function blurred(r: number, half: number, sigma: number): number {
   const cdf = (x: number) => 1 / (1 + Math.exp(-1.702 * x));
   return cdf((half - r) / sigma) - cdf((-half - r) / sigma);
 }
-const RINGS = 36;
+const RINGS = 24;
+/** The glow is drawn this many times smaller and enlarged: a sixteenth of the work, and smoother. */
+const GLOW_SHRINK = 4;
 const GLOW_REACH = 7.5;
 
 export class Outro {
@@ -101,6 +103,7 @@ export class Outro {
   private readonly bursts: Burst[];
   private readonly hands: { left: HTMLCanvasElement; right: HTMLCanvasElement };
   private readonly handWidth: number;
+  private readonly glow: CanvasRenderingContext2D;
 
   /** `last`: the recording's last picture, to fade from. */
   constructor(
@@ -127,6 +130,10 @@ export class Outro {
       return { x, y, kind: i % 5, colour: CONFETTI[(i * 5 + 1) % 6]!, turn: rand() * 3, size: 0.9 + rand() * 0.5 };
       // Upright, the logo, the words and the address reach the sides: none beside them.
     }).filter((b) => !up || ![[0.25, 0.41], [0.64, 0.73], [0.79, 0.9]].some(([a, z]) => b.y > a! && b.y < z!));
+    const glow = document.createElement('canvas');
+    glow.width = Math.ceil(w / GLOW_SHRINK);
+    glow.height = Math.ceil(h / GLOW_SHRINK);
+    this.glow = glow.getContext('2d')!;
     this.handWidth = (up ? 760 : 820) * this.u;
     this.hands = { left: this.hand('left'), right: this.hand('right') };
   }
@@ -329,23 +336,29 @@ export class Outro {
 
   /** The glowing gold string: rings from wide and faint to narrow, each adding what a blurred line has more there. */
   private neon(pts: readonly P[], width: number, bright: number): void {
-    const { ctx } = this;
-    ctx.save();
+    const { ctx, glow } = this;
+    glow.setTransform(1, 0, 0, 1, 0, 0);
+    glow.globalAlpha = 1;
+    glow.clearRect(0, 0, glow.canvas.width, glow.canvas.height);
+    glow.scale(1 / GLOW_SHRINK, 1 / GLOW_SHRINK);
+    glow.lineCap = glow.lineJoin = 'round';
+    glow.strokeStyle = GOLD;
+    const path = new Path2D();
+    pts.forEach(([x, y]) => path.lineTo(x, y));
     let outside = 0;
     for (let i = RINGS; i > 0; i--) {
-      const r = GLOW_REACH * (i / RINGS) ** 1.5;
       const inner = GLOW_REACH * ((i - 0.5) / RINGS) ** 1.5;
       const wide = Math.min(1, 0.5 * bright) * blurred(inner, 1.7, 2.6);
       const close = Math.min(1, 0.7 * bright) * blurred(inner, 0.9, 0.8);
       const here = 1 - (1 - wide) * (1 - close);
-      ctx.globalAlpha = clamp(1 - (1 - here) / (1 - outside));
+      glow.globalAlpha = clamp(1 - (1 - here) / (1 - outside));
       outside = here;
-      this.line(pts, GOLD, 2 * r * width);
+      glow.lineWidth = 2 * GLOW_REACH * (i / RINGS) ** 1.5 * width;
+      glow.stroke(path);
     }
-    ctx.globalAlpha = 1;
+    ctx.drawImage(glow.canvas, 0, 0, glow.canvas.width * GLOW_SHRINK, glow.canvas.height * GLOW_SHRINK);
     this.line(pts, GOLD, width);
     this.line(pts, CORE, width * 0.38);
-    ctx.restore();
   }
 
   private piece(b: { kind: number; colour: string }, x: number, y: number, turn: number, s: number, alpha: number): void {
