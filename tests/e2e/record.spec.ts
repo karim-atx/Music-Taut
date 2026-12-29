@@ -171,7 +171,8 @@ for (const [name, w, h, phone, scheme, tier, expected] of [
     await expectOutro(page, size);
 
     const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#video-save').click()]);
-    expect(download.suggestedFilename()).toMatch(/^Taut-\d{4}-\d\d-\d\d-\d{4}\.(mp4|webm)$/);
+    expect(download.suggestedFilename()).toMatch(/^Guitar solo - Taut, \d{1,2} [A-Z][a-z]{2} \d{4}\.(mp4|webm)$/);
+    await expect(page.locator('#video-title')).toHaveText('Guitar solo');
     const path = await download.path();
     expect(readFileSync(path).length).toBe(info.bytes);
     if (keep) copyFileSync(path, `${keep}/${name}.${info.format!.extension}`);
@@ -288,7 +289,7 @@ test('the phone turns while recording: the video keeps its size and plays; Share
   await expect(page.locator('#video-discard')).toHaveText('Done');
   const shared = await page.evaluate(() => (window as unknown as { __shared: { name: string; type: string; size: number }[] }).__shared);
   expect(shared).toHaveLength(1);
-  expect(shared[0]!.name).toMatch(/^Taut-.*\.(mp4|webm)$/);
+  expect(shared[0]!.name).toMatch(/^My video - Taut, .*\.(mp4|webm)$/);
   expect(shared[0]!.type).toMatch(/^video\/(mp4|webm)$/);
   expect(shared[0]!.size).toBe((await video(page)).bytes);
   await ctx.close();

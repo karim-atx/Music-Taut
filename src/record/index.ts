@@ -6,11 +6,12 @@
 import '../styles/record.css';
 import { drawScene, type Scene } from './compositor';
 import { RecordFlow, clock, type Phase, type Step } from './flow';
-import { pickFormat, videoFileName, type VideoFormat } from './format';
+import { pickFormat, type VideoFormat } from './format';
 import { frameGapMs, videoSize, type VideoSize } from './layout';
 import { OUTRO_FONT, OUTRO_MS, Outro } from './outro';
 import outroMusic from './outro.mp3';
 import { Take } from './take';
+import { PlayedNotes, videoFileName } from './title';
 import { patchWebmDuration } from './webm';
 
 export type { Scene } from './compositor';
@@ -56,6 +57,7 @@ export class VideoRecording {
   private readonly ending = el('video-ending');
   private readonly card = el<HTMLDialogElement>('video-card');
   private readonly player = el<HTMLVideoElement>('video-player');
+  private readonly heading = el('video-title');
   private readonly note = el('video-note');
   private readonly photosTip = el('video-photos-tip');
   private readonly saveLink = el<HTMLAnchorElement>('video-save');
@@ -73,6 +75,7 @@ export class VideoRecording {
   /** Smoothed time to draw one video frame, ms. */
   private cost = 0;
   private frames = 0;
+  private notes = new PlayedNotes();
   private shown = '';
   /** The outro being filmed. `at`: its time so far, ms; `since`: the last frame's time, null after a pause. */
   private outro: { picture: Outro; still: Promise<Blob | null>; at: number; since: number | null; playedMs: number } | null = null;
@@ -116,6 +119,11 @@ export class VideoRecording {
   /** True when the next frames need the hands. */
   get wantsHands(): boolean {
     return this.handsToggle.checked;
+  }
+
+  /** A note sounded (of a song, if one is on): the video is named after what was played. */
+  played(instrument: string, song: string | null): void {
+    if (this.flow.phase === 'recording') this.notes.add(instrument, song);
   }
 
   /** For the browser tests. */
@@ -166,6 +174,7 @@ export class VideoRecording {
     const take = this.take!;
     this.cost = 0;
     this.frames = 0;
+    this.notes = new PlayedNotes();
     this.startedAt = now;
     try {
       this.drawFrame(now, () => drawScene(take.ctx, scene(), now));
@@ -287,7 +296,9 @@ export class VideoRecording {
   private openCard(blob: Blob, poster: Blob | null): void {
     this.host.quiet();
     const format = this.format!;
-    this.file = new File([blob], videoFileName(new Date(), format.extension), { type: format.type });
+    const title = this.notes.title();
+    this.heading.textContent = title ?? 'Your video';
+    this.file = new File([blob], videoFileName(title, new Date(), format.extension), { type: format.type });
     const url = URL.createObjectURL(this.file);
     this.urls = [url];
     if (poster) {

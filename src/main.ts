@@ -365,7 +365,9 @@ function ensureAudio(): void {
   // The loop's notes move their strings, while those are still there and tuned the same.
   audio.onLooped = (m) => {
     const s = engine.board.strings.find((x) => x.id === m.stringId && x.state === 'pinned' && x.note === m.midi);
-    if (s) motion.pluck(s, m, [], performance.now());
+    if (!s) return;
+    videoRecording.played(instrument(s.instrument).name, null);
+    motion.pluck(s, m, [], performance.now());
   };
 }
 
@@ -459,6 +461,7 @@ let saidSilent = false;
 
 /** A plucked string sounds and swings. `pan`: left on screen is left in the mix (default: from where it was plucked). */
 function sound(s: TautString, p: { strength: number; position: number; direction: 1 | -1; pan?: number }): void {
+  const tune = song && !song.play.done && song.play.owns(s.id) ? song.play.song.name : null;
   if (song && !song.play.done && song.play.owns(s.id)) {
     // In a song only the lit string sounds, and never too softly to hear the tune.
     if (!song.play.hit(s.id, performance.now())) return;
@@ -469,6 +472,7 @@ function sound(s: TautString, p: { strength: number; position: number; direction
   const others = otherStrings(s);
   guide.played(performance.now());
   controls.played();
+  videoRecording.played(instrument(s.instrument).name, tune);
   audio?.play({ instrument: s.instrument, freq: midiToHz(s.note), strength: p.strength, position: p.position, direction: p.direction, pan, stringId: s.id, style: s.style, midi: s.note, scale: s.scale, others });
   if (soundSettings.volume === 0 && !saidSilent) {
     saidSilent = true;
@@ -509,15 +513,21 @@ function handleOutput(out: Pick<EngineOutput, 'strings' | 'plucks' | 'player'>, 
   updateHud();
 }
 
+/** The strings a bow is on. */
+const bowing = new Set<number>();
+
 /** Bowed violin strings: the sound follows the bow, and the string keeps quivering. */
 function handleBows(bows: EngineOutput['bows'], nowMs: number): void {
   for (const b of bows) {
     if (b.type === 'end' || !b.string) {
       audio?.bowEnd(b.stringId);
+      bowing.delete(b.stringId);
       motion.bowEnd(b.stringId, nowMs);
       continue;
     }
     controls.played();
+    if (!bowing.has(b.stringId)) videoRecording.played(instrument(b.string.instrument).name, null);
+    bowing.add(b.stringId);
     audio?.bow({ stringId: b.stringId, instrument: b.string.instrument, freq: midiToHz(b.string.note), pan: b.pan, speed: b.strength });
     motion.bow(b.string, b.strength, nowMs);
   }

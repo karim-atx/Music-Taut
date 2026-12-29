@@ -1,8 +1,10 @@
 /** Recording a video: the format, the size and place of the picture, the steps and their times, the name, the WebM length. */
 import { describe, expect, it } from 'vitest';
 import { COUNTDOWN_MS, MAX_MS, RecordFlow, clock } from '../../src/record/flow';
-import { pickFormat, videoBitrate, videoFileName } from '../../src/record/format';
+import { pickFormat, videoBitrate } from '../../src/record/format';
 import { frameGapMs, videoSize, videoView } from '../../src/record/layout';
+import { PlayedNotes, videoFileName } from '../../src/record/title';
+import { SONGS } from '../../src/model/songs';
 import { patchWebmDuration, withDuration } from '../../src/record/webm';
 import { fromSpace, screenSegment, toSpace } from '../../src/tracking/space';
 
@@ -30,8 +32,33 @@ describe('format', () => {
     expect((videoBitrate(1920, 1080) * 60) / 8).toBeLessThan(70e6);
     expect(videoBitrate(720, 1280)).toBeLessThan(videoBitrate(1080, 1920));
   });
-  it('names the file by the local time', () => {
-    expect(videoFileName(new Date(2026, 11, 23, 1, 48), 'mp4')).toBe('Taut-2026-12-23-0148.mp4');
+});
+
+describe('title', () => {
+  const played = (...notes: [string, (string | null)?][]) => {
+    const p = new PlayedNotes();
+    for (const [instrument, song] of notes) p.add(instrument, song ?? null);
+    return p.title();
+  };
+  const times = (n: number, instrument: string, song?: string) => Array.from({ length: n }, () => [instrument, song] as [string, string?]);
+  it('the song and its instrument, whatever else was played', () => {
+    expect(played(...times(9, 'Harp'), ...times(6, 'Guitar', 'Jingle Bells'))).toBe('Jingle Bells on guitar');
+    expect(played(...times(5, 'Oud', 'Lamma Bada'), ...times(9, 'Oud', 'Al Rozana'))).toBe('Al Rozana on oud');
+  });
+  it('without a song (or only a try at one), the instruments, the most played first', () => {
+    expect(played(['Guitar'], ['Guitar'])).toBe('Guitar solo');
+    expect(played(['Guitar', 'Ode to Joy'])).toBe('Guitar solo');
+    expect(played(['Guitar'], ['Harp'], ['Harp'])).toBe('Harp and guitar duet');
+    expect(played(['Guitar'], ['Harp'], ['Oud'])).toBe('Guitar, harp and oud trio');
+    expect(played(['Guitar'], ['Harp'], ['Oud'], ['Bass'])).toBe('Full band jam');
+    expect(played()).toBeNull();
+  });
+  it('the file: the title, Taut and the day, in characters every device takes', () => {
+    const day = new Date(2026, 11, 29, 16, 12);
+    expect(videoFileName('Jingle Bells on guitar', day, 'mp4')).toBe('Jingle Bells on guitar - Taut, 29 Dec 2026.mp4');
+    expect(videoFileName(null, day, 'webm')).toBe('My video - Taut, 29 Dec 2026.webm');
+    expect(videoFileName('a/b: "c"?', day, 'mp4')).toBe('ab c - Taut, 29 Dec 2026.mp4');
+    for (const s of SONGS) expect(videoFileName(s.name, day, 'mp4')).toBe(`${s.name} - Taut, 29 Dec 2026.mp4`);
   });
 });
 
